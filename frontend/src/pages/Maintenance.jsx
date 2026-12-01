@@ -2132,7 +2132,7 @@ export default function Maintenance() {
                     </Select></div>}
                     {showRemovalOptions && returnStockUnitId && <div className="maintenance-part-field"><label>Setelah dilepas</label><Select value={replaceDisposition} onChange={(e) => changeReplaceDisposition(e.target.value)} disabled={!allowed || activeJob.status !== "OPEN"}>
                       {selectedReturnAssignment?.stockUnit?.item?.category === "TIRE" ? <><option value="SECOND">Jadikan Ban Second & kembali ke Inventory</option><option value="RETREADING">Kirim untuk masak ban</option></> : <><option value="IN_STOCK">Unit lama kembali ke Inventory</option><option value="REPAIRING">Unit lama dikirim untuk perbaikan</option></>}
-                      {!canRemoveDonorRecipientTire && <option value="SCRAPPED">Unit lama di-scrap</option>}
+                      <option value="SCRAPPED">Unit lama di-scrap</option>
                     </Select></div>}
                     {showRemovalOptions && returnStockUnitId && replaceDisposition === "SECOND" && <div className="maintenance-retread-inline maintenance-second-inline">
                       <div className="maintenance-retread-notice"><strong>Ban lama menjadi {selectedReturnAssignment?.stockUnit?.item?.sku}_SECOND</strong><small>Nomor seri tetap sama dan unit kembali tersedia di Inventory.</small></div>
@@ -2408,7 +2408,9 @@ export default function Maintenance() {
                     <tbody>
                       {nonSerializedHistoryRows.map((m) => {
                         const returnedQty=m.returnedQty;
-                        const returnableQty=m.type==="OUT"&&m.fromLocationId&&m.item?.category!=="OIL"?Math.max(0,Number(m.qty||0)-returnedQty):0;
+                        const isOil = m.item?.category === "OIL";
+                        const canReturn = m.type === "OUT" && m.fromLocationId && (!isOil || m.toTruckId === activeJob.truckId);
+                        const returnableQty = canReturn ? Math.max(0, Number(m.qty || 0) - returnedQty) : 0;
                         return <tr key={m.id} style={{ borderBottom: `1px solid ${BRAND.border}` }}>
                           <td style={{ padding: "12px 8px", color: BRAND.textLight }}>{fmtDateTime(m.createdAt)}</td>
                           <td style={{ padding: "12px 8px", fontWeight: 500, color: m.type === "IN" ? BRAND.primary : BRAND.text }}>{m.historyType}</td>
@@ -2422,7 +2424,7 @@ export default function Maintenance() {
                           <td style={{ padding: "12px 8px", fontWeight: 600, color: BRAND.primary, whiteSpace: "nowrap" }}>{m.totalCost == null ? "—" : `${m.type === "IN" ? "−" : ""}${fmtMoney(m.totalCost)}`}</td>
                           <td style={{ padding: "12px 8px", color: BRAND.textLight }}>{m.type === "IN" ? `${activeJob.truck?.plateNumber || "Armada"} → ${m.toLocation?.name || "Inventory"}` : m.fromTruck?.plateNumber ? `${m.fromTruck.plateNumber} → ${m.toTruck?.plateNumber || activeJob.truck?.plateNumber}` : m.fromLocation?.name || "—"}</td>
                           <td style={{ padding: "12px 8px", color: BRAND.textMuted }}>{m.displayNote || "—"}</td>
-                          <td className="maintenance-history-action-cell" style={{ padding: "12px 8px" }}>{returnableQty>0&&activeJob.status==="OPEN"?<div className="maintenance-history-actions"><button type="button" className="maintenance-history-action-button repair" onClick={()=>openReturnStock(m,"REPAIR_SECOND")} disabled={usingStock} title="Kirim barang untuk diperbaiki" aria-label={`Perbaiki ${m.item?.name||"barang"}`}><FiTool/><span>Perbaiki</span></button><button type="button" className="maintenance-history-action-button return" onClick={()=>openReturnStock(m,"RETURN")} disabled={usingStock} title="Kembalikan barang ke gudang" aria-label={`Kembalikan ${m.item?.name||"barang"}`}><FiRefreshCw/><span>Kembalikan</span></button></div>:returnedQty>0?<span className="maintenance-history-action-status"><FiCheck/> Diproses {returnedQty}</span>:<span className="maintenance-history-action-empty">—</span>}</td>
+                          <td className="maintenance-history-action-cell" style={{ padding: "12px 8px" }}>{returnableQty>0&&activeJob.status==="OPEN"?<div className="maintenance-history-actions">{!isOil && <button type="button" className="maintenance-history-action-button repair" onClick={()=>openReturnStock(m,"REPAIR_SECOND")} disabled={usingStock} title="Kirim barang untuk diperbaiki" aria-label={`Perbaiki ${m.item?.name||"barang"}`}><FiTool/><span>Perbaiki</span></button>}<button type="button" className="maintenance-history-action-button return" onClick={()=>openReturnStock(m,"RETURN")} disabled={usingStock} title="Kembalikan barang ke gudang" aria-label={`Kembalikan ${m.item?.name||"barang"}`}><FiRefreshCw/><span>Kembalikan</span></button></div>:returnedQty>0?<span className="maintenance-history-action-status"><FiCheck/> Diproses {returnedQty}</span>:<span className="maintenance-history-action-empty">—</span>}</td>
                         </tr>})}
                       {nonSerializedHistoryRows.length === 0 && (
                         <tr>

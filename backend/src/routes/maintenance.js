@@ -716,7 +716,9 @@ router.post("/:id/return-stock", authRequired, async (req, res) => {
       if (disposition === "REPAIR_SECOND" && !supplier) throw new Error("Supplier tempat perbaikan tidak ditemukan");
       const movement = await tx.stockMovement.findFirst({ where: { id: movementId, maintenanceId, type: "OUT", stockUnitId: null }, include: { item: true } });
       if (!movement || !movement.fromLocationId) throw new Error("Pemakaian stok dari Inventory tidak ditemukan");
-      if (movement.item.category === "OIL") throw new Error("Oli yang sudah digunakan tidak dapat dikembalikan ke Inventory");
+      if (movement.item.category === "OIL" && (disposition !== "RETURN" || movement.toTruckId !== job.truckId)) {
+        throw new Error("Hanya oli cadangan dari gudang yang dapat dikembalikan ke Inventory");
+      }
       const priorReturns = await tx.stockMovement.findMany({ where: { maintenanceId, OR: [{ type: "IN", note: { startsWith: `RETURN_OF:${movement.id}` } }, { type: "ADJUST", note: { startsWith: `NON_SERIAL_REPAIR_OF:${movement.id}` } }] }, select: { qty: true } });
       const alreadyReturned = priorReturns.reduce((sum, row) => sum + Number(row.qty || 0), 0);
       const availableToReturn = Number(movement.qty) - alreadyReturned;
@@ -886,9 +888,14 @@ router.post("/:id/transfer-donor-stock", authRequired, async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message || "Gagal memindahkan sparepart donor" }); }
 });
 
-async function disposeRemovedTire(tx, { disposition, oldUnit, job, second, retread, fromLocationId, userId, now, note }) {
+async function disposeRemovedUnit(tx, { disposition, oldUnit, job, second, retread, fromLocationId, userId, now, note }) {
   const oldUnitId = oldUnit.id;
   const maintenanceId = job.id;
+  if (disposition === "SCRAPPED") {
+    await tx.stockUnit.update({ where: { id: oldUnitId }, data: { status: "SCRAPPED", scrappedAt: now, locationId: null } });
+    await tx.stockMovement.create({ data: { type: "ADJUST", itemId: oldUnit.itemId, qty: 1, note: `Unit lama dilepas dan di-scrap pada ${job.title}`, createdById: userId, maintenanceId, stockUnitId: oldUnitId } });
+    return;
+  }
   if (oldUnit.item.category !== "TIRE" || !oldUnit.item.isSerialized) throw new Error("Hanya ban berserial yang dapat diproses");
   if (disposition === "SECOND") {
     const oldItem = oldUnit.item;
@@ -929,7 +936,7 @@ router.post("/:id/transfer-donor-unit", authRequired, async (req, res) => {
     if (returnStockUnitId && replacementStockUnitId) return res.status(400).json({ error: "Pilih salah satu: tukar antar mobil atau ganti donor dari Inventory" });
     const removal = req.body.removal;
     if (removal != null && (returnStockUnitId || typeof removal.stockUnitId !== "string" ||
-        !removal.stockUnitId || !["SECOND", "RETREADING"].includes(removal.disposition))) {
+        !removal.stockUnitId || !["SECOND", "RETREADING", "SCRAPPED"].includes(removal.disposition))) {
       return res.status(400).json({ error: "Pilih ban lama dan tujuan pelepasan yang valid" });
     }
     const result = await prisma.$transaction(async tx => {
@@ -973,9 +980,9 @@ router.post("/:id/transfer-donor-unit", authRequired, async (req, res) => {
           where: { truckId: job.truckId, stockUnitId: removal.stockUnitId, removedAt: null },
           include: { stockUnit: { include: { item: true } } },
         });
-        if (!oldAssignment || oldAssignment.stockUnit.status !== "ASSIGNED") throw new Error("Ban lama tidak terpasang di mobil servis ini");
+        if (!oldAssignment || oldAssignment.stockUnit.status !== "ASSIGNED" || oldAssignment.stockUnit.item.category !== "TIRE") throw new Error("Ban lama tidak terpasang di mobil servis ini");
         await tx.truckSparePartAssignment.update({ where: { id: oldAssignment.id }, data: { removedAt: now } });
-        await disposeRemovedTire(tx, {
+        await disposeRemovedUnit(tx, {
           disposition: removal.disposition, oldUnit: oldAssignment.stockUnit, job,
           second: removal.second, retread: removal.retread, userId: req.user.id, now, note: req.body.note,
         });
@@ -1276,15 +1283,12 @@ router.post("/:id/assign-unit", authRequired, async (req, res) => {
             data: { removedAt: now },
           });
 
-          if (["SECOND", "RETREADING"].includes(replaceDisposition)) {
-            await disposeRemovedTire(tx, { disposition: replaceDisposition, oldUnit, job, second, retread, fromLocationId, userId: req.user.id, now, note });
+          if (["SECOND", "RETREADING", "SCRAPPED"].includes(replaceDisposition)) {
+            await disposeRemovedUnit(tx, { disposition: replaceDisposition, oldUnit, job, second, retread, fromLocationId, userId: req.user.id, now, note });
           } else if (replaceDisposition === "REPAIRING") {
             await tx.stockUnit.update({ where: { id: oldUnitId }, data: { status: "REPAIRING", locationId: null } });
             await tx.partRepair.create({ data: { stockUnitId: oldUnitId, maintenanceId, sentAt: now, notes: note ? String(note) : null, createdById: req.user.id } });
             await tx.stockMovement.create({ data: { type: "OUT", itemId: oldUnit.itemId, qty: 1, note: "Unit lama dilepas untuk perbaikan · menunggu permintaan pembelian gabungan", createdById: req.user.id, maintenanceId, stockUnitId: oldUnitId } });
-          } else if (replaceDisposition === "SCRAPPED") {
-            await tx.stockUnit.update({ where: { id: oldUnitId }, data: { status: "SCRAPPED", scrappedAt: now, locationId: null } });
-            await tx.stockMovement.create({ data: { type: "ADJUST", itemId: oldUnit.itemId, qty: 1, note: `Unit lama dilepas dan di-scrap pada ${job.title}`, createdById: req.user.id, maintenanceId, stockUnitId: oldUnitId } });
           } else {
             if (!fromLocationId) throw new Error("Lokasi pengembalian unit lama tidak tersedia");
             await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: oldUnit.itemId, locationId: fromLocationId } }, create: { itemId: oldUnit.itemId, locationId: fromLocationId, qty: 1 }, update: { qty: { increment: 1 } } });
