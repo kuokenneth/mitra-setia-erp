@@ -1436,30 +1436,52 @@ export default function Maintenance() {
     ? "Sparepart pesanan belum diterima dan dipasang seluruhnya"
     : hasPendingRepairs ? "Barang perbaikan belum diterima kembali" : undefined;
   const serializedHistoryRows = useMemo(() => {
-    const installed = (activeJob?.sparePartAssignments || []).map((assignment) => ({
-      ...assignment,
-      historyType: "INSTALLED",
-      eventAt: assignment.installedAt,
-      item: assignment.stockUnit?.item,
-      serial: assignment.stockUnit?.serialNumber || assignment.stockUnit?.barcode || assignment.stockUnitId?.slice(0, 8),
-      source: assignment.stockUnit?.location?.name || "Inventory",
-      historyUnitPrice: assignment.installCost,
-      historyTotalCost: assignment.installCost,
-    }));
-    const removed = (activeJob?.movements || [])
-      .filter((movement) => movement.stockUnitId
+    const movements = activeJob?.movements || [];
+    const inboundTransfers = new Map();
+    for (const movement of movements) {
+      if (!movement.stockUnitId || !movement.fromTruckId || movement.toTruckId !== activeJob.truckId) continue;
+      const unitTransfers = inboundTransfers.get(movement.stockUnitId) || [];
+      unitTransfers.push(movement);
+      inboundTransfers.set(movement.stockUnitId, unitTransfers);
+    }
+    const matchedTransfers = new Set();
+    const installed = (activeJob?.sparePartAssignments || []).map((assignment) => {
+      const transfers = inboundTransfers.get(assignment.stockUnitId) || [];
+      const installedAt = new Date(assignment.installedAt).getTime();
+      const transfer = transfers.filter((movement) => !matchedTransfers.has(movement.id)
+        && movement.toTruckId === assignment.truckId
+        && Math.abs(new Date(movement.createdAt).getTime() - installedAt) < 60000)
+        .sort((a, b) => Math.abs(new Date(a.createdAt).getTime() - installedAt) - Math.abs(new Date(b.createdAt).getTime() - installedAt))[0];
+      if (transfer) matchedTransfers.add(transfer.id);
+      return {
+        ...assignment,
+        historyType: "INSTALLED",
+        eventAt: assignment.installedAt,
+        item: assignment.stockUnit?.item,
+        serial: assignment.stockUnit?.serialNumber || assignment.stockUnit?.barcode || assignment.stockUnitId?.slice(0, 8),
+        source: transfer?.fromTruck?.plateNumber || assignment.stockUnit?.location?.name || "Inventory",
+        historyUnitPrice: assignment.installCost,
+        historyTotalCost: assignment.installCost,
+      };
+    });
+    const otherMovements = movements
+      .filter((movement) => movement.stockUnitId && !matchedTransfers.has(movement.id)
         && !String(movement.note || "").startsWith("Assigned to maintenance:")
         && !String(movement.note || "").startsWith("RETURN_ASSIGNMENT:"))
-      .map((movement) => ({
-        ...movement,
-        historyType: "REMOVED",
-        eventAt: movement.createdAt,
-        serial: movement.stockUnit?.serialNumber || movement.stockUnit?.barcode || movement.stockUnitId?.slice(0, 8),
-        source: movement.toLocation?.name || movement.toTruck?.plateNumber || "Keluar dari armada",
-        historyUnitPrice: movement.unitPrice ?? movement.stockUnit?.assignments?.[0]?.installCost,
-        historyTotalCost: movement.totalCost ?? movement.stockUnit?.assignments?.[0]?.installCost,
-      }));
-    return [...installed, ...removed].sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt));
+      .map((movement) => {
+        const incoming = movement.fromTruckId && movement.toTruckId === activeJob.truckId;
+        return {
+          ...movement,
+          historyType: incoming ? "TRANSFER_IN" : "REMOVED",
+          eventAt: movement.createdAt,
+          serial: movement.stockUnit?.serialNumber || movement.stockUnit?.barcode || movement.stockUnitId?.slice(0, 8),
+          source: incoming ? movement.fromTruck?.plateNumber || "Mobil donor"
+            : movement.toLocation?.name || movement.toTruck?.plateNumber || "Keluar dari armada",
+          historyUnitPrice: movement.unitPrice ?? movement.stockUnit?.assignments?.[0]?.installCost,
+          historyTotalCost: movement.totalCost ?? movement.stockUnit?.assignments?.[0]?.installCost,
+        };
+      });
+    return [...installed, ...otherMovements].sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt));
   }, [activeJob]);
   const nonSerializedHistoryRows = useMemo(() => {
     const movements = activeJob?.movements || [];
@@ -2369,7 +2391,7 @@ export default function Maintenance() {
                             {a.item?.sku} — {a.item?.name}
                           </td>
                           <td style={{ padding: "12px 8px", color: BRAND.textLight }}><span style={{ whiteSpace: "nowrap" }}>{a.serial || "—"}</span></td>
-                          <td style={{ padding: "12px 8px" }}><span style={{ display: "inline-flex", padding: "4px 8px", borderRadius: 999, background: a.historyType === "REMOVED" || a.removedAt ? BRAND.dangerBg : BRAND.successBg, color: a.historyType === "REMOVED" || a.removedAt ? BRAND.danger : BRAND.primary, fontSize: 11, fontWeight: 700 }}>{a.historyType === "REMOVED" ? "KELUAR / DILEPAS" : a.removedAt ? "DIPASANG, LALU DILEPAS" : "DIPASANG"}</span></td>
+                          <td style={{ padding: "12px 8px" }}><span style={{ display: "inline-flex", padding: "4px 8px", borderRadius: 999, background: a.historyType === "REMOVED" || a.removedAt ? BRAND.dangerBg : BRAND.successBg, color: a.historyType === "REMOVED" || a.removedAt ? BRAND.danger : BRAND.primary, fontSize: 11, fontWeight: 700 }}>{a.historyType === "REMOVED" ? "KELUAR / DILEPAS" : a.historyType === "TRANSFER_IN" ? "TRANSFER MASUK" : a.removedAt ? "DIPASANG, LALU DILEPAS" : "DIPASANG"}</span></td>
                           <td style={{ padding: "12px 8px", color: BRAND.textLight }}>{a.source || "—"}</td>
                           <td style={{ padding: "12px 8px", fontWeight: 600, color: BRAND.primary, whiteSpace: "nowrap" }}>{a.historyTotalCost == null ? "—" : fmtMoney(a.historyTotalCost)}</td>
                           <td style={{ padding: "12px 8px", color: BRAND.textMuted }}>{a.note || "—"}</td>
