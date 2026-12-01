@@ -101,3 +101,22 @@
   text-decoration: none;
 }
 .trip-material-excel-error { color: #ab2424; }
+
+html.erp-app .trip-expense-modal .trip-expense-form label > span {
+  font-size: 14px;
+}
+
+html.erp-app .trip-expense-modal .trip-expense-form :is(input, select, textarea) {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+html.erp-app .trip-expense-modal .trip-expense-form select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, #485c79 50%),
+    linear-gradient(135deg, #485c79 50%, transparent 50%);
+  background-position: calc(100% - 17px) center, calc(100% - 12px) center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
