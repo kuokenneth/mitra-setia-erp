@@ -383,7 +383,7 @@ router.get("/receipts/monthly/print", async (req, res) => {
       const returned = line.condition === "RETURNED_TO_SUPPLIER" ? line.qty : line.returnedQty;
       const quantity = Math.max(0, line.qty - returned);
       const price = line.originalUnitPrice ?? orderItem.unitPrice;
-      const amount = Math.round(quantity * price);
+      const amount = line.originalAmount != null && quantity === line.qty ? line.originalAmount : Math.round(quantity * price);
       subtotal += amount;
       return `<tr><td class="center">${index + 1}</td><td>${esc(orderItem.item.sku)}</td><td>${esc(orderItem.item.name)}</td><td class="right">${fmtNum(line.qty)}</td><td class="right">${fmtNum(returned)}</td><td>${esc(line.purchaseUnit || orderItem.item.unit)}</td><td class="right">${money(price)}</td><td class="right">${money(amount)}</td></tr>`;
     }).join("");
@@ -912,15 +912,23 @@ async function createGoodsReceipt(tx, payload, userId) {
     const invoiceDate = supplierInvoiceDate ? new Date(supplierInvoiceDate) : null;
     if (invoiceDate && Number.isNaN(invoiceDate.getTime())) throw new Error("Tanggal invoice supplier tidak valid");
     const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
+    let receiptSubtotal = 0;
     for (const row of items) {
-      const poi = po.items.find(i => i.id === row.purchaseOrderItemId); const qty = Number(row.qty); const unitPrice = poi?.tireRetreadId && isPersaudaraan(po.supplier) ? PERSAUDARAAN_RETREAD_PRICE : roundUnitPrice(row.unitPrice);
-      if (!poi || qty <= 0 || poi.receivedQty + qty > poi.qty) throw new Error("Jumlah penerimaan melebihi sisa PO");
+      const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
+      const qty = Number(row.qty);
+      if (!poi || !Number.isFinite(qty) || qty <= 0 || poi.receivedQty + qty > poi.qty) throw new Error("Jumlah penerimaan melebihi sisa PO");
+      const fixedRetreadPrice = poi.tireRetreadId && isPersaudaraan(po.supplier);
+      const totalAmount = fixedRetreadPrice || row.totalAmount == null || row.totalAmount === "" ? null : Number(row.totalAmount);
+      if (totalAmount != null && (!Number.isInteger(totalAmount) || totalAmount < 1 || totalAmount > 2147483647)) throw new Error(`${poi.item.name}: total penerimaan harus dalam rupiah bulat dan lebih dari Rp0`);
+      const unitPrice = fixedRetreadPrice ? PERSAUDARAAN_RETREAD_PRICE : totalAmount == null ? roundUnitPrice(row.unitPrice) : totalAmount / qty;
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) throw new Error(`${poi.item.name}: harga satuan sementara wajib lebih dari Rp0`);
+      const lineAmount = totalAmount ?? Math.round(qty * unitPrice);
+      receiptSubtotal += totalAmount ?? qty * unitPrice;
       poi.unitPrice = unitPrice;
-      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
+      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
       const batch = await tx.inventoryBatch.create({ data: { itemId: poi.itemId, locationId, goodsReceiptId: rec.id, goodsReceiptItemId: receiptItem.id, purchaseOrderItemId: poi.id, receivedQty: qty, remainingQty: qty, unitPrice: poi.unitPrice, receivedAt: rec.receivedAt } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, create: { itemId: poi.itemId, locationId, qty }, update: { qty: { increment: qty } } });
-      await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: Math.round(qty * poi.unitPrice), toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
+      await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: lineAmount, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
       if (poi.item.isSerialized) {
         const units = poi.tireRetreadId
           ? [{ retreadUnitId: poi.tireRetread.stockUnitId }]
@@ -1002,17 +1010,14 @@ async function createGoodsReceipt(tx, payload, userId) {
           const oldValue = existingTruckStock?.unitPrice == null ? 0 : oldQty * Number(existingTruckStock.unitPrice);
           const nextUnitPrice = oldQty > 0 && existingTruckStock?.unitPrice == null ? null : roundUnitPrice((oldValue + qty * poi.unitPrice) / (oldQty + qty));
           await tx.truckPartStock.upsert({ where: { truckId_itemId: { truckId: directTruck.id, itemId: poi.itemId } }, create: { truckId: directTruck.id, itemId: poi.itemId, qty, unitPrice: poi.unitPrice }, update: { qty: { increment: qty }, unitPrice: nextUnitPrice } });
-          const outMovement = await tx.stockMovement.create({ data: { type: "OUT", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: Math.round(qty * poi.unitPrice), fromLocationId: locationId, toTruckId: directTruck.id, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Pembelian langsung & dipakai pada ${directMaintenance.title}` : `Pembelian langsung untuk ${directTruck.plateNumber}`} · ${po.number}` } });
+          const outMovement = await tx.stockMovement.create({ data: { type: "OUT", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: lineAmount, fromLocationId: locationId, toTruckId: directTruck.id, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Pembelian langsung & dipakai pada ${directMaintenance.title}` : `Pembelian langsung untuk ${directTruck.plateNumber}`} · ${po.number}` } });
           await tx.stockMovementBatchAllocation.create({ data: { movementId: outMovement.id, batchId: batch.id, qty } });
         }
       }
     }
     const all = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId } });
     const fullyReceived = all.every(i => i.receivedQty >= i.qty);
-    const receiptValue = items.reduce((sum, row) => {
-      const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
-      return sum + Number(row.qty) * Number(poi?.unitPrice || 0);
-    }, 0) + (fullyReceived ? Number(po.tax) + Number(po.shippingCost) - Number(po.discount) : 0);
+    const receiptValue = receiptSubtotal + (fullyReceived ? Number(po.tax) + Number(po.shippingCost) - Number(po.discount) : 0);
     if (receiptValue > 0) await postJournal(tx, { date: rec.receivedAt, description: `${directToTruck ? "Pembelian langsung armada" : "Penerimaan barang"} ${rec.number}`, sourceType: "GOODS_RECEIPT", sourceId: rec.id, createdById: userId, lines: [{ code: directToTruck ? SYSTEM_ACCOUNTS.EXPENSE : SYSTEM_ACCOUNTS.INVENTORY, debit: receiptValue }, { code: SYSTEM_ACCOUNTS.AP, credit: receiptValue }] });
     await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } }); return rec;
 }

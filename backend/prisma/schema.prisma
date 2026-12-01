@@ -569,6 +569,7 @@ model GoodsReceiptItem {
   qty                 Float
   condition           String            @default("GOOD")
   originalUnitPrice   Float?
+  originalAmount      Int?
   purchaseUnit        String?
   priceSource         String?
   currency            String            @default("IDR")

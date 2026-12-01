@@ -1151,3 +1151,9 @@
 .request-catalog-with-quantity > label {
   min-width: 0;
 }
+
+.receipt-price-options {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
