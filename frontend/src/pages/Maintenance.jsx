@@ -940,6 +940,10 @@ export default function Maintenance() {
     };
   });
   const selectedReturnAssignment = useMemo(() => returnAssignments.find((assignment) => assignment.stockUnitId === returnStockUnitId) || null, [returnAssignments, returnStockUnitId]);
+  const selectedDonor = donorUnits.find(assignment => assignment.id === donorAssignmentId);
+  const canRemoveDonorRecipientTire = serializedSource === "DONOR" && donorMode !== "SWAP"
+    && selectedDonor?.stockUnit?.item?.category === "TIRE";
+  const showRemovalOptions = serializedSource === "INVENTORY" || canRemoveDonorRecipientTire;
   const hasPreviousOilOdometer = activeJob?.previousOilChange?.odometerKm != null;
   const previousOilOdometer = Number(activeJob?.previousOilChange?.odometerKm || 0);
   const minimumOilOdometer = hasPreviousOilOdometer ? previousOilOdometer + OIL_CHANGE_INTERVAL_KM : 0;
@@ -1117,6 +1121,7 @@ export default function Maintenance() {
     setDonorReplacementUnitId("");
     setReturnStockUnitId("");
     await Promise.all([loadDonorUnits(itemId), loadAvailableUnits(itemId), loadReturnAssignments(itemId), loadPartHistory(itemId, "serialized")]);
+    setDonorUnits(current => current.some(unit => unit.id === assignment.id) ? current : [assignment, ...current]);
     setDonorAssignmentId(assignment.id);
     setDonorQuickSearch(assignment.stockUnit?.serialNumber || assignment.stockUnit?.barcode || "");
     setDonorQuickUnits([]);
@@ -1142,14 +1147,14 @@ export default function Maintenance() {
     setReturnStockUnitId("");
   }
 
-  async function changeReplaceDisposition(value) {
+  async function changeReplaceDisposition(value, oldItem = selectedReturnAssignment?.stockUnit?.item) {
     setReplaceDisposition(value);
     if (!["RETREADING", "SECOND"].includes(value)) return;
+    setRetreadForm({ toItemId: "", locationId: "", supplierId: "", cost: "", sentAt: "", notes: "" });
     try {
       const data = await api("/inventory/retread-options");
       const options = { items: data.items || [], suppliers: data.suppliers || [], locations: data.locations || [] };
       setRetreadOptions(options);
-      const oldItem = selectedReturnAssignment?.stockUnit?.item;
       setRetreadForm({
         toItemId: value === "RETREADING" ? retreadTarget(oldItem, options.items)?.id || "" : "",
         locationId: value === "SECOND" ? options.locations[0]?.id || "" : "",
@@ -1296,7 +1301,32 @@ export default function Maintenance() {
     if (!activeJob?.id || !donorAssignmentId) return;
     setAssigning(true); setErr("");
     try {
-      await api(`/maintenance/${activeJob.id}/transfer-donor-unit`, { method: "POST", body: JSON.stringify({ assignmentId: donorAssignmentId, returnStockUnitId, replacementStockUnitId: donorMode === "INVENTORY_REPLACE" ? donorReplacementUnitId : undefined, note: assignNote || undefined }) });
+      let removal;
+      if (canRemoveDonorRecipientTire && returnStockUnitId) {
+        if (replaceDisposition === "SECOND" && !retreadForm.locationId) throw new Error("Pilih lokasi stok Ban Second");
+        if (replaceDisposition === "RETREADING" && !retreadForm.toItemId) throw new Error("Pilih item tujuan Ban Masak");
+        removal = {
+          stockUnitId: returnStockUnitId,
+          disposition: replaceDisposition,
+          second: replaceDisposition === "SECOND" ? { locationId: retreadForm.locationId, notes: retreadForm.notes } : undefined,
+          retread: replaceDisposition === "RETREADING" ? {
+            toItemId: retreadForm.toItemId,
+            supplierId: retreadForm.supplierId,
+            sentAt: retreadForm.sentAt,
+            notes: retreadForm.notes,
+          } : undefined,
+        };
+      }
+      await api(`/maintenance/${activeJob.id}/transfer-donor-unit`, {
+        method: "POST",
+        body: JSON.stringify({
+          assignmentId: donorAssignmentId,
+          returnStockUnitId: donorMode === "SWAP" ? returnStockUnitId : undefined,
+          replacementStockUnitId: donorMode === "INVENTORY_REPLACE" ? donorReplacementUnitId : undefined,
+          removal,
+          note: assignNote || undefined,
+        }),
+      });
       setDonorAssignmentId(""); setReturnStockUnitId(""); setDonorReplacementUnitId(""); setAssignNote("");
       await refreshDetail(); await load();
       if (assignItemId) await Promise.all([loadDonorUnits(assignItemId), loadReturnAssignments(assignItemId)]);
@@ -2086,9 +2116,9 @@ export default function Maintenance() {
                       disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId}
                       placeholder="Cari serial / barcode unit baru..."
                       testId="stock-unit-search"
-                    /></div> : <div className="maintenance-part-field"><label>Unit dan mobil donor</label><SearchableDonorUnitPicker assignments={donorUnits} value={donorAssignmentId} onChange={setDonorAssignmentId} disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId} testId="donor-unit-search" /></div>}
+                    /></div> : <div className="maintenance-part-field"><label>Unit dan mobil donor</label><SearchableDonorUnitPicker assignments={donorUnits} value={donorAssignmentId} onChange={id => { setDonorAssignmentId(id); setReturnStockUnitId(""); }} disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId} testId="donor-unit-search" /></div>}
                     {serializedSource === "DONOR" && <div className="maintenance-donor-transfer-column">
-                      <div className="maintenance-part-field"><label>Cara pemindahan</label><Select value={donorMode} onChange={async (e) => { const mode = e.target.value; setDonorMode(mode); if (mode !== "SWAP") setReturnStockUnitId(""); if (mode !== "INVENTORY_REPLACE") { setDonorReplacementUnitId(""); if (assignItemId) await loadAvailableUnits(assignItemId); } else { await loadAvailableTireUnits(); } }} disabled={!allowed || activeJob.status !== "OPEN" || !donorAssignmentId}>
+                      <div className="maintenance-part-field"><label>Cara pemindahan</label><Select value={donorMode} onChange={async (e) => { const mode = e.target.value; setDonorMode(mode); setReturnStockUnitId(""); if (mode !== "INVENTORY_REPLACE") { setDonorReplacementUnitId(""); if (assignItemId) await loadAvailableUnits(assignItemId); } else { await loadAvailableTireUnits(); } }} disabled={!allowed || activeJob.status !== "OPEN" || !donorAssignmentId}>
                         <option value="TAKE_ONLY">Ambil saja — mobil donor dibiarkan tanpa unit</option>
                         <option value="SWAP">Tukar sparepart antar mobil</option>
                         <option value="INVENTORY_REPLACE">Ambil & pasang pengganti dari Inventory ke mobil donor</option>
@@ -2096,20 +2126,20 @@ export default function Maintenance() {
                       {donorMode === "SWAP" && <div className="maintenance-part-field"><label>Unit dari mobil servis untuk ditukar</label><SearchableSwapUnitPicker assignments={returnAssignments.filter((a) => a.stockUnit?.itemId === assignItemId)} value={returnStockUnitId} onChange={setReturnStockUnitId} plateNumber={activeJob?.truck?.plateNumber} disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId} testId="swap-unit-search" /></div>}
                       {donorMode === "INVENTORY_REPLACE" && <div className="maintenance-part-field"><label>Ban pengganti dari Inventory untuk mobil donor</label><SearchableStockUnitPicker units={availableUnits} value={donorReplacementUnitId} onChange={setDonorReplacementUnitId} onQueryChange={searchAvailableTireUnits} disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId} placeholder="Cari nomor seri dari semua ban di Inventory..." testId="donor-replacement-unit-search" /></div>}
                     </div>}
-                    {serializedSource === "INVENTORY" && <div className="maintenance-part-field"><label>Unit lama yang dilepas <em>Opsional</em></label><Select value={returnStockUnitId} onChange={(e) => { const nextId=e.target.value; const nextAssignment=returnAssignments.find((assignment)=>assignment.stockUnitId===nextId); setReturnStockUnitId(nextId); if(nextAssignment?.stockUnit?.item?.category==="TIRE") changeReplaceDisposition("SECOND"); else setReplaceDisposition("IN_STOCK"); }} disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId}>
+                    {showRemovalOptions && <div className="maintenance-part-field"><label>Unit lama yang dilepas <em>Opsional</em></label><Select value={returnStockUnitId} onChange={(e) => { const nextId=e.target.value; const nextAssignment=returnAssignments.find((assignment)=>assignment.stockUnitId===nextId); setReturnStockUnitId(nextId); if(nextAssignment?.stockUnit?.item?.category==="TIRE") changeReplaceDisposition("SECOND", nextAssignment.stockUnit.item); else setReplaceDisposition("IN_STOCK"); }} disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId}>
                       <option value="">Tidak mengganti unit lama</option>
-                      {returnAssignments.map((a) => <option key={a.assignmentId} value={a.stockUnitId}>Ganti {a.stockUnit?.item?.name} · {a.stockUnit?.serialNumber || a.stockUnit?.barcode || a.stockUnitId} · {installedDays(a.firstInstalledAt || a.installedAt)} hari</option>)}
+                      {returnAssignments.filter(a => !canRemoveDonorRecipientTire || a.stockUnit?.item?.category === "TIRE").map((a) => <option key={a.assignmentId} value={a.stockUnitId}>Ganti {a.stockUnit?.item?.name} · {a.stockUnit?.serialNumber || a.stockUnit?.barcode || a.stockUnitId} · {installedDays(a.firstInstalledAt || a.installedAt)} hari</option>)}
                     </Select></div>}
-                    {serializedSource === "INVENTORY" && returnStockUnitId && <div className="maintenance-part-field"><label>Setelah dilepas</label><Select value={replaceDisposition} onChange={(e) => changeReplaceDisposition(e.target.value)} disabled={!allowed || activeJob.status !== "OPEN"}>
+                    {showRemovalOptions && returnStockUnitId && <div className="maintenance-part-field"><label>Setelah dilepas</label><Select value={replaceDisposition} onChange={(e) => changeReplaceDisposition(e.target.value)} disabled={!allowed || activeJob.status !== "OPEN"}>
                       {selectedReturnAssignment?.stockUnit?.item?.category === "TIRE" ? <><option value="SECOND">Jadikan Ban Second & kembali ke Inventory</option><option value="RETREADING">Kirim untuk masak ban</option></> : <><option value="IN_STOCK">Unit lama kembali ke Inventory</option><option value="REPAIRING">Unit lama dikirim untuk perbaikan</option></>}
-                      <option value="SCRAPPED">Unit lama di-scrap</option>
+                      {!canRemoveDonorRecipientTire && <option value="SCRAPPED">Unit lama di-scrap</option>}
                     </Select></div>}
-                    {serializedSource === "INVENTORY" && returnStockUnitId && replaceDisposition === "SECOND" && <div className="maintenance-retread-inline maintenance-second-inline">
+                    {showRemovalOptions && returnStockUnitId && replaceDisposition === "SECOND" && <div className="maintenance-retread-inline maintenance-second-inline">
                       <div className="maintenance-retread-notice"><strong>Ban lama menjadi {selectedReturnAssignment?.stockUnit?.item?.sku}_SECOND</strong><small>Nomor seri tetap sama dan unit kembali tersedia di Inventory.</small></div>
                       <label className="wide">Lokasi stok Ban Second<Select value={retreadForm.locationId} onChange={(e)=>setRetreadForm((form)=>({...form,locationId:e.target.value}))}><option value="">Pilih lokasi Inventory</option>{retreadOptions.locations.map((location)=><option key={location.id} value={location.id}>{location.name}</option>)}</Select></label>
                       <label className="wide">Catatan<Input value={retreadForm.notes} onChange={(e)=>setRetreadForm((form)=>({...form,notes:e.target.value}))} placeholder="Contoh: tapak masih layak sebagai ban second"/></label>
                     </div>}
-                    {serializedSource === "INVENTORY" && returnStockUnitId && replaceDisposition === "RETREADING" && <div className="maintenance-retread-inline">
+                    {showRemovalOptions && returnStockUnitId && replaceDisposition === "RETREADING" && <div className="maintenance-retread-inline">
                       <div className="maintenance-retread-notice"><strong>Ban lama akan dikirim untuk masak</strong><small>Nomor seri tetap sama dan status unit berubah menjadi RETREADING. Harga final diisi saat penerimaan Ban Masak.</small></div>
                       <label>Item tujuan setelah dimasak<Select value={retreadForm.toItemId} onChange={(e)=>setRetreadForm((form)=>({...form,toItemId:e.target.value}))}><option value="">Pilih item Ban Masak</option>{retreadOptions.items.map((item)=><option key={item.id} value={item.id}>{item.sku} — {item.name}</option>)}</Select></label>
                       <label>Vendor masak ban<Select value={retreadForm.supplierId} onChange={(e)=>setRetreadForm((form)=>({...form,supplierId:e.target.value}))}><option value="">Tanpa vendor</option>{retreadOptions.suppliers.map((supplier)=><option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</Select></label>

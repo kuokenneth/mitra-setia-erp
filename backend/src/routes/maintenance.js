@@ -886,6 +886,39 @@ router.post("/:id/transfer-donor-stock", authRequired, async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message || "Gagal memindahkan sparepart donor" }); }
 });
 
+async function disposeRemovedTire(tx, { disposition, oldUnit, job, second, retread, fromLocationId, userId, now, note }) {
+  const oldUnitId = oldUnit.id;
+  const maintenanceId = job.id;
+  if (oldUnit.item.category !== "TIRE" || !oldUnit.item.isSerialized) throw new Error("Hanya ban berserial yang dapat diproses");
+  if (disposition === "SECOND") {
+    const oldItem = oldUnit.item;
+    if (oldItem.sku.endsWith("_SECOND")) throw new Error("Unit ini sudah merupakan Ban Second");
+    const secondItem = await tx.item.findUnique({ where: { sku: `${oldItem.sku}_SECOND` }, select: { id: true, sku: true, category: true, isSerialized: true } });
+    if (!secondItem) throw new Error(`Item tujuan ${oldItem.sku}_SECOND belum tersedia`);
+    if (!secondItem.isSerialized || secondItem.category !== "TIRE") throw new Error(`Item ${secondItem.sku} harus berupa Ban berserial`);
+    const locationId = String(second?.locationId || fromLocationId || "");
+    if (!locationId || !(await tx.inventoryLocation.findUnique({ where: { id: locationId }, select: { id: true } }))) throw new Error("Pilih lokasi stok Ban Second");
+    await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: secondItem.id, locationId } }, create: { itemId: secondItem.id, locationId, qty: 1 }, update: { qty: { increment: 1 } } });
+    await tx.stockUnit.update({ where: { id: oldUnitId }, data: { itemId: secondItem.id, locationId, inventoryBatchId: null, purchasePrice: oldUnit.purchasePrice ?? 0, status: "IN_STOCK", scrappedAt: null } });
+    await tx.stockMovement.create({ data: { type: "IN", itemId: secondItem.id, qty: 1, note: `Ban dilepas dari ${job.truck.plateNumber} dan dijadikan ${secondItem.sku}${second?.notes ? ` · ${String(second.notes)}` : ""}`, createdById: userId, toLocationId: locationId, maintenanceId, stockUnitId: oldUnitId } });
+  } else {
+    const toItemId = String(retread?.toItemId || "");
+    const supplierId = retread?.supplierId ? String(retread.supplierId) : null;
+    const sentAt = retread?.sentAt ? new Date(retread.sentAt) : now;
+    if (!toItemId) throw new Error("Pilih item tujuan Ban Masak");
+    if (Number.isNaN(sentAt.getTime())) throw new Error("Tanggal kirim masak tidak valid");
+    const targetItem = await tx.item.findUnique({ where: { id: toItemId }, select: { sku: true, name: true, category: true, isSerialized: true } });
+    if (!targetItem?.isSerialized || targetItem.category !== "TIRE") throw new Error("Item tujuan harus merupakan Ban berserial");
+    assertRetreadTarget(oldUnit.item, targetItem);
+    if (supplierId && !(await tx.supplier.findUnique({ where: { id: supplierId }, select: { id: true } }))) throw new Error("Vendor masak ban tidak ditemukan");
+    const openRetread = await tx.tireRetread.findFirst({ where: { stockUnitId: oldUnitId, status: "SENT" }, select: { id: true } });
+    if (openRetread) throw new Error("Ban ini masih dalam proses masak");
+    const retreadRecord = await tx.tireRetread.create({ data: { stockUnitId: oldUnitId, fromItemId: oldUnit.itemId, toItemId, supplierId, cost: 0, sentAt, notes: retread?.notes ? String(retread.notes) : note ? String(note) : null, createdById: userId }, include: { supplier: true } });
+    await tx.stockUnit.update({ where: { id: oldUnitId }, data: { status: "RETREADING", locationId: null } });
+    await tx.stockMovement.create({ data: { type: "OUT", itemId: oldUnit.itemId, qty: 1, note: `Dilepas dari ${job.truck.plateNumber} dan dikirim untuk masak ban${retreadRecord.supplier?.name ? ` ke ${retreadRecord.supplier.name}` : ""}`, createdById: userId, maintenanceId, stockUnitId: oldUnitId } });
+  }
+}
+
 // Move the same serialized unit from another truck directly to the truck under service.
 router.post("/:id/transfer-donor-unit", authRequired, async (req, res) => {
   try {
@@ -894,6 +927,11 @@ router.post("/:id/transfer-donor-unit", authRequired, async (req, res) => {
     const returnStockUnitId = String(req.body.returnStockUnitId || "");
     const replacementStockUnitId = String(req.body.replacementStockUnitId || "");
     if (returnStockUnitId && replacementStockUnitId) return res.status(400).json({ error: "Pilih salah satu: tukar antar mobil atau ganti donor dari Inventory" });
+    const removal = req.body.removal;
+    if (removal != null && (returnStockUnitId || typeof removal.stockUnitId !== "string" ||
+        !removal.stockUnitId || !["SECOND", "RETREADING"].includes(removal.disposition))) {
+      return res.status(400).json({ error: "Pilih ban lama dan tujuan pelepasan yang valid" });
+    }
     const result = await prisma.$transaction(async tx => {
       const job = await tx.truckMaintenance.findUnique({ where: { id: req.params.id }, include: { truck: true } });
       if (!job || job.status !== "OPEN") throw new Error("Servis aktif tidak ditemukan");
@@ -929,6 +967,19 @@ router.post("/:id/transfer-donor-unit", authRequired, async (req, res) => {
       // the donor and recipient trucks.
       await tx.truckSparePartAssignment.update({ where: { id: donor.id }, data: { removedAt: now, installCost: 0, note: [donor.note, `Dipindahkan ke ${job.truck.plateNumber} (nilai Rp${donorInstallCost} ikut unit)`].filter(Boolean).join(" · ") } });
       if (returned) await tx.truckSparePartAssignment.update({ where: { id: returned.id }, data: { removedAt: now, installCost: 0, maintenanceId: job.id, note: [returned.note, `Dikembalikan ke ${donor.truck.plateNumber} (nilai Rp${returnedInstallCost} ikut unit)`].filter(Boolean).join(" · ") } });
+      if (removal) {
+        if (donor.stockUnit.item.category !== "TIRE") throw new Error("Pelepasan ban lama hanya tersedia untuk donor ban");
+        const oldAssignment = await tx.truckSparePartAssignment.findFirst({
+          where: { truckId: job.truckId, stockUnitId: removal.stockUnitId, removedAt: null },
+          include: { stockUnit: { include: { item: true } } },
+        });
+        if (!oldAssignment || oldAssignment.stockUnit.status !== "ASSIGNED") throw new Error("Ban lama tidak terpasang di mobil servis ini");
+        await tx.truckSparePartAssignment.update({ where: { id: oldAssignment.id }, data: { removedAt: now } });
+        await disposeRemovedTire(tx, {
+          disposition: removal.disposition, oldUnit: oldAssignment.stockUnit, job,
+          second: removal.second, retread: removal.retread, userId: req.user.id, now, note: req.body.note,
+        });
+      }
       const installed = await tx.truckSparePartAssignment.create({ data: { truckId: job.truckId, stockUnitId: donor.stockUnitId, installedAt: now, installCost: donorInstallCost, currency: donor.currency || "IDR", note: String(req.body.note || `Donor dari ${donor.truck.plateNumber}`), maintenanceId: job.id, createdById: req.user.id } });
       const returnedInstallation = returned ? await tx.truckSparePartAssignment.create({ data: { truckId: donor.truckId, stockUnitId: returned.stockUnitId, installedAt: now, installCost: returnedInstallCost, currency: returned.currency || "IDR", note: `Pertukaran dari ${job.truck.plateNumber}`, maintenanceId: donorJob?.id || job.id, createdById: req.user.id } }) : null;
       let inventoryReplacementInstallation = null;
@@ -944,7 +995,7 @@ router.post("/:id/transfer-donor-unit", authRequired, async (req, res) => {
       if (donorJob) await tx.stockMovement.create({ data: { type: "ADJUST", itemId: donor.stockUnit.itemId, qty: 0, stockUnitId: donor.stockUnitId, fromTruckId: donor.truckId, toTruckId: job.truckId, maintenanceId: donorJob.id, createdById: req.user.id, note: `Otomatis dilepas dari ${donor.truck.plateNumber} · dipindahkan ke ${job.truck.plateNumber} melalui servis ${job.number}` } });
       if (returned) await tx.stockMovement.create({ data: { type: "ADJUST", itemId: returned.stockUnit.itemId, qty: 0, stockUnitId: returned.stockUnitId, fromTruckId: job.truckId, toTruckId: donor.truckId, maintenanceId: job.id, createdById: req.user.id, note: `Unit lama dikembalikan dari ${job.truck.plateNumber} ke ${donor.truck.plateNumber}` } });
       return { installed, returnedInstallation, inventoryReplacementInstallation, donorMaintenance: donorJob || null };
-    });
+    }, { isolationLevel: "Serializable" });
     res.json({ ok: true, ...result });
   } catch (e) { res.status(400).json({ error: e.message || "Gagal memindahkan sparepart" }); }
 });
@@ -1225,34 +1276,8 @@ router.post("/:id/assign-unit", authRequired, async (req, res) => {
             data: { removedAt: now },
           });
 
-          if (replaceDisposition === "SECOND") {
-            if (oldUnit.item.category !== "TIRE" || !oldUnit.item.isSerialized) throw new Error("Hanya ban berserial yang dapat dijadikan Ban Second");
-            const oldItem = await tx.item.findUnique({ where: { id: oldUnit.itemId }, select: { sku: true } });
-            if (!oldItem || oldItem.sku.endsWith("_SECOND")) throw new Error("Unit ini sudah merupakan Ban Second");
-            const secondItem = await tx.item.findUnique({ where: { sku: `${oldItem.sku}_SECOND` }, select: { id: true, sku: true, category: true, isSerialized: true } });
-            if (!secondItem) throw new Error(`Item tujuan ${oldItem.sku}_SECOND belum tersedia`);
-            if (!secondItem.isSerialized || secondItem.category !== "TIRE") throw new Error(`Item ${secondItem.sku} harus berupa Ban berserial`);
-            const locationId = String(second?.locationId || fromLocationId || "");
-            if (!locationId || !(await tx.inventoryLocation.findUnique({ where: { id: locationId }, select: { id: true } }))) throw new Error("Pilih lokasi stok Ban Second");
-            await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: secondItem.id, locationId } }, create: { itemId: secondItem.id, locationId, qty: 1 }, update: { qty: { increment: 1 } } });
-            await tx.stockUnit.update({ where: { id: oldUnitId }, data: { itemId: secondItem.id, locationId, inventoryBatchId: null, purchasePrice: oldUnit.purchasePrice ?? 0, status: "IN_STOCK", scrappedAt: null } });
-            await tx.stockMovement.create({ data: { type: "IN", itemId: secondItem.id, qty: 1, note: `Ban dilepas dari ${job.truck.plateNumber} dan dijadikan ${secondItem.sku}${second?.notes ? ` · ${String(second.notes)}` : ""}`, createdById: req.user.id, toLocationId: locationId, maintenanceId, stockUnitId: oldUnitId } });
-          } else if (replaceDisposition === "RETREADING") {
-            if (oldUnit.item.category !== "TIRE" || !oldUnit.item.isSerialized) throw new Error("Hanya ban berserial yang dapat dikirim untuk masak");
-            const toItemId = String(retread?.toItemId || "");
-            const supplierId = retread?.supplierId ? String(retread.supplierId) : null;
-            const sentAt = retread?.sentAt ? new Date(retread.sentAt) : now;
-            if (!toItemId) throw new Error("Pilih item tujuan Ban Masak");
-            if (Number.isNaN(sentAt.getTime())) throw new Error("Tanggal kirim masak tidak valid");
-            const targetItem = await tx.item.findUnique({ where: { id: toItemId }, select: { sku: true, name: true, category: true, isSerialized: true } });
-            if (!targetItem?.isSerialized || targetItem.category !== "TIRE") throw new Error("Item tujuan harus merupakan Ban berserial");
-            assertRetreadTarget(oldUnit.item, targetItem);
-            if (supplierId && !(await tx.supplier.findUnique({ where: { id: supplierId }, select: { id: true } }))) throw new Error("Vendor masak ban tidak ditemukan");
-            const openRetread = await tx.tireRetread.findFirst({ where: { stockUnitId: oldUnitId, status: "SENT" }, select: { id: true } });
-            if (openRetread) throw new Error("Ban ini masih dalam proses masak");
-            const retreadRecord = await tx.tireRetread.create({ data: { stockUnitId: oldUnitId, fromItemId: oldUnit.itemId, toItemId, supplierId, cost: 0, sentAt, notes: retread?.notes ? String(retread.notes) : note ? String(note) : null, createdById: req.user.id }, include: { supplier: true } });
-            await tx.stockUnit.update({ where: { id: oldUnitId }, data: { status: "RETREADING", locationId: null } });
-            await tx.stockMovement.create({ data: { type: "OUT", itemId: oldUnit.itemId, qty: 1, note: `Dilepas dari ${job.truck.plateNumber} dan dikirim untuk masak ban${retreadRecord.supplier?.name ? ` ke ${retreadRecord.supplier.name}` : ""}`, createdById: req.user.id, maintenanceId, stockUnitId: oldUnitId } });
+          if (["SECOND", "RETREADING"].includes(replaceDisposition)) {
+            await disposeRemovedTire(tx, { disposition: replaceDisposition, oldUnit, job, second, retread, fromLocationId, userId: req.user.id, now, note });
           } else if (replaceDisposition === "REPAIRING") {
             await tx.stockUnit.update({ where: { id: oldUnitId }, data: { status: "REPAIRING", locationId: null } });
             await tx.partRepair.create({ data: { stockUnitId: oldUnitId, maintenanceId, sentAt: now, notes: note ? String(note) : null, createdById: req.user.id } });
