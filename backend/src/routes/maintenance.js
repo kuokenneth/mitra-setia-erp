@@ -1035,6 +1035,114 @@ router.post("/:id/repair-manual-item", authRequired, async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message || "Gagal mengirim pekerjaan untuk perbaikan" }); }
 });
 
+async function allocateMaintenanceStock(tx, itemId, locationId, q) {
+  const batches = await tx.inventoryBatch.findMany({
+    where: { itemId, locationId, remainingQty: { gt: 0 } },
+    orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }],
+  });
+  let qtyToAllocate = q;
+  let allocatedCost = 0;
+  let fullyPriced = true;
+  const allocatedBatches = [];
+  for (const batch of batches) {
+    if (qtyToAllocate <= 0) break;
+    const taken = Math.min(Number(batch.remainingQty || 0), qtyToAllocate);
+    if (taken <= 0) continue;
+    if (batch.unitPrice == null) fullyPriced = false;
+    else allocatedCost += taken * Number(batch.unitPrice);
+    allocatedBatches.push({ batchId: batch.id, qty: taken });
+    await tx.inventoryBatch.update({ where: { id: batch.id }, data: { remainingQty: { decrement: taken } } });
+    qtyToAllocate -= taken;
+  }
+  if (qtyToAllocate > 0.000001) fullyPriced = false;
+  const movementTotalCost = fullyPriced ? Math.round(allocatedCost) : null;
+  const movementUnitPrice = movementTotalCost == null ? null : roundUnitPrice(allocatedCost / q);
+  return { allocatedCost, allocatedBatches, movementTotalCost, movementUnitPrice };
+}
+
+async function addMaintenanceTruckStock(tx, truckId, itemId, q, { allocatedCost, movementTotalCost, movementUnitPrice }) {
+  const existingTruckStock = await tx.truckPartStock.findUnique({ where: { truckId_itemId: { truckId, itemId } } });
+  const oldQty = Number(existingTruckStock?.qty || 0);
+  const oldValue = existingTruckStock?.unitPrice == null ? 0 : oldQty * Number(existingTruckStock.unitPrice);
+  const addedValue = movementTotalCost == null ? 0 : allocatedCost;
+  const nextUnitPrice = movementTotalCost == null || (oldQty > 0 && existingTruckStock?.unitPrice == null)
+    ? null
+    : roundUnitPrice((oldValue + addedValue) / (oldQty + q));
+  await tx.truckPartStock.upsert({
+    where: { truckId_itemId: { truckId, itemId } },
+    create: { truckId, itemId, qty: q, unitPrice: movementUnitPrice },
+    update: { qty: { increment: q }, unitPrice: nextUnitPrice },
+  });
+}
+
+const tireAccessoryNames = {
+  tube: { label: "Ban Dalam", pattern: /\bban dalam\b/i },
+  flap: { label: "Selendang", pattern: /\bselendang\b/i },
+};
+
+function matchesTirePart(item, pattern) {
+  return [item.name, item.sku].some(value => pattern.test(String(value || "").replace(/[_-]+/g, " ")));
+}
+
+async function recordTireAccessories(tx, { accessories, unit, job, userId, serialNumber }) {
+  if (accessories == null) return;
+  if (unit.item.category !== "TIRE" || !matchesTirePart(unit.item, /\bmatian\b/i)) {
+    throw new Error("Komponen pemasangan hanya tersedia untuk Ban Matian");
+  }
+
+  if (accessories.tube?.qty > 0 && accessories.flap?.qty > 0 && accessories.tube.itemId === accessories.flap.itemId) {
+    throw new Error("Ban Dalam dan Selendang harus menggunakan item terpisah");
+  }
+
+  for (const [key, { label, pattern }] of Object.entries(tireAccessoryNames)) {
+    const entry = accessories[key];
+    if (!Number.isSafeInteger(entry?.qty) || entry.qty < 0) throw new Error(`Jumlah ${label} harus berupa bilangan bulat minimal 0`);
+    if (entry.qty === 0) continue;
+    if (!unit.locationId) throw new Error("Lokasi stok ban tidak ditemukan");
+    if (typeof entry.itemId !== "string" || !entry.itemId) throw new Error(`Pilih item ${label}`);
+    const item = await tx.item.findUnique({ where: { id: entry.itemId } });
+    if (!item || item.isSerialized || !matchesTirePart(item, pattern)) throw new Error(`Pilih item ${label} non-serial yang valid`);
+
+    const { qty } = entry;
+    const locationId = unit.locationId;
+    const stock = await tx.inventoryStock.updateMany({
+      where: { itemId: item.id, locationId, qty: { gte: qty } },
+      data: { qty: { decrement: qty } },
+    });
+    if (stock.count !== 1) throw new Error(`Stok ${item.name} di lokasi ban tidak mencukupi`);
+    const costs = await allocateMaintenanceStock(tx, item.id, locationId, qty);
+    await addMaintenanceTruckStock(tx, job.truckId, item.id, qty, costs);
+    const movement = await tx.stockMovement.create({
+      data: {
+        type: "OUT",
+        itemId: item.id,
+        qty,
+        unitPrice: costs.movementUnitPrice,
+        totalCost: costs.movementTotalCost,
+        fromLocationId: locationId,
+        toTruckId: job.truckId,
+        maintenanceId: job.id,
+        createdById: userId,
+        note: `${label} untuk pemasangan ${unit.item.name} · Seri ${serialNumber}`,
+        batchAllocations: { create: costs.allocatedBatches },
+      },
+    });
+    if (costs.movementTotalCost > 0) {
+      await postJournal(tx, {
+        date: movement.createdAt,
+        description: `Pemakaian ${item.name} untuk ${job.title}`,
+        sourceType: "INVENTORY_USAGE",
+        sourceId: movement.id,
+        createdById: userId,
+        lines: [
+          { code: SYSTEM_ACCOUNTS.EXPENSE, debit: costs.movementTotalCost },
+          { code: SYSTEM_ACCOUNTS.INVENTORY, credit: costs.movementTotalCost },
+        ],
+      });
+    }
+  }
+}
+
 ////////////////////////////////////////////////////
 // ASSIGN SERIALIZED STOCK UNIT to maintenance
 // POST /maintenance/:id/assign-unit
@@ -1060,7 +1168,7 @@ router.post("/:id/assign-unit", authRequired, async (req, res) => {
     if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
 
     const maintenanceId = req.params.id;
-    const { stockUnitId, serialNumber, note, replaceStockUnitId, replaceDisposition = "IN_STOCK", retread, second } = req.body || {};
+    const { stockUnitId, serialNumber, note, replaceStockUnitId, replaceDisposition = "IN_STOCK", retread, second, tireAccessories } = req.body || {};
     if (!stockUnitId) return res.status(400).json({ error: "stockUnitId is required" });
 
     // ✅ Read-only fetches OUTSIDE transaction (faster + safer)
@@ -1206,10 +1314,12 @@ router.post("/:id/assign-unit", authRequired, async (req, res) => {
         // ----------------------------
         // (3) mark new unit as ASSIGNED and remove from location
         // ----------------------------
-        await tx.stockUnit.update({
-          where: { id: unit.id },
+        const claimed = await tx.stockUnit.updateMany({
+          where: { id: unit.id, status: "IN_STOCK", locationId: fromLocationId },
           data: { status: "ASSIGNED", locationId: null },
         });
+        if (claimed.count !== 1) throw new Error("Unit sudah dipasang atau dipindahkan");
+        await recordTireAccessories(tx, { accessories: tireAccessories, unit, job, userId: req.user.id, serialNumber: finalSerial });
 
         // ----------------------------
         // (4) create OUT movement
@@ -1405,46 +1515,14 @@ router.post("/:id/use-stock", authRequired, async (req, res) => {
     }
 
     const movement = await prisma.$transaction(async (tx) => {
-      // ensure stock row exists
-      await tx.inventoryStock.upsert({
-        where: { itemId_locationId: { itemId: item.id, locationId: String(locationId) } },
-        create: { itemId: item.id, locationId: String(locationId), qty: 0 },
-        update: {},
+      const stock = await tx.inventoryStock.updateMany({
+        where: { itemId: item.id, locationId: String(locationId), qty: { gte: q } },
+        data: { qty: { decrement: q } },
       });
+      if (stock.count !== 1) throw new Error("Stok barang di lokasi tidak mencukupi");
 
-      const row = await tx.inventoryStock.findUnique({
-        where: { itemId_locationId: { itemId: item.id, locationId: String(locationId) } },
-      });
-
-      const current = row?.qty || 0;
-      if (current < q) throw new Error(`Not enough stock. Available: ${current}, requested: ${q}`);
-
-      const batches = await tx.inventoryBatch.findMany({
-        where: { itemId: item.id, locationId: String(locationId), remainingQty: { gt: 0 } },
-        orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }],
-      });
-      let qtyToAllocate = q;
-      let allocatedCost = 0;
-      let fullyPriced = true;
-      const allocatedBatches = [];
-      for (const batch of batches) {
-        if (qtyToAllocate <= 0) break;
-        const taken = Math.min(Number(batch.remainingQty || 0), qtyToAllocate);
-        if (taken <= 0) continue;
-        if (batch.unitPrice == null) fullyPriced = false;
-        else allocatedCost += taken * Number(batch.unitPrice);
-        allocatedBatches.push({ batchId: batch.id, qty: taken });
-        await tx.inventoryBatch.update({ where: { id: batch.id }, data: { remainingQty: { decrement: taken } } });
-        qtyToAllocate -= taken;
-      }
-      if (qtyToAllocate > 0.000001) fullyPriced = false;
-      const movementTotalCost = fullyPriced ? Math.round(allocatedCost) : null;
-      const movementUnitPrice = movementTotalCost == null ? null : roundUnitPrice(allocatedCost / q);
-
-      await tx.inventoryStock.update({
-        where: { itemId_locationId: { itemId: item.id, locationId: String(locationId) } },
-        data: { qty: current - q },
-      });
+      const { allocatedCost, allocatedBatches, movementTotalCost, movementUnitPrice } =
+        await allocateMaintenanceStock(tx, item.id, String(locationId), q);
 
       if (item.category === "OIL" && normalizedOilUsageType === "CHANGE") {
         await tx.truckMaintenance.update({
@@ -1456,18 +1534,7 @@ router.post("/:id/use-stock", authRequired, async (req, res) => {
       // Sparepart non-serial dan oli cadangan menjadi stok bawaan kendaraan.
       // Oli yang langsung dipakai untuk ganti oli tidak dimasukkan ke stok kendaraan.
       if (item.category !== "OIL" || normalizedOilUsageType === "RESERVE") {
-        const existingTruckStock = await tx.truckPartStock.findUnique({ where: { truckId_itemId: { truckId: job.truckId, itemId: item.id } } });
-        const oldQty = Number(existingTruckStock?.qty || 0);
-        const oldValue = existingTruckStock?.unitPrice == null ? 0 : oldQty * Number(existingTruckStock.unitPrice);
-        const addedValue = movementTotalCost == null ? 0 : allocatedCost;
-        const nextUnitPrice = movementTotalCost == null || (oldQty > 0 && existingTruckStock?.unitPrice == null)
-          ? null
-          : roundUnitPrice((oldValue + addedValue) / (oldQty + q));
-        await tx.truckPartStock.upsert({
-          where: { truckId_itemId: { truckId: job.truckId, itemId: item.id } },
-          create: { truckId: job.truckId, itemId: item.id, qty: q, unitPrice: movementUnitPrice },
-          update: { qty: { increment: q }, unitPrice: nextUnitPrice },
-        });
+        await addMaintenanceTruckStock(tx, job.truckId, item.id, q, { allocatedCost, movementTotalCost, movementUnitPrice });
       }
 
       const movement = await tx.stockMovement.create({

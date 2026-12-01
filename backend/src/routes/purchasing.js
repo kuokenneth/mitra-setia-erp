@@ -11,6 +11,9 @@ const { nextDailyNumber } = require("../utils/documentNumber");
 const router = express.Router();
 const PERSAUDARAAN_RETREAD_PRICE = 900000;
 const isPersaudaraan = supplier => String(supplier?.name || "").trim().toLocaleUpperCase("id-ID") === "PERSAUDARAAN";
+const billPricePermissionError = "Hanya Kenneth dan Wenny yang dapat mengubah harga satuan tagihan.";
+const supplierBillPriceEditors = new Set(["kenneth@mitrasetia.com", "wenny@mitrasetia.com"]);
+const canEditSupplierBillPrices = user => supplierBillPriceEditors.has(user.email?.trim().toLowerCase());
 
 async function backfillLegacyConsumptionAllocations(tx, batch) {
   const consumedQty = Math.max(0, Number(batch.receivedQty || 0) - Number(batch.remainingQty || 0));
@@ -131,7 +134,7 @@ async function syncSupplierPaymentExpense(tx, paymentId, approvedById) {
 
 router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF", "SPAREPART_ADMIN"));
 router.use(require("./purchaseReturns"));
-router.get("/overview", async (_req, res) => {
+router.get("/overview", async (req, res) => {
   const [requests, orders, suppliers, locations, items, retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairs, nonSerializedRepairReceipts, directRetreadReceipts] = await Promise.all([
     prisma.purchaseRequest.findMany({ include: { maintenance: { include: { truck: true } }, damageProofs: true, items: { include: { item: true, tireRetread: { include: { stockUnit: true, fromItem: true, toItem: true } }, partRepair: { include: { stockUnit: true } } } }, createdBy: { select: { name: true } }, approvedBy: { select: { name: true } } }, orderBy: { createdAt: "desc" } }),
     prisma.purchaseOrder.findMany({ include: includePO, orderBy: { createdAt: "desc" } }),
@@ -236,7 +239,7 @@ router.get("/overview", async (_req, res) => {
       isDirectRetread: true,
     };
   }).filter(receipt => receipt.repairSupplierId);
-  res.json({ ok: true, requests, orders, suppliers, locations, items, retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates });
+  res.json({ ok: true, requests, orders, suppliers, locations, items, retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
 });
 
 async function receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, locationId, notes, userId }) {
@@ -1054,6 +1057,7 @@ router.post("/receipts/batch", async (req, res) => {
 });
 router.post("/bills", async (req, res) => {
   try {
+    const canEditPrices = canEditSupplierBillPrices(req.user);
     const { supplierId, invoiceNumber, invoiceDate, dueDate, notes, proofUrl, proofFileName, proofMimeType, proofSize, proofs = [], receiptIds = [], itemIds = [], itemPrices = {}, itemQuantities = {}, repairMovementIds = [] } = req.body;
     const attachments = (Array.isArray(proofs) && proofs.length ? proofs : proofUrl ? [{ url: proofUrl, fileName: proofFileName, mimeType: proofMimeType, size: proofSize }] : []).filter(file => file?.url);
     if (!supplierId || !String(invoiceNumber || "").trim() || !invoiceDate || (!itemIds.length && !repairMovementIds.length) || !attachments.length) throw new Error("Supplier, nomor invoice, tanggal, barang/jasa penerimaan, dan minimal satu lampiran invoice wajib diisi");
@@ -1069,7 +1073,12 @@ router.post("/bills", async (req, res) => {
       const requestedQty = Number(itemQuantities[item.id] ?? availableQty);
       if (!Number.isFinite(requestedQty) || requestedQty <= 0 || requestedQty > availableQty) throw new Error(`Qty ditagih ${item.purchaseOrderItem.item.name} harus antara 0 dan ${availableQty}`);
       if (!Object.prototype.hasOwnProperty.call(itemPrices, item.id) || itemPrices[item.id] === "") throw new Error(`Harga ${item.purchaseOrderItem.item.name} wajib diisi`);
-      const unitPrice = roundUnitPrice(itemPrices[item.id]);
+      const existingPrice = item.purchaseOrderItem.unitPrice;
+      const submittedPrice = Number(itemPrices[item.id]);
+      if (!canEditPrices && submittedPrice !== existingPrice) {
+        throw Object.assign(new Error(billPricePermissionError), { code: "BILL_PRICE_FORBIDDEN" });
+      }
+      const unitPrice = submittedPrice === existingPrice ? existingPrice : roundUnitPrice(submittedPrice);
       const isRepair = Boolean(item.purchaseOrderItem.partRepairId);
       if (!Number.isFinite(unitPrice) || unitPrice < 0 || (!isRepair && unitPrice === 0)) throw new Error(isRepair ? `Harga perbaikan ${item.purchaseOrderItem.item.name} tidak valid` : `Harga ${item.purchaseOrderItem.item.name} harus lebih dari Rp0`);
       return { receipt, item, qty: requestedQty, unitPrice, amount: Math.round(requestedQty * unitPrice) };
@@ -1099,7 +1108,8 @@ router.post("/bills", async (req, res) => {
       // Lock and recheck receipt quantities inside the transaction: a return or
       // another supplier invoice may have changed them while this form was open.
       for (const line of lines) {
-        const current = await tx.goodsReceiptItem.findUnique({ where: { id: line.item.id }, include: { supplierBillItems: { include: { bill: true } } } });
+        const current = await tx.goodsReceiptItem.findUnique({ where: { id: line.item.id }, include: { supplierBillItems: { include: { bill: true } }, purchaseOrderItem: { select: { unitPrice: true } } } });
+        if (!canEditPrices && current.purchaseOrderItem.unitPrice !== line.unitPrice) throw new Error("Harga satuan sudah berubah. Muat ulang data.");
         const billed = current.supplierBillItems.filter(row => row.bill.status !== "VOID").reduce((sum, row) => sum + row.qty - row.returnedQty, 0);
         if (line.qty > current.qty - current.returnedQty - billed + 0.000001) throw new Error("Jumlah penerimaan sudah berubah karena tagihan atau retur. Muat ulang data.");
         await tx.goodsReceiptItem.update({ where: { id: current.id }, data: { returnedQty: { increment: 0 } } });
@@ -1126,7 +1136,10 @@ router.post("/bills", async (req, res) => {
       return tx.supplierBill.findUnique({ where: { id: created.id }, include: { supplier: true, receipts: { include: { receipt: { include: { purchaseOrder: true } } } }, items: true, repairItems: true, attachments: true, payments: true } });
     }, { isolationLevel: "Serializable", timeout: 30000 });
     res.status(201).json({ ok: true, bill });
-  } catch (e) { res.status(e.code === "P2002" ? 409 : 400).json({ error: e.code === "P2002" ? "Nomor invoice supplier sudah pernah dicatat" : e.message || "Gagal mencatat tagihan supplier" }); }
+  } catch (e) {
+    if (e.code === "BILL_PRICE_FORBIDDEN") return res.status(403).json({ error: billPricePermissionError });
+    res.status(e.code === "P2002" ? 409 : 400).json({ error: e.code === "P2002" ? "Nomor invoice supplier sudah pernah dicatat" : e.message || "Gagal mencatat tagihan supplier" });
+  }
 });
 
 router.post("/payments", async (req, res) => {

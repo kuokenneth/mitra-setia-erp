@@ -32,6 +32,10 @@ const receiptGroupKey = (supplierId, receipt) => {
   const proofKey = receipt.deliveryNoteProofUrl || receipt.deliveryNoteFileName;
   return proofKey ? `${supplierId}:${proofKey}` : `${supplierId}:${receipt.deliveryNote || receipt.id}`;
 };
+const defaultBillPrice = item => {
+  const { unitPrice, partRepairId } = item.purchaseOrderItem || {};
+  return unitPrice > 0 || (unitPrice === 0 && partRepairId) ? String(unitPrice) : "";
+};
 const receiptUnitPrice = row => row.originalAmount != null ? row.originalAmount / Number(row.qty) : row.purchaseOrderItem?.unitPrice;
 const receiptValue = receipt => receipt.items.filter(isActiveReceiptItem).reduce((sum, row) => {
   const remaining = Math.max(0, Number(row.qty) - Number(row.returnedQty || 0));
@@ -577,7 +581,7 @@ export default function Purchasing() {
       availableItems.forEach(item => {
         if (removing) { delete itemPrices[item.id]; delete itemQuantities[item.id]; }
         else {
-          itemPrices[item.id] = item.purchaseOrderItem?.unitPrice > 0 ? String(item.purchaseOrderItem.unitPrice) : "";
+          itemPrices[item.id] = defaultBillPrice(item);
           itemQuantities[item.id] = String(remainingReceiptItemQty(item));
         }
       });
@@ -593,17 +597,18 @@ export default function Purchasing() {
         ...current,
         receiptIds: selectableBillReceipts.map(({ receipt }) => receipt.id),
         itemIds: availableItems.map(item => item.id),
-        itemPrices: Object.fromEntries(availableItems.map(item => [item.id, item.purchaseOrderItem?.unitPrice > 0 ? String(item.purchaseOrderItem.unitPrice) : ""])),
+        itemPrices: Object.fromEntries(availableItems.map(item => [item.id, defaultBillPrice(item)])),
         itemQuantities: Object.fromEntries(availableItems.map(item => [item.id, String(remainingReceiptItemQty(item))])),
       };
     });
   }
   function setBillItemGroupPrice(group, value) {
+    if (!data.canEditSupplierBillPrices) return;
     setBillForm(current => ({
       ...current,
       itemPrices: {
         ...current.itemPrices,
-        ...Object.fromEntries(group.rows.filter(({ item }) => current.itemIds.includes(item.id)).map(({ item }) => [item.id, value])),
+        ...Object.fromEntries(group.rows.map(({ item }) => [item.id, value])),
       },
     }));
   }
@@ -620,7 +625,7 @@ export default function Purchasing() {
         if (allocated > 0) {
           itemIds.push(item.id);
           itemQuantities[item.id] = String(allocated);
-          if (itemPrices[item.id] === undefined || itemPrices[item.id] === "") itemPrices[item.id] = item.purchaseOrderItem?.unitPrice > 0 ? String(item.purchaseOrderItem.unitPrice) : "";
+          if (itemPrices[item.id] === undefined) itemPrices[item.id] = defaultBillPrice(item);
           quantityLeft -= allocated;
         } else delete itemQuantities[item.id];
       });
@@ -697,8 +702,7 @@ export default function Purchasing() {
   const billItemGroups = [...billItemCandidates.reduce((groups, row) => {
     const catalogItem = row.item.purchaseOrderItem?.item;
     const itemKey = row.item.purchaseOrderItem?.itemId || catalogItem?.sku || row.item.id;
-    const rawPrice = billForm.itemPrices[row.item.id];
-    const priceKey = rawPrice === undefined || rawPrice === "" ? "EMPTY" : String(Number(rawPrice));
+    const priceKey = defaultBillPrice(row.item);
     const key = `${receiptGroupKey(row.po.supplierId, row.receipt)}::${itemKey}::${priceKey}`;
     const group = groups.get(key) || { key, item: catalogItem, rows: [] };
     group.rows.push(row);
@@ -761,7 +765,7 @@ export default function Purchasing() {
         }
       }}
       placeholder="0"
-    /><span>{unit}</span></div><input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId)?"0":"1"} step="0.01" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/><strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
+    /><span>{unit}</span></div><input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId)?"0":"0.01"} step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/><strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
   };
   const activeListKey = tab === "receipts" && receiptTab === "repairs" ? "repairReceipts" : tab;
   const activeStatus = listStatuses[activeListKey] || "PROCESSING";
@@ -927,7 +931,7 @@ export default function Purchasing() {
       </div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!selectedReceiptOrders.length}><FiPackage/> {busy?"Menyimpan...":directReceiptOrders.length?`Terima ${selectedReceiptOrders.length} PO & masukkan ke mobil`:`Terima ${selectedReceiptOrders.length} PO & tambah stok`}</button></div></form></div>}
     <ImageAnnotationEditor file={requestPhotoEditorIndex==null?null:requestDamagePhotos[requestPhotoEditorIndex]} open={showRequestPhotoEditor} onClose={()=>{setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}} onSave={file=>{setRequestDamagePhotos(files=>files.map((saved,index)=>index===requestPhotoEditorIndex?file:saved));setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}}/>
     {modal==="bill"&&<div className="ms-dialog-overlay overlay supplier-bill-overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal supplier-bill-modal" onSubmit={createBill} onMouseDown={e=>e.stopPropagation()}>
-      <div className="ms-dialog-head modal-heading supplier-bill-heading"><div><span className="eyebrow">Rekonsiliasi tagihan supplier</span><h2>Cocokkan invoice dengan barang diterima</h2><p>Pilih surat penerimaan, lalu masukkan harga tiap barang sesuai invoice supplier.</p></div><button className="supplier-bill-close" type="button" aria-label="Tutup rekonsiliasi tagihan" onClick={()=>setModal("")}>×</button></div>
+      <div className="ms-dialog-head modal-heading supplier-bill-heading"><div><span className="eyebrow">Rekonsiliasi tagihan supplier</span><h2>Cocokkan invoice dengan barang diterima</h2><p>{data.canEditSupplierBillPrices ? "Pilih surat penerimaan, lalu masukkan harga tiap barang sesuai invoice supplier." : "Pilih surat penerimaan. Hanya Kenneth dan Wenny yang bisa mengubah harga satuan."}</p></div><button className="supplier-bill-close" type="button" aria-label="Tutup rekonsiliasi tagihan" onClick={()=>setModal("")}>×</button></div>
       <div className="po-form-body"><label>Supplier<select required value={billForm.supplierId} onChange={e=>setBillForm({...billForm,supplierId:e.target.value,receiptIds:[],itemIds:[],itemPrices:{},itemQuantities:{},repairMovementIds:[]})}><option value="">Pilih supplier</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         <section className="bill-receipt-section"><header><span><small>Langkah 1</small><strong>Pilih Penerimaan yang Ditagihkan</strong></span><div className="bill-select-all"><button type="button" disabled={!selectableBillReceipts.length} onClick={toggleAllBillReceipts}>{allBillReceiptsSelected?"Batalkan semua":"Pilih semua dalam periode"}</button><b>{billForm.receiptIds.length} GR dipilih</b></div></header><div className="bill-receipt-period"><span><b>Periode penerimaan</b><small>Tampilkan penerimaan berdasarkan tanggal barang diterima.</small></span><label>Dari tanggal<input type="date" value={billReceiptPeriod.from} onChange={e=>changeBillReceiptPeriod("from",e.target.value)}/></label><label>Sampai tanggal<input type="date" value={billReceiptPeriod.to} onChange={e=>changeBillReceiptPeriod("to",e.target.value)}/></label><button type="button" disabled={!billReceiptPeriod.from&&!billReceiptPeriod.to} onClick={resetBillReceiptPeriod}>Reset</button><button
           type="button"

@@ -212,3 +212,40 @@
 .maintenance-detail-history .maintenance-history-action-button:disabled{opacity:.48;cursor:not-allowed}
 .maintenance-history-action-status{display:inline-flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #cbe9db;border-radius:999px;background:#eef1f6;color:#12854f;font-size:12px;font-weight:750;white-space:nowrap}
 .maintenance-history-action-status svg{font-size:13px}.maintenance-history-action-empty{display:block;color:#909cae;text-align:center}
+
+.maintenance-tire-accessories {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--ms-border, #dce3ec);
+  border-radius: 8px;
+}
+
+.maintenance-tire-accessories legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.maintenance-tire-accessories small {
+  color: var(--ms-muted-fg, #64748b);
+}
+
+.maintenance-tire-accessory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 160px);
+  gap: 10px;
+}
+
+.maintenance-tire-accessory label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .maintenance-tire-accessory {
+    grid-template-columns: 1fr;
+  }
+}

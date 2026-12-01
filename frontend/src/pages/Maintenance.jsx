@@ -47,6 +47,15 @@ const BRAND = {
 // HELPERS
 //////////////////////
 
+const TIRE_ACCESSORIES = [
+  { key: "tube", label: "Ban Dalam", defaultQty: 1, pattern: /\bban dalam\b/i },
+  { key: "flap", label: "Selendang", defaultQty: 2, pattern: /\bselendang\b/i },
+];
+
+function matchesTirePart(item, pattern) {
+  return [item.name, item.sku].some(value => pattern.test(String(value || "").replace(/[_-]+/g, " ")));
+}
+
 function fmtDuration(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
@@ -615,6 +624,7 @@ export default function Maintenance() {
   const [assignItemId, setAssignItemId] = useState("");
   const [availableUnits, setAvailableUnits] = useState([]);
   const [unitPick, setUnitPick] = useState("");
+  const [tireAccessories, setTireAccessories] = useState({});
   const [serialQuickSearch, setSerialQuickSearch] = useState("");
   const [serialQuickUnits, setSerialQuickUnits] = useState([]);
   const [serialQuickLoading, setSerialQuickLoading] = useState(false);
@@ -915,6 +925,20 @@ export default function Maintenance() {
   const nonSerializedItems = useMemo(() => (items || []).filter((i) => !i.isSerialized), [items]);
   const selectedUseItem = useMemo(() => nonSerializedItems.find((item) => item.id === useItemId) || null, [nonSerializedItems, useItemId]);
   const selectedSerializedItem = useMemo(() => serializedItems.find((item) => item.id === assignItemId) || null, [serializedItems, assignItemId]);
+  const selectedInventoryUnit = availableUnits.find(unit => unit.id === unitPick);
+  const installedItem = selectedInventoryUnit?.item || selectedSerializedItem;
+  const showTireAccessories = serializedSource === "INVENTORY" && Boolean(unitPick)
+    && installedItem?.category === "TIRE" && matchesTirePart(installedItem, /\bmatian\b/i);
+  const tireAccessoryFields = TIRE_ACCESSORIES.map(field => {
+    const options = nonSerializedItems.filter(item => matchesTirePart(item, field.pattern));
+    const selection = tireAccessories[field.key];
+    return {
+      ...field,
+      options,
+      itemId: selection?.itemId ?? (options.length === 1 ? options[0].id : ""),
+      qty: selection?.qty ?? field.defaultQty,
+    };
+  });
   const selectedReturnAssignment = useMemo(() => returnAssignments.find((assignment) => assignment.stockUnitId === returnStockUnitId) || null, [returnAssignments, returnStockUnitId]);
   const hasPreviousOilOdometer = activeJob?.previousOilChange?.odometerKm != null;
   const previousOilOdometer = Number(activeJob?.previousOilChange?.odometerKm || 0);
@@ -1039,6 +1063,7 @@ export default function Maintenance() {
     setReturnStockUnitId("");
     setReplaceDisposition("IN_STOCK");
     await Promise.all([loadAvailableUnits(itemId), loadDonorUnits(itemId), loadReturnAssignments(itemId), loadPartHistory(itemId, "serialized")]);
+    setTireAccessories({});
     setUnitPick(unit.id);
     setSerialQuickSearch(unit.serialNumber || unit.barcode || "");
     setSerialQuickUnits([]);
@@ -1161,6 +1186,9 @@ export default function Maintenance() {
       await api(`/maintenance/${activeJob.id}/assign-unit`, {
         method: "POST",
         body: JSON.stringify({
+          tireAccessories: showTireAccessories ? Object.fromEntries(tireAccessoryFields.map(({ key, itemId, qty }) => [
+            key, { itemId, qty: qty === "" ? null : Number(qty) },
+          ])) : undefined,
           stockUnitId: unitPick,
           serialNumber: assignSerial.trim() || undefined,
           note: assignNote || undefined,
@@ -2054,7 +2082,7 @@ export default function Maintenance() {
                     {serializedSource === "INVENTORY" ? <div className="maintenance-part-field"><label>Unit baru dari Inventory</label><SearchableStockUnitPicker
                       units={availableUnits}
                       value={unitPick}
-                      onChange={setUnitPick}
+                      onChange={id => { setTireAccessories({}); setUnitPick(id); }}
                       disabled={!allowed || activeJob.status !== "OPEN" || !assignItemId}
                       placeholder="Cari serial / barcode unit baru..."
                       testId="stock-unit-search"
@@ -2091,6 +2119,32 @@ export default function Maintenance() {
                   </div>
 
                   <SelectedSerialAge item={selectedSerializedItem} assignment={selectedReturnAssignment} />
+
+                  {showTireAccessories && <fieldset className="maintenance-tire-accessories">
+                    <legend>Komponen pemasangan Ban Matian</legend>
+                    <small>Stok diambil dari gudang ban. Isi 0 jika memakai komponen lama.</small>
+                    {tireAccessoryFields.map(({ key, label, options, itemId, qty }) => (
+                      <div className="maintenance-tire-accessory" key={key}>
+                        <label>Item {label}<Select
+                          value={itemId}
+                          disabled={!allowed || activeJob.status !== "OPEN" || assigning || Number(qty) === 0}
+                          onChange={event => setTireAccessories(current => ({
+                            ...current, [key]: { ...current[key], itemId: event.target.value },
+                          }))}
+                        >
+                          <option value="">{options.length ? `Pilih ${label}` : `Tambahkan item ${label} di Inventory`}</option>
+                          {options.map(item => <option key={item.id} value={item.id}>{item.sku} — {item.name}</option>)}
+                        </Select></label>
+                        <label>Jumlah {label} (PCS)<Input
+                          type="number" min="0" step="1" value={qty}
+                          disabled={!allowed || activeJob.status !== "OPEN" || assigning}
+                          onChange={event => setTireAccessories(current => ({
+                            ...current, [key]: { ...current[key], qty: event.target.value },
+                          }))}
+                        /></label>
+                      </div>
+                    ))}
+                  </fieldset>}
 
                   <div className="maintenance-install-footer">
                     {serializedSource === "INVENTORY" && unitPick && !availableUnits.find((unit) => unit.id === unitPick)?.serialNumber && <Input
