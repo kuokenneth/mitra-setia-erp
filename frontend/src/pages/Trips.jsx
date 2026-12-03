@@ -200,6 +200,19 @@ export default function Trips() {
   });
   const [emptyReturnOpen, setEmptyReturnOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const createTripButtonRef = useRef(null);
+  const createTripMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!createMenuOpen) return;
+
+    function closeOnOutsidePress(event) {
+      if (!createTripMenuRef.current?.contains(event.target)) setCreateMenuOpen(false);
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePress);
+  }, [createMenuOpen]);
   const [viewTab, setViewTab] = useState("LIST");
   const [singleTripOpen, setSingleTripOpen] = useState(false);
   const [singleTripBusy, setSingleTripBusy] = useState(false);
@@ -472,7 +485,57 @@ export default function Trips() {
       warnings: controlTrips.filter(trip => tripWarning(trip, now)).length
     };
   }, [controlTrips]);
-  return <div className="trips-v3-page"><header className="trips-v3-head"><div><span>Trip control</span><h1>Perjalanan Armada</h1><p>Pantau penugasan, posisi workflow, muatan tiba, dan penyelesaian perjalanan.</p></div><div className="trip-create-actions"><b>{pagination.total} total trip</b><div className="trip-create-menu" onMouseEnter={() => setCreateMenuOpen(true)} onMouseLeave={() => setCreateMenuOpen(false)}><button type="button" aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen(open => !open)}><FiPlus /> Buat Trip <FiChevronDown /></button>{createMenuOpen && <div role="menu"><button type="button" role="menuitem" onClick={openSingleTrip}><FiPackage/><span><strong>Trip Tunggal</strong><small>Muatan tanpa pesanan</small></span></button><button type="button" role="menuitem" onClick={() => { setCreateMenuOpen(false); openEmptyReturn(); }}><FiTruck/><span><strong>Kembali Kosong</strong><small>Armada pulang tanpa muatan</small></span></button></div>}</div></div></header>
+  return <div className="trips-v3-page">
+    <header className="trips-v3-head">
+      <div>
+        <span>Trip control</span>
+        <h1>Perjalanan Armada</h1>
+        <p>Pantau penugasan, posisi workflow, muatan tiba, dan penyelesaian perjalanan.</p>
+      </div>
+      <div className="trip-create-actions">
+        <b>{pagination.total} total trip</b>
+        <div
+          className="trip-create-menu"
+          ref={createTripMenuRef}
+          onBlur={event => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+              setCreateMenuOpen(false);
+            }
+          }}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || !createMenuOpen) return;
+            event.stopPropagation();
+            createTripButtonRef.current?.focus();
+            setCreateMenuOpen(false);
+          }}
+        >
+          <button
+            ref={createTripButtonRef}
+            type="button"
+            className="trip-create-trigger"
+            aria-expanded={createMenuOpen}
+            onClick={event => {
+              event.currentTarget.focus();
+              setCreateMenuOpen(open => !open);
+            }}
+          >
+            <FiPlus aria-hidden="true" /> Buat Trip <FiChevronDown aria-hidden="true" />
+          </button>
+          {createMenuOpen && <div className="trip-create-panel">
+            <button type="button" className="trip-create-option" onClick={openSingleTrip}>
+              <span className="trip-create-icon" aria-hidden="true"><FiPackage /></span>
+              <span><strong>Trip Tunggal</strong><small>Muatan tanpa pesanan</small></span>
+              <FiChevronRight className="trip-create-option-arrow" aria-hidden="true" />
+            </button>
+            <button type="button" className="trip-create-option" onClick={() => { setCreateMenuOpen(false); openEmptyReturn(); }}>
+              <span className="trip-create-icon" aria-hidden="true"><FiTruck /></span>
+              <span><strong>Kembali Kosong</strong><small>Armada pulang tanpa muatan</small></span>
+              <FiChevronRight className="trip-create-option-arrow" aria-hidden="true" />
+            </button>
+          </div>}
+        </div>
+      </div>
+    </header>
     <section className="trips-v3-summary"><article><FiActivity /><small>Aktif</small><strong>{summary.active}</strong><span>Planned sampai tiba</span></article><article><FiTruck /><small>Dalam perjalanan</small><strong>{summary.moving}</strong><span>Status dispatched</span></article><article><FiMapPin /><small>Sudah tiba</small><strong>{summary.arrived}</strong><span>Menunggu penyelesaian</span></article><article><FiCheckCircle /><small>Selesai</small><strong>{summary.completed}</strong><span>Pada halaman ini</span></article></section>
     <nav className="trips-view-tabs" aria-label="Tampilan perjalanan"><button type="button" className={viewTab === "LIST" ? "active" : ""} onClick={() => setViewTab("LIST")}><FiTruck /><span><strong>Trip Aktif & Riwayat</strong><small>Cari perjalanan aktif maupun selesai</small></span><b>{pagination.total}</b></button><button type="button" className={viewTab === "CONTROL" ? "active" : ""} onClick={() => setViewTab("CONTROL")}><FiActivity /><span><strong>Pusat Kontrol Trip</strong><small>Pantau tahap perjalanan secara langsung</small></span>{control.warnings > 0 && <b>{control.warnings}</b>}</button></nav>
     <section className={`trip-control-center ${viewTab !== "CONTROL" ? "trip-view-hidden" : ""}`}><header><div><span>Live operation flow</span><h2>Pusat Kontrol Trip</h2><p>Perpindahan tahap mengikuti data GPS. Klik warning untuk melakukan tindak lanjut.</p></div><b className={control.warnings ? "warning" : "safe"}><FiAlertTriangle /> {control.warnings} warning</b></header>{controlLoading ? <LoadingState label="Menyiapkan pusat kontrol" note="Mengelompokkan perjalanan berdasarkan tahap GPS…" rows={4} /> : <div className="trip-control-grid">{CONTROL_STAGES.map(stage => {

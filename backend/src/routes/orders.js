@@ -595,7 +595,7 @@ router.post("/:id/proofs", authRequired, async (req, res) => {
  * Rules:
  *  - Truck may be READY or MAINTENANCE when a trip is recorded late
  *  - Driver must be ACTIVE and role DRIVER
- *  - Driver may have multiple active trips on the same truck
+ *  - Driver may have multiple active trips across trucks
  *  - A truck may have multiple active trips
  *  - Sack count and weight per sack are recorded together with every order allocation.
  *
@@ -615,8 +615,6 @@ router.post("/:id/trips", authRequired, async (req, res) => {
 
     if (!truckId) return res.status(400).json({ error: "truckId is required" });
     if (!driverUserId) return res.status(400).json({ error: "driverUserId is required" });
-
-    const activeTripStatuses = ["PLANNED", "DISPATCHED", "ARRIVED"];
 
     const trip = await prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({ where: { id: orderId }, include: { pickupLocation: true, destinationLocation: true } });
@@ -659,14 +657,6 @@ router.post("/:id/trips", authRequired, async (req, res) => {
       if (!driver) throw new Error("Driver not found");
       if (!isDriverRole(driver)) throw new Error("Selected user is not a DRIVER");
       if (driver.status !== "ACTIVE") throw new Error("Driver must be ACTIVE");
-
-      // driver active trip guard
-      const driverBusy = await tx.trip.findFirst({
-        where: { driverUserId, truckId: { not: truckId }, status: { in: activeTripStatuses } },
-        select: { id: true },
-      });
-      if (driverBusy) throw new Error("Driver already has an active trip");
-
 
       const createdTrip = await tx.trip.create({
         data: {

@@ -545,11 +545,6 @@ router.post("/single", authRequired, async (req, res) => {
       if (!selectedDriverId) throw new Error("Pengemudi wajib dipilih");
       const driver = await tx.user.findUnique({ where: { id: selectedDriverId } });
       if (!driver || driver.role !== "DRIVER" || driver.status !== "ACTIVE") throw new Error("Pengemudi tidak aktif atau tidak valid");
-      const busy = await tx.trip.findFirst({
-        where: { driverUserId: selectedDriverId, truckId: { not: truckId }, status: { in: ACTIVE_TRIP_STATUSES } },
-        select: { id: true },
-      });
-      if (busy) throw new Error("Pengemudi masih memiliki perjalanan aktif di mobil lain");
 
       const tripNo = await nextSingleTripNumber(tx);
       return tx.trip.create({
@@ -623,12 +618,6 @@ router.post("/empty-return", authRequired, async (req, res) => {
       if (!selectedDriverId) throw new Error("Pengemudi wajib dipilih");
       const driver = await tx.user.findUnique({ where: { id: selectedDriverId } });
       if (!driver || driver.role !== "DRIVER" || driver.status !== "ACTIVE") throw new Error("Pengemudi tidak aktif atau tidak valid");
-
-      const busy = await tx.trip.findFirst({
-        where: { driverUserId: selectedDriverId, truckId: { not: truckId }, status: { in: ACTIVE_TRIP_STATUSES } },
-        select: { id: true },
-      });
-      if (busy) throw new Error("Pengemudi masih memiliki perjalanan aktif di mobil lain");
 
       const trip = await tx.trip.create({
         data: {
@@ -1069,14 +1058,7 @@ router.post("/:id/arrive-pickup", authRequired, async (req, res) => {
       if (!fromPlanned && !fromRoad) throw new Error("Trip harus direncanakan atau sedang menuju lokasi muat");
       if (fromPlanned) {
         if (!trip.truckId || !trip.driverUserId) throw new Error("Trip harus memiliki armada dan pengemudi");
-        // Manual arrival records the truck’s actual progress, regardless of
-        // fleet availability status. Active-trip conflicts are checked below.
         if (trip.driverUser?.status !== "ACTIVE") throw new Error("Pengemudi harus berstatus ACTIVE");
-        const conflict = await tx.trip.findFirst({
-          where: { id: { not: trip.id }, status: { in: ACTIVE_TRIP_STATUSES }, driverUserId: trip.driverUserId, truckId: { not: trip.truckId } },
-          select: { id: true },
-        });
-        if (conflict) throw new Error("Pengemudi memiliki trip aktif di mobil lain");
       }
       const updated = await tx.trip.update({
         where: { id },
@@ -1291,21 +1273,6 @@ router.patch("/:id/status", authRequired, async (req, res) => {
         throw new Error("Trip belum menjalani tahap pengiriman dari lokasi muat ke tujuan");
       }
 
-      // double-book guard for becoming active
-      if (isBecomingActive) {
-        const driverBusy = await tx.trip.findFirst({
-          where: {
-            id: { not: trip.id },
-            driverUserId: trip.driverUserId,
-            truckId: { not: trip.truckId },
-            status: { in: ACTIVE_TRIP_STATUSES },
-          },
-          select: { id: true },
-        });
-        if (driverBusy) throw new Error("Driver already has an active trip on another truck");
-
-      }
-
       // timestamps + snapshots
       const data = { status: nextStatus };
       if (resolvedQtyActual !== null) {
@@ -1435,9 +1402,6 @@ router.patch("/:id", authRequired, async (req, res) => {
         throw new Error("Cannot edit a completed/cancelled trip");
       }
 
-      const nextTruckId = body.truckId ?? trip.truckId;
-      const nextDriverId = body.driverUserId ?? trip.driverUserId;
-
       // truck READY check if changing truck
       if (body.truckId && body.truckId !== trip.truckId) {
         const t = await tx.truck.findUnique({ where: { id: body.truckId } });
@@ -1458,24 +1422,7 @@ router.patch("/:id", authRequired, async (req, res) => {
         if (d.status !== "ACTIVE") throw new Error("Driver must be ACTIVE");
       }
 
-      // active guard
       const isActive = ACTIVE_TRIP_STATUSES.includes(trip.status);
-
-      if (isActive) {
-        if (nextDriverId) {
-          const driverBusy = await tx.trip.findFirst({
-            where: {
-              id: { not: id },
-              driverUserId: nextDriverId,
-              truckId: { not: nextTruckId },
-              status: { in: ACTIVE_TRIP_STATUSES },
-            },
-            select: { id: true },
-          });
-          if (driverBusy) throw new Error("Driver already has an active trip on another truck");
-        }
-
-      }
 
       // Update snapshots if you changed driver/truck
       let plateNumberSnap = trip.plateNumberSnap;

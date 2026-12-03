@@ -25,11 +25,10 @@ test('owner can record loading arrival for non-READY trucks without overwriting 
     if(['MAINTENANCE','INACTIVE'].includes(status))assert.equal(truckUpdates,0);
   }
 });
-test('driver conflict on another truck and loading-arrival permissions remain enforced',async()=>{
+test('an open trip on another truck allows pickup arrival for authorized roles',async()=>{
   status='DISPATCH';conflict=true;updated=null;
-  assert.equal((await arrive()).code,400);assert.equal(updated,null);
-  assert.equal((await arrive('STAFF')).code,400);
-  conflict=false;
+  assert.equal((await arrive()).code,200);
+  assert.equal(updated.phase,'AT_PICKUP');
   assert.equal((await arrive('STAFF')).code,200);
   for (const role of ['ADMIN','DRIVER','UNKNOWN']) {
     updated=null;
