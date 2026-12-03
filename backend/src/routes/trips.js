@@ -46,6 +46,7 @@ function materialWeightKg(invoices) {
   if (!lines.length) return null;
   let total = 0;
   for (const line of lines) {
+    if (line.sharedWeight) continue;
     const explicitKg = Number(line.totalKg);
     if (line.totalKg != null && Number.isFinite(explicitKg) && explicitKg > 0) {
       total += explicitKg;
@@ -477,12 +478,21 @@ router.post("/:id/material-invoices", authRequired, async (req, res) => {
     const lines = Array.isArray(inputLines) ? inputLines.map((line) => ({
       ppNumber: str(line.ppNumber), poNumber: str(line.poNumber), itemName: str(line.itemName),
       qty: Number(line.qty), unit: str(line.unit) || "TON",
+      sharedWeight: manualEntry && line.sharedWeight === true,
       totalKg: line.totalKg === "" || line.totalKg == null ? null : Number(line.totalKg),
       totalAmount: line.totalAmount === "" || line.totalAmount == null ? null : Number(line.totalAmount),
     })) : [];
     if (!lines.length || lines.some((line) => !line.itemName || !Number.isFinite(line.qty) || line.qty <= 0 || !line.unit)) throw new Error("Rincian barang, jumlah, dan satuan wajib diisi");
     if (manualEntry && lines.some((line) => line.totalKg !== null && (!Number.isFinite(line.totalKg) || line.totalKg <= 0))) {
       throw new Error("Berat total barang harus lebih dari nol jika diisi");
+    }
+    let hasGroupWeight = false;
+    for (const line of lines) {
+      if (line.sharedWeight) {
+        if (!hasGroupWeight || line.totalKg !== null) throw new Error("Berat gabungan harus diisi pada baris pertama kelompok barang.");
+      } else {
+        hasGroupWeight = Number.isFinite(line.totalKg) && line.totalKg > 0;
+      }
     }
     if (lines.some((line) => line.totalAmount == null ? !manualEntry : !Number.isFinite(line.totalAmount) || line.totalAmount < 0)) throw new Error("Total Rupiah setiap barang wajib diisi");
 
@@ -946,7 +956,7 @@ router.get("/:id/material-invoices/print", authRequired, async (req, res) => {
       const rows = lines.map((line, index) => `<tr>
         <td>${index + 1}</td><td>${esc(line.ppNumber)}</td><td>${esc(line.poNumber)}</td>
         <td>${esc(line.itemName)}</td><td class="right">${num(line.qty)} ${esc(line.unit)}</td>
-        <td class="right">${line.totalKg == null ? "-" : num(line.totalKg)}</td>
+        <td class="right">${line.sharedWeight ? "Gabungan" : line.totalKg == null ? "-" : num(line.totalKg)}</td>
         <td class="right">${line.totalAmount == null ? "-" : money(line.totalAmount)}</td>
       </tr>`).join("");
       return `<section>
@@ -1213,7 +1223,7 @@ router.patch("/:id/status", authRequired, async (req, res) => {
         include: {
           order: { select: { id: true, cargoCategory: true } },
           orderAllocations: { include: { order: { select: { cargoCategory: true } } } },
-          materialInvoices: { select: { id: true, destinationLocationId: true, destinationCompletedAt: true, lines: { select: { qty: true, unit: true, totalKg: true } } } },
+          materialInvoices: { select: { id: true, destinationLocationId: true, destinationCompletedAt: true, lines: { select: { qty: true, unit: true, totalKg: true, sharedWeight: true } } } },
           truck: { select: { id: true, plateNumber: true, currentLocation: true } },
           driverUser: { select: { id: true, name: true } },
         },

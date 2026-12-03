@@ -99,6 +99,7 @@ function materialWeightKg(invoices) {
   if (!lines.length) return null;
   let total = 0;
   for (const line of lines) {
+    if (line.sharedWeight) continue;
     if (line.totalKg != null && Number(line.totalKg) > 0) total += Number(line.totalKg);
     else if (String(line.unit || "").toUpperCase() === "KG" && Number(line.qty) > 0) total += Number(line.qty);
     else if (String(line.unit || "").toUpperCase() === "TON" && Number(line.qty) > 0) total += Number(line.qty) * 1000;
@@ -555,13 +556,23 @@ export default function TripDetail() {
         body: file,
       });
       setManualMaterialLines((rows) => [
-        ...rows.filter((row) => Object.values(row).some((value) => value.trim())),
+        ...rows.filter((row) => Object.values(row).some((value) => typeof value === "string" && value.trim())),
         ...lines,
       ]);
       setMaterialImport({ busy: false, error: "", count: lines.length });
     } catch (error) {
       setMaterialImport({ busy: false, error: error.message || "File Excel gagal diimpor.", count: 0 });
     }
+  }
+
+  function removeManualMaterialLine(index) {
+    setManualMaterialLines(rows => {
+      const next = rows.filter((_, position) => position !== index);
+      if (!rows[index].sharedWeight && next[index]?.sharedWeight) {
+        next[index] = { ...next[index], totalKg: rows[index].totalKg, sharedWeight: false };
+      }
+      return next;
+    });
   }
 
   async function createSingleMaterialInvoice(event) {
@@ -896,7 +907,7 @@ export default function TripDetail() {
               {!(trip.materialInvoices || []).length && <div className="trip-material-destination-empty"><FiPackage/><strong>Belum ada Faktur Muatan</strong><span>Tambahkan material dan customer yang ditagih.</span></div>}
               {(trip.materialInvoices || []).map((invoice) => {
                 const invoiceLines = invoice.lines?.length ? invoice.lines : [{ itemName: invoice.materialName, qty: invoice.qty, unit: invoice.unit }];
-                return <article key={invoice.id}><b>{invoice.stopSequence || 1}</b><div><strong>{invoice.destinationLocation?.name || "Material tanpa tujuan bongkar"}</strong><small>{invoice.billingCustomerName || "Customer material"}</small><div className="trip-material-line-summary">{invoiceLines.map((line) => <span key={line.id || `${line.itemName}-${line.unit}`}><em>{line.itemName}{line.poNumber && ` · PO ${line.poNumber}`}</em><b>{Number(line.qty || 0).toLocaleString("id-ID")} {line.unit || ""}{Number(line.totalKg) > 0 && ` · ${Number(line.totalKg).toLocaleString("id-ID")} kg`}</b></span>)}</div></div><div className="trip-material-destination-status">{invoice.destinationCompletedAt ? <strong>Selesai</strong> : invoice.destinationArrivedAt ? <button type="button" disabled={saving} onClick={() => completeMaterialStop(invoice.id)}>Selesai bongkar</button> : invoice.destinationLocationId ? <span>Menunggu tiba</span> : null}</div></article>;
+                return <article key={invoice.id}><b>{invoice.stopSequence || 1}</b><div><strong>{invoice.destinationLocation?.name || "Material tanpa tujuan bongkar"}</strong><small>{invoice.billingCustomerName || "Customer material"}</small><div className="trip-material-line-summary">{invoiceLines.map((line) => <span key={line.id || `${line.itemName}-${line.unit}`}><em>{line.itemName}{line.poNumber && ` · PO ${line.poNumber}`}</em><b>{Number(line.qty || 0).toLocaleString("id-ID")} {line.unit || ""}{line.sharedWeight ? " · Berat gabungan" : Number(line.totalKg) > 0 && ` · ${Number(line.totalKg).toLocaleString("id-ID")} kg`}</b></span>)}</div></div><div className="trip-material-destination-status">{invoice.destinationCompletedAt ? <strong>Selesai</strong> : invoice.destinationArrivedAt ? <button type="button" disabled={saving} onClick={() => completeMaterialStop(invoice.id)}>Selesai bongkar</button> : invoice.destinationLocationId ? <span>Menunggu tiba</span> : null}</div></article>;
               })}
             </div>
           </section>}
@@ -932,6 +943,8 @@ export default function TripDetail() {
                         <label key={key}>{label}
                           <input required={key !== "totalKg" && key !== "poNumber"} type={numeric ? "number" : "text"} min={numeric ? "0" : undefined}
                             step={numeric ? "any" : undefined} value={line[key]}
+                            readOnly={key === "totalKg" && line.sharedWeight === true}
+                            placeholder={key === "totalKg" && line.sharedWeight ? "Gabungan" : undefined}
                             onChange={(e) => setManualMaterialLines((rows) => rows.map((row, position) =>
                               position === index ? { ...row, [key]: e.target.value } : row
                             ))} />
@@ -939,7 +952,7 @@ export default function TripDetail() {
                       ))}
                       <button type="button" className="secondary" disabled={manualMaterialLines.length === 1}
                         aria-label={`Hapus barang ${index + 1}`}
-                        onClick={() => setManualMaterialLines((rows) => rows.filter((_, position) => position !== index))}>
+                        onClick={() => removeManualMaterialLine(index)}>
                         <FiX />
                       </button>
                     </div>

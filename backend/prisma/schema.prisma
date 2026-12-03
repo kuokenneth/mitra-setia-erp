@@ -1084,6 +1084,7 @@ model MaterialInvoiceLine {
   qty               Float
   unit              String
   totalKg           Float?
+  sharedWeight      Boolean  @default(false)
   totalAmount       Int?
   createdAt         DateTime @default(now())
 

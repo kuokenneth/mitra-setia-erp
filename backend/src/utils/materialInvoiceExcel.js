@@ -39,6 +39,11 @@ async function readMaterialInvoiceExcel(buffer) {
     if (hasPoColumn) values.push(row.getCell(5).value);
     const [itemName, qty, unit, totalKg, poValue] = values.map((value) => typeof value === "string" ? value.trim() : value);
     if (values.every((value) => value == null || (typeof value === "string" && !value.trim()))) return;
+    const weightCell = row.getCell(4);
+    if (weightCell.isMerged && (weightCell.master.col !== 4 || weightCell.master.row === 1)) {
+      throw new Error(`Baris ${rowNumber}: gabungkan berat secara vertikal di kolom Berat Total (kg).`);
+    }
+    const sharedWeight = weightCell.isMerged && weightCell.master.row < rowNumber && positiveNumber(totalKg) !== null;
     const amount = positiveNumber(qty);
     const weight = totalKg == null || totalKg === "" ? "" : positiveNumber(totalKg);
 
@@ -49,7 +54,7 @@ async function readMaterialInvoiceExcel(buffer) {
       throw new Error(`Baris ${rowNumber}: isi No. PO sebagai teks atau angka bulat.`);
     }
     if (lines.length === 500) throw new Error("Satu file Excel dapat memuat maksimal 500 barang.");
-    lines.push({ itemName, qty: String(amount), unit, totalKg: String(weight), poNumber: String(poValue ?? "") });
+    lines.push({ itemName, qty: String(amount), unit, totalKg: sharedWeight ? "" : String(weight), poNumber: String(poValue ?? ""), ...(sharedWeight ? { sharedWeight: true } : {}) });
   });
   if (!lines.length) throw new Error("File Excel belum berisi barang.");
   return lines;
