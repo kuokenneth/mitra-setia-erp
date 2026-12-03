@@ -15,6 +15,10 @@ import "./PurchasingForm.css";
 import { alertDialog, confirmDialog } from "../ui/dialogService";
 
 const money = n => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: Number.isInteger(Number(n || 0)) ? 0 : 2, maximumFractionDigits: 2 }).format(n || 0);
+const requiresPaymentProof = method => !["CASH", "GIRO", "OTHER"].includes(method);
+const availableBillAmount = bill => Math.max(0, bill.amount - bill.payments.filter(row => row.status !== "UNPAID").reduce((sum, row) => sum + row.amount, 0));
+const newPaymentRow = fields => ({ amount: "", method: "BANK_TRANSFER", reference: "", paymentDate: "", giroDueAt: "", proofFile: null, ...fields });
+const giroDueLabel = payment => payment.giroDueAt && ` · Jatuh tempo ${new Date(payment.giroDueAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" })}`;
 const localDateKey = value => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -153,9 +157,14 @@ export default function Purchasing() {
   const [receiptProofFile, setReceiptProofFile] = useState(null);
   const [receiptUploadProgress, setReceiptUploadProgress] = useState(null);
   const [paymentPo, setPaymentPo] = useState(null);
-  const [paymentForm, setPaymentForm] = useState({ amount: "", method: "BANK_TRANSFER", reference: "", paymentDate: "" });
-  const paymentProofRequired = !["CASH", "GIRO", "OTHER"].includes(paymentForm.method);
-  const [paymentProofFile, setPaymentProofFile] = useState(null);
+  const [paymentRows, setPaymentRows] = useState([]);
+  const splitGiro = paymentRows.length === 2;
+  const paymentRemaining = paymentPo ? availableBillAmount(paymentPo) : 0;
+  const paymentTotal = paymentRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+  const paymentOverBalance = paymentTotal > paymentRemaining;
+  const missingPaymentProof = paymentRows.some(row => requiresPaymentProof(row.method) && !row.proofFile);
+  const giroReferences = paymentRows.map(row => row.reference.trim().toLowerCase());
+  const duplicateGiro = splitGiro && giroReferences.every(Boolean) && giroReferences[0] === giroReferences[1];
   const [billForm, setBillForm] = useState({ supplierId: "", invoiceNumber: "", invoiceDate: "", dueDate: "", notes: "", receiptIds: [], itemIds: [], itemPrices: {}, itemQuantities: {}, repairMovementIds: [] });
   const [receiptPrintSupplierId, setReceiptPrintSupplierId] = useState("");
   const [receiptPrintMonth, setReceiptPrintMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
@@ -656,13 +665,42 @@ export default function Purchasing() {
     } finally { setBusy(false); }
   }
   function openPaymentForm(bill) {
-    const committed = bill.payments.filter(p => p.status !== "UNPAID").reduce((sum, p) => sum + p.amount, 0);
-    setPaymentPo(bill); setFormError(""); setPaymentForm({ amount: String(Math.max(0, bill.amount - committed)), method: "BANK_TRANSFER", reference: "", paymentDate: statementToday() }); setPaymentProofFile(null); setModal("payment");
+    setPaymentPo(bill);
+    setFormError("");
+    setPaymentRows([newPaymentRow({ amount: String(availableBillAmount(bill)), paymentDate: statementToday() })]);
+    setModal("payment");
   }
-  async function createPayment(e) {
-    e.preventDefault(); setBusy(true); setFormError("");
-    try { if (paymentProofRequired && !paymentProofFile) throw new Error("Bukti pembayaran wajib dipilih"); const proof=paymentProofFile ? (await uploadFiles([paymentProofFile]))[0] : null; await api("/purchasing/payments", { method: "POST", body: JSON.stringify({ ...paymentForm, supplierBillId: paymentPo.id, proofUrl:proof?.url, proofFileName:proof?.fileName, proofMimeType:proof?.mimeType, proofSize:proof?.size }) }); setModal(""); setPaymentPo(null); setPaymentProofFile(null); setTab("payments"); await load(); }
-    catch (err) { setFormError(err.message); } finally { setBusy(false); }
+  function updatePaymentRow(index, changes) {
+    setPaymentRows(rows => rows.map((row, position) => position === index ? { ...row, ...changes } : row));
+  }
+  function setSplitPayment(split) {
+    setFormError("");
+    setPaymentRows(split
+      ? [0, 1].map(() => newPaymentRow({ method: "GIRO", paymentDate: "" }))
+      : [newPaymentRow({ amount: String(paymentRemaining), paymentDate: statementToday() })]);
+  }
+  async function createPayment(event) {
+    event.preventDefault();
+    if (busy || paymentOverBalance || missingPaymentProof || duplicateGiro) return;
+    setBusy(true);
+    setFormError("");
+    try {
+      const payments = await Promise.all(paymentRows.map(async ({ proofFile, ...row }) => {
+        const proof = proofFile ? (await uploadFiles([proofFile]))[0] : null;
+        return { ...row, proofUrl: proof?.url, proofFileName: proof?.fileName, proofMimeType: proof?.mimeType, proofSize: proof?.size };
+      }));
+      const payload = splitGiro ? { payments } : payments[0];
+      await api("/purchasing/payments", { method: "POST", body: JSON.stringify({ ...payload, supplierBillId: paymentPo.id }) });
+      setModal("");
+      setPaymentPo(null);
+      setPaymentRows([]);
+      setTab("payments");
+      await load();
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
   const statementToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   async function approvePayment(payment) {
@@ -854,7 +892,7 @@ export default function Purchasing() {
           <FiPrinter aria-hidden="true" /> {receiptPrintBusy ? "Menyiapkan…" : "Cetak per Penerimaan"}
         </button>
       </form>
-      <div className="supplier-bill-list">{pagedBills.map(bill=>{const paid=bill.payments.filter(row=>row.status==="PAID").reduce((sum,row)=>sum+row.amount,0);const remaining=Math.max(0,bill.amount-paid);const waiting=bill.payments.filter(row=>row.status==="WAITING_PAYMENT_APPROVAL");const approvals=bill.payments.filter(pay=>pay.status==="PAID"&&pay.approvedBy?.name);return <article className="supplier-bill-card" key={bill.id}><header className="supplier-bill-head"><div className="supplier-bill-mark"><FiFileText/></div><div className="supplier-bill-identity"><div><span className={`status ${bill.status}`}>{label(bill.status)}</span><time>{new Date(bill.invoiceDate).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}</time></div><h3>{bill.invoiceNumber||"Tanpa nomor invoice"}</h3><p>{bill.supplier.name}</p></div></header><div className="supplier-bill-values"><div><small>Total tagihan</small><strong>{money(bill.amount)}</strong></div><div><small>Sudah dibayar</small><strong>{money(paid)}</strong></div><div className={remaining>0?"has-balance":"is-settled"}><small>{paid>bill.amount?"Kredit supplier":"Sisa tagihan"}</small><strong>{money(paid>bill.amount?paid-bill.amount:remaining)}</strong></div></div><div className="supplier-bill-meta"><span><FiPackage/><b>{bill.receipts.length}</b> penerimaan</span><span><FiCheck/><b>{bill.items?.length||0}</b> barang dicocokkan</span></div>{approvals.length>0&&<div className="supplier-bill-approvals">{approvals.map(pay=><span key={pay.id}><FiCheck/> {money(pay.amount)} disetujui oleh <b>{pay.approvedBy.name}</b></span>)}</div>}<footer className="supplier-bill-actions"><button type="button" className="bill-print" onClick={()=>openPrintDocument(`/purchasing/bills/${bill.id}/receipt-print`).catch(err=>setFormError(err.message))}><FiPrinter/> Cetak penerimaan</button>{bill.status!=="PAID"&&!waiting.length&&<button className="bill-pay" onClick={()=>openPaymentForm(bill)}>Ajukan pembayaran</button>}{waiting.map(pay=>owner?<div className="payment-approval-proof" key={pay.id}>{pay.proofUrl&&<ProtectedFilePreview url={pay.proofUrl} mimeType={pay.proofMimeType} fileName={pay.proofFileName||"Bukti pembayaran"} imageStyle={{width:72,height:48,objectFit:"cover",borderRadius:7}} onError={e=>setFormError(e.message)}/>}<span className="field-help">Tanggal rekening koran: {pay.paidAt?new Date(pay.paidAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta"}):"Belum tercatat"}</span><button className="bill-pay" disabled={busy} onClick={()=>approvePayment(pay)}><FiCheck/> Setujui {money(pay.amount)}</button></div>:null)}</footer></article>})}{!filteredBills.length&&<Empty icon={<FiShoppingCart/>} text={normalizedQuery?"Tagihan tidak ditemukan":"Belum ada tagihan dari supplier"}/>}</div></div>}
+      <div className="supplier-bill-list">{pagedBills.map(bill=>{const paid=bill.payments.filter(row=>row.status==="PAID").reduce((sum,row)=>sum+row.amount,0);const remaining=Math.max(0,bill.amount-paid);const waiting=bill.payments.filter(row=>row.status==="WAITING_PAYMENT_APPROVAL");const approvals=bill.payments.filter(pay=>pay.status==="PAID"&&pay.approvedBy?.name);return <article className="supplier-bill-card" key={bill.id}><header className="supplier-bill-head"><div className="supplier-bill-mark"><FiFileText/></div><div className="supplier-bill-identity"><div><span className={`status ${bill.status}`}>{label(bill.status)}</span><time>{new Date(bill.invoiceDate).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}</time></div><h3>{bill.invoiceNumber||"Tanpa nomor invoice"}</h3><p>{bill.supplier.name}</p></div></header><div className="supplier-bill-values"><div><small>Total tagihan</small><strong>{money(bill.amount)}</strong></div><div><small>Sudah dibayar</small><strong>{money(paid)}</strong></div><div className={remaining>0?"has-balance":"is-settled"}><small>{paid>bill.amount?"Kredit supplier":"Sisa tagihan"}</small><strong>{money(paid>bill.amount?paid-bill.amount:remaining)}</strong></div></div><div className="supplier-bill-meta"><span><FiPackage/><b>{bill.receipts.length}</b> penerimaan</span><span><FiCheck/><b>{bill.items?.length||0}</b> barang dicocokkan</span></div>{approvals.length>0&&<div className="supplier-bill-approvals">{approvals.map(pay=><span key={pay.id}><FiCheck/> {money(pay.amount)}{pay.method === "GIRO" && pay.reference && ` · Giro ${pay.reference}`}{giroDueLabel(pay)} disetujui oleh <b>{pay.approvedBy.name}</b></span>)}</div>}<footer className="supplier-bill-actions"><button type="button" className="bill-print" onClick={()=>openPrintDocument(`/purchasing/bills/${bill.id}/receipt-print`).catch(err=>setFormError(err.message))}><FiPrinter/> Cetak penerimaan</button>{bill.status!=="PAID"&&!waiting.length&&<button className="bill-pay" onClick={()=>openPaymentForm(bill)}>Ajukan pembayaran</button>}{waiting.map(pay=>owner?<div className="payment-approval-proof" key={pay.id}>{pay.proofUrl&&<ProtectedFilePreview url={pay.proofUrl} mimeType={pay.proofMimeType} fileName={pay.proofFileName||"Bukti pembayaran"} imageStyle={{width:72,height:48,objectFit:"cover",borderRadius:7}} onError={e=>setFormError(e.message)}/>}<span className="field-help">{pay.method === "GIRO" && pay.reference && `Giro ${pay.reference} · `}Tanggal rekening koran: {pay.paidAt?new Date(pay.paidAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta"}):"Belum tercatat"}{giroDueLabel(pay)}</span><button className="bill-pay" disabled={busy} onClick={()=>approvePayment(pay)}><FiCheck/> Setujui {money(pay.amount)}</button></div>:null)}</footer></article>})}{!filteredBills.length&&<Empty icon={<FiShoppingCart/>} text={normalizedQuery?"Tagihan tidak ditemukan":"Belum ada tagihan dari supplier"}/>}</div></div>}
       <ListPager total={currentTotal} page={listPages[activeListKey]||1} pageSize={PAGE_SIZE} onPage={page=>setListPages(current=>({...current,[activeListKey]:page}))}/>
     </section>
     {modal==="supplier"&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>!busy&&setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal" onSubmit={createStandaloneSupplier} onMouseDown={event=>event.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Master supplier & vendor</span><h2>Tambah Supplier / Vendor</h2><p>Supplier ini tersedia untuk PO, masak ban, dan perbaikan sparepart.</p></div><div className="po-form-body"><label>Nama supplier / vendor<input required autoFocus value={supplierForm.name} onChange={event=>setSupplierForm(form=>({...form,name:event.target.value}))} placeholder="Contoh: Bengkel Pump ABC"/></label><div className="grid2"><label>Nomor telepon<input value={supplierForm.phone} onChange={event=>setSupplierForm(form=>({...form,phone:event.target.value}))} placeholder="0812..."/></label><label>Email<input type="email" value={supplierForm.email} onChange={event=>setSupplierForm(form=>({...form,email:event.target.value}))} placeholder="supplier@email.com"/></label></div><label>Alamat<textarea rows="3" value={supplierForm.address} onChange={event=>setSupplierForm(form=>({...form,address:event.target.value}))} placeholder="Alamat supplier atau tempat perbaikan"/></label>{formError&&<div className="form-error">{formError}</div>}</div><div className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy}>{busy?"Menyimpan...":"Simpan Supplier"}</button></div></form></div>}
@@ -945,7 +983,68 @@ export default function Purchasing() {
         <section className="bill-summary"><header><small>Langkah 3</small><strong>Ringkasan Tagihan</strong></header><div><span>Subtotal barang dan jasa</span><b>{money(billTotal)}</b></div><div className="bill-summary-total"><span>Total tagihan invoice</span><strong>{money(billTotal)}</strong></div></section>
         <label className="receipt-upload required-proof bill-multi-upload"><input required={!billProofFiles.length} multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{const incoming=[...(e.target.files||[])];setBillProofFiles(current=>[...current,...incoming.filter(file=>!current.some(saved=>saved.name===file.name&&saved.size===file.size&&saved.lastModified===file.lastModified))]);e.target.value=""}}/><span className="receipt-upload-icon"><FiUploadCloud/></span><span><strong>{billProofFiles.length?`${billProofFiles.length} file invoice dipilih`:"Lampirkan invoice supplier"}</strong><small>Klik lagi untuk menambahkan file · JPG, PNG, WEBP atau PDF</small></span></label>{!!billProofFiles.length&&<div className="bill-upload-list">{billProofFiles.map((file,index)=><div key={`${file.name}-${file.size}-${file.lastModified}`}><span><b>{index+1}</b><strong title={file.name}>{file.name}</strong><small>{(file.size/1024/1024).toLocaleString("id-ID",{maximumFractionDigits:2})} MB</small></span><button type="button" onClick={()=>setBillProofFiles(files=>files.filter((_,fileIndex)=>fileIndex!==index))} aria-label={`Hapus ${file.name}`}>×</button></div>)}</div>}<label>Catatan<textarea rows="2" value={billForm.notes} onChange={e=>setBillForm({...billForm,notes:e.target.value})}/></label>{formError&&<div className="form-error">{formError}</div>}
       </div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!billPricesValid||!billProofFiles.length}>{busy?"Mencocokkan...":"Cocok & Simpan Tagihan"}</button></div></form></div>}
-    {modal==="payment"&&paymentPo&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal payment-modal" onSubmit={createPayment} onMouseDown={e=>e.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Pengajuan pembayaran</span><h2>Ajukan pembayaran</h2><p>{paymentPo.invoiceNumber} <span>•</span> {paymentPo.supplier.name}</p></div><div className="po-form-body"><div className="payment-summary"><span>Sisa tagihan<small>Total yang masih harus dibayar</small></span><strong>{money(paymentPo.amount-paymentPo.payments.filter(p=>p.status!=="UNPAID").reduce((s,p)=>s+p.amount,0))}</strong></div><label className="payment-amount-field">Jumlah dibayar<div className="money-input"><span>Rp</span><input required min="1" step="1" type="number" value={paymentForm.amount} onChange={e=>setPaymentForm({...paymentForm,amount:e.target.value})}/></div></label><label>Tanggal rekening koran<input required type="date" max={statementToday()} value={paymentForm.paymentDate} onChange={e=>setPaymentForm({...paymentForm,paymentDate:e.target.value})}/><small className="field-help">Isi tanggal dana keluar sesuai rekening koran. Tanggal ini akan dipakai untuk pengeluaran dan jurnal setelah pengajuan disetujui.</small></label><div className="grid2 payment-form-grid"><label><span className="payment-field-label">Metode pembayaran</span><select value={paymentForm.method} onChange={e=>setPaymentForm({...paymentForm,method:e.target.value})}><option value="BANK_TRANSFER">Transfer bank</option><option value="CASH">Tunai</option><option value="GIRO">Giro</option><option value="OTHER">Lainnya</option></select></label><label><span className="payment-field-label">Nomor referensi <small>Opsional</small></span><input value={paymentForm.reference} onChange={e=>setPaymentForm({...paymentForm,reference:e.target.value})} placeholder="Nomor transfer / kuitansi"/></label></div><label className={paymentProofRequired ? "receipt-upload required-proof" : "receipt-upload"}><input required={paymentProofRequired} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>setPaymentProofFile(e.target.files?.[0]||null)}/><span className="receipt-upload-icon"><FiUploadCloud/></span><span><strong>{paymentProofFile?paymentProofFile.name:"Lampirkan bukti pembayaran"}</strong><small>{paymentProofRequired ? "Wajib" : "Opsional"} · foto transfer, kuitansi, atau PDF pembayaran</small></span></label><div className="approval-note"><span className="approval-note-icon"><FiCheck/></span><span><strong>Memerlukan persetujuan Pemilik</strong><small>Pengajuan belum dianggap dibayar sebelum disetujui.</small></span></div>{formError&&<div className="form-error">{formError}</div>}</div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||(paymentProofRequired&&!paymentProofFile)}>{busy?"Mengajukan...":"Ajukan pembayaran"}</button></div></form></div>}
+    {modal === "payment" && paymentPo && <div className="ms-dialog-overlay overlay" onMouseDown={() => !busy && setModal("")}>
+      <form className="ms-dialog modal purchase-request-modal transaction-modal payment-modal" onSubmit={createPayment} onMouseDown={event => event.stopPropagation()} aria-labelledby="supplier-payment-title">
+        <div className="ms-dialog-head modal-heading">
+          <h2 id="supplier-payment-title">Ajukan pembayaran</h2>
+          <p>{paymentPo.invoiceNumber} <span>•</span> {paymentPo.supplier.name}</p>
+        </div>
+        <div className="po-form-body">
+          <div className="payment-summary">
+            <span>Tersedia untuk diajukan</span>
+            <strong>{money(paymentRemaining)}</strong>
+          </div>
+          <div className="payment-mode" role="group" aria-label="Cara pengajuan">
+            <button type="button" disabled={busy} aria-pressed={!splitGiro} onClick={() => splitGiro && setSplitPayment(false)}>Satu pembayaran</button>
+            <button type="button" disabled={busy} aria-pressed={splitGiro} onClick={() => !splitGiro && setSplitPayment(true)}>Dua giro</button>
+          </div>
+          {paymentRows.map((row, index) => <fieldset key={`${splitGiro}-${index}`} className="payment-entry" disabled={busy}>
+            <legend>{splitGiro ? `Giro ${index + 1}` : "Detail pembayaran"}</legend>
+            <div className="grid2 payment-form-grid">
+              <label>Jumlah dibayar
+                <div className="money-input"><span aria-hidden="true">Rp</span>
+                  <input required min="1" step="1" type="number" inputMode="numeric" value={row.amount} onChange={event => updatePaymentRow(index, { amount: event.target.value })} />
+                </div>
+              </label>
+              <label>Tanggal rekening koran
+                <input required type="date" max={statementToday()} value={row.paymentDate} onChange={event => updatePaymentRow(index, { paymentDate: event.target.value })} />
+              </label>
+              {!splitGiro && <label>Metode pembayaran
+                <select value={row.method} onChange={event => updatePaymentRow(index, { method: event.target.value })}>
+                  <option value="BANK_TRANSFER">Transfer bank</option>
+                  <option value="CASH">Tunai</option>
+                  <option value="GIRO">Giro</option>
+                  <option value="OTHER">Lainnya</option>
+                </select>
+              </label>}
+              {row.method === "GIRO" && <label>Jatuh tempo giro
+                <input required type="date" value={row.giroDueAt} onChange={event => updatePaymentRow(index, { giroDueAt: event.target.value })} />
+              </label>}
+              <label><span>{row.method === "GIRO" ? "Nomor giro" : "Nomor referensi"}{!splitGiro && <small className="payment-optional">Opsional</small>}</span>
+                <input required={splitGiro} value={row.reference} onChange={event => updatePaymentRow(index, { reference: event.target.value })} placeholder={row.method === "GIRO" ? "Nomor pada lembar giro" : "Nomor transfer / kuitansi"} />
+              </label>
+            </div>
+            <label className="receipt-upload">
+              <input required={requiresPaymentProof(row.method)} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => updatePaymentRow(index, { proofFile: event.target.files?.[0] || null })} />
+              <span className="receipt-upload-icon"><FiUploadCloud aria-hidden="true" /></span>
+              <span><strong>{row.proofFile?.name || "Lampirkan bukti pembayaran"}</strong><small>{requiresPaymentProof(row.method) ? "Wajib" : "Opsional"} · gambar atau PDF</small></span>
+            </label>
+          </fieldset>)}
+          <div className="payment-totals" aria-live="polite">
+            <span>Total diajukan<strong>{money(paymentTotal)}</strong></span>
+            <span>{paymentOverBalance ? "Melebihi sisa tagihan" : "Sisa setelah disetujui"}<strong>{money(Math.abs(paymentRemaining - paymentTotal))}</strong></span>
+          </div>
+          <div className="approval-note"><span className="approval-note-icon"><FiCheck aria-hidden="true" /></span>
+            <span><strong>{splitGiro ? "Setiap giro disetujui secara terpisah" : "Memerlukan persetujuan Pemilik"}</strong><small>Masukkan tanggal dana keluar sesuai rekening koran untuk pencatatan jurnal.</small></span>
+          </div>
+          {(formError || duplicateGiro) && <div className="form-error" role="alert">{formError || "Nomor kedua giro harus berbeda."}</div>}
+        </div>
+        <div className="ms-dialog-foot modal-actions">
+          <button className="secondary-btn" type="button" disabled={busy} onClick={() => setModal("")}>Batal</button>
+          <button className="primary" disabled={busy || missingPaymentProof || paymentOverBalance || duplicateGiro}>{busy ? "Mengajukan..." : splitGiro ? "Ajukan dua giro" : "Ajukan pembayaran"}</button>
+        </div>
+      </form>
+    </div>}
   </div>;
 }
 function ListPager({total,page,pageSize,onPage}) { const pages=Math.max(1,Math.ceil(total/pageSize));const current=Math.min(page,pages);if(total<=pageSize)return null;return <nav className="p-list-pager" aria-label="Navigasi halaman"><span>Menampilkan {(current-1)*pageSize+1}–{Math.min(current*pageSize,total)} dari {total}</span><div><button type="button" disabled={current<=1} onClick={()=>onPage(current-1)}><FiChevronLeft/> Sebelumnya</button><b>Halaman {current} / {pages}</b><button type="button" disabled={current>=pages} onClick={()=>onPage(current+1)}>Berikutnya <FiChevronRight/></button></div></nav> }

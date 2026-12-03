@@ -900,13 +900,13 @@ export default function Expenses() {
                   </td>
                   <td style={s.td} className="expense-actions-cell">
                     <div style={s.actionsRow} className="expense-actions">
-                      {x.paymentMethod === "GIRO" && expenseDateKey({ expenseDate: x.giroIssuedAt || x.expenseDate }) >= "2026-11-01" && (
-                        <button type="button" style={s.secondaryBtn} className="expense-action-button" onClick={(event) => {
+                      {x.paymentMethod === "GIRO" && (x.notes?.startsWith("AUTO_SUPPLIER_PAYMENT:") || expenseDateKey({ expenseDate: x.giroIssuedAt || x.expenseDate }) >= "2026-11-01") && (
+                        <button type="button" className="expense-action-button expense-giro-button" onClick={(event) => {
                           event.stopPropagation();
                           setGiroError("");
                           setGiroDate(x.giroDueAt ? expenseDateKey({ expenseDate: x.giroDueAt }) : "");
                           setGiroTarget(x);
-                        }}><FiCalendar /> Tgl Jatuh Tempo</button>
+                        }}><FiCalendar aria-hidden="true" /><span>Jatuh tempo</span></button>
                       )}
                       {x.proofUrl ? (
                         <div onClick={(e) => e.stopPropagation()}>
@@ -971,7 +971,7 @@ export default function Expenses() {
             </header>
             <div className="ms-dialog-body">
               <label style={s.label}>Tanggal jatuh tempo<input required type="date" style={{ ...s.input, marginTop: 6 }} min={giroTarget.giroIssuedAt ? expenseDateKey({ expenseDate: giroTarget.giroIssuedAt }) : undefined} value={giroDate} onChange={(event) => setGiroDate(event.target.value)} /></label>
-              <p>Pengeluaran akan tampil pada tanggal jatuh tempo yang dipilih.</p>
+              <p>{giroTarget.notes?.startsWith("AUTO_SUPPLIER_PAYMENT:") ? "Tanggal pengeluaran mengikuti rekening koran." : "Pengeluaran akan tampil pada tanggal jatuh tempo yang dipilih."}</p>
               {giroError && <p role="alert">{giroError}</p>}
             </div>
             <footer className="ms-dialog-foot">

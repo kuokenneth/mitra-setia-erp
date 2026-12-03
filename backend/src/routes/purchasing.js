@@ -1,4 +1,4 @@
-const { supplierPaymentDate } = require("../utils/supplierPaymentDate");
+const { parseJakartaDate, supplierPaymentDate } = require("../utils/supplierPaymentDate");
 const { roundUnitPrice } = require("../utils/unitPrice");
 const express = require("express");
 const { prisma } = require("../prisma");
@@ -111,6 +111,8 @@ async function syncSupplierPaymentExpense(tx, paymentId, approvedById) {
     data: {
       status: "APPROVED",
       paymentMethod: ["BANK_TRANSFER", "CASH", "GIRO", "OTHER"].includes(payment.method) ? payment.method : "OTHER",
+      accountNumber: payment.method === "GIRO" ? payment.reference : null,
+      giroDueAt: payment.method === "GIRO" ? payment.giroDueAt : null,
       amount: payment.amount,
       currency: "IDR",
       category: "SPAREPART",
@@ -1143,25 +1145,65 @@ router.post("/bills", async (req, res) => {
 });
 
 router.post("/payments", async (req, res) => {
-  let paidAt;
-  try { paidAt = supplierPaymentDate(req.body?.paymentDate ?? ""); }
-  catch (error) { return res.status(400).json({ error: error.message }); }
-  const bill = await prisma.supplierBill.findUnique({ where: { id: req.body.supplierBillId }, include: { payments: true } });
-  if (!bill || ["PAID", "VOID"].includes(bill.status)) return res.status(400).json({ error: "Tagihan supplier tidak tersedia untuk dibayar" });
-  const committed = bill.payments.filter(p => p.status !== "UNPAID").reduce((sum, p) => sum + p.amount, 0);
-  const amount = Math.round(Number(req.body.amount));
-  if (!amount || amount <= 0 || amount > bill.amount - committed) return res.status(400).json({ error: "Jumlah pembayaran melebihi sisa tagihan supplier" });
-  const { method, proofUrl } = req.body;
-  if (!proofUrl && !["CASH", "GIRO", "OTHER"].includes(method)) return res.status(400).json({ error: "Bukti pembayaran wajib dilampirkan" });
-  const payment = await prisma.$transaction(async tx => {
-    const current = await tx.supplierBill.findUnique({ where: { id: bill.id }, include: { payments: true } });
-    const committedNow = current?.payments.filter(row => row.status !== "UNPAID").reduce((sum, row) => sum + row.amount, 0) || 0;
-    if (!current || ["PAID", "VOID"].includes(current.status) || amount > current.amount - committedNow) throw new Error("Sisa tagihan berubah setelah retur/pembayaran. Muat ulang tagihan.");
-    const created = await tx.purchasePayment.create({ data: { number: await nextDailyNumber(tx, "purchasePayment", "PAY"), supplierBillId: bill.id, amount, paidAt, method, reference: req.body.reference, proofUrl: proofUrl || null, proofFileName: req.body.proofFileName || null, proofMimeType: req.body.proofMimeType || null, proofSize: Number.isFinite(Number(req.body.proofSize)) ? Number(req.body.proofSize) : null, createdById: req.user.id } });
-    await tx.supplierBill.update({ where: { id: bill.id }, data: { status: "WAITING_PAYMENT_APPROVAL" } });
-    return created;
-  }, { isolationLevel: "Serializable" });
-  res.json({ ok: true, payment });
+  const { supplierBillId, payments: split } = req.body || {};
+  try {
+    if (!supplierBillId) throw new Error("Tagihan supplier wajib dipilih");
+    if (split !== undefined && (!Array.isArray(split) || split.length !== 2 || split.some(row => row?.method !== "GIRO"))) {
+      throw new Error("Pembayaran terbagi harus berisi dua giro");
+    }
+
+    const entries = (split ?? [req.body]).map(row => {
+      const amount = Number(row.amount);
+      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647) {
+        throw new Error("Nominal pembayaran harus berupa rupiah bulat dan lebih dari nol");
+      }
+      const { method, proofUrl } = row;
+      if (!proofUrl && !["CASH", "GIRO", "OTHER"].includes(method)) {
+        throw new Error("Bukti pembayaran wajib dilampirkan");
+      }
+      const giroDueAt = method === "GIRO" ? parseJakartaDate(row.giroDueAt) : null;
+      if (method === "GIRO" && !giroDueAt) throw new Error("Tanggal jatuh tempo setiap giro wajib diisi dan harus valid");
+      return {
+        amount,
+        giroDueAt,
+        paidAt: supplierPaymentDate(row.paymentDate ?? ""),
+        method,
+        reference: typeof row.reference === "string" ? row.reference.trim() || null : null,
+        proofUrl: proofUrl || null,
+        proofFileName: row.proofFileName || null,
+        proofMimeType: row.proofMimeType || null,
+        proofSize: Number.isFinite(Number(row.proofSize)) ? Number(row.proofSize) : null,
+      };
+    });
+    if (split && (!entries.every(row => row.reference) || entries[0].reference.toLowerCase() === entries[1].reference.toLowerCase())) {
+      throw new Error("Isi dua nomor giro yang berbeda");
+    }
+    const total = entries.reduce((sum, row) => sum + row.amount, 0);
+
+    const payments = await prisma.$transaction(async tx => {
+      const bill = await tx.supplierBill.findUnique({ where: { id: supplierBillId }, include: { payments: true } });
+      if (!bill || ["PAID", "VOID"].includes(bill.status)) throw new Error("Tagihan supplier tidak tersedia untuk dibayar");
+      const committed = bill.payments.filter(row => row.status !== "UNPAID").reduce((sum, row) => sum + row.amount, 0);
+      if (total > bill.amount - committed) throw new Error("Total pembayaran melebihi sisa tagihan. Muat ulang tagihan.");
+      const created = [];
+      for (const entry of entries) {
+        created.push(await tx.purchasePayment.create({ data: {
+          ...entry,
+          number: await nextDailyNumber(tx, "purchasePayment", "PAY"),
+          supplierBillId,
+          createdById: req.user.id,
+        } }));
+      }
+      await tx.supplierBill.update({ where: { id: supplierBillId }, data: { status: "WAITING_PAYMENT_APPROVAL" } });
+      return created;
+    }, { isolationLevel: "Serializable" });
+    res.json(split ? { ok: true, payments } : { ok: true, payment: payments[0] });
+  } catch (error) {
+    if (["P2034", "P2002"].includes(error.code)) {
+      return res.status(409).json({ error: "Tagihan sedang berubah. Muat ulang tagihan sebelum mengajukan lagi." });
+    }
+    res.status(400).json({ error: error.message });
+  }
 });
 router.patch("/payments/:id/approve", requireRole("OWNER", "ADMIN"), async (req, res) => {
   const payment = await prisma.$transaction(async tx => {
@@ -1175,11 +1217,13 @@ router.patch("/payments/:id/approve", requireRole("OWNER", "ADMIN"), async (req,
     if (updated.supplierBillId) {
       const bill = await tx.supplierBill.findUnique({ where: { id: updated.supplierBillId }, include: { payments: true } });
       const paid = bill.payments.filter(row => row.status === "PAID").reduce((sum, row) => sum + row.amount, 0);
-      await tx.supplierBill.update({ where: { id: bill.id }, data: { status: paid >= bill.amount ? "PAID" : "PARTIALLY_PAID" } });
+      const pending = bill.payments.some(row => row.status === "WAITING_PAYMENT_APPROVAL");
+      const status = paid >= bill.amount ? "PAID" : pending ? "WAITING_PAYMENT_APPROVAL" : "PARTIALLY_PAID";
+      await tx.supplierBill.update({ where: { id: bill.id }, data: { status } });
     }
     await syncSupplierPaymentExpense(tx, updated.id, req.user.id);
     return updated;
-  });
+  }, { isolationLevel: "Serializable" });
   res.json({ ok: true, payment });
 });
 module.exports = router;

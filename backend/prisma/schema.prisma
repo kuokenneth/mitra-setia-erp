@@ -595,6 +595,7 @@ model PurchasePayment {
   proofMimeType   String?
   proofSize       Int?
   status          PurchasePaymentStatus @default(WAITING_PAYMENT_APPROVAL)
+  giroDueAt       DateTime?
   paidAt          DateTime?
   createdById     String
   createdBy       User                  @relation("PurchasePaymentCreatedBy", fields: [createdById], references: [id])

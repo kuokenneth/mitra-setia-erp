@@ -11,19 +11,24 @@ test('bank statement dates use WIB and validate real calendar days', () => {
   assert.equal(supplierPaymentDate(undefined, now), now);
 });
 describe('supplier request bank statement date', () => {
-  let server, base, state, journal, expense, writes;
+  let server, base, state, journal, expense, writes, submittedPayments, billStatus;
   const db = { $transaction: async fn => fn(tx), supplierBill: { findUnique: async () => ({ id: "bill", status: "OPEN", amount: 1262250, payments: [] }) } };
   const tx = {
     purchasePayment: {
-      findFirst: async () => null,
-      create: async ({ data }) => { state = { id: 'pay', status: 'WAITING_PAYMENT_APPROVAL', ...data }; writes++; return state; },
+      findFirst: async () => submittedPayments.at(-1) || null,
+      create: async ({ data }) => {
+        state = { id: submittedPayments.length ? 'pay-2' : 'pay', status: 'WAITING_PAYMENT_APPROVAL', ...data };
+        submittedPayments.push(state);
+        writes++;
+        return state;
+      },
       findUnique: async args => args.include ? { ...state, supplierBill: { supplier: { name: 'Test supplier' }, invoiceNumber: 'TEST', receipts: [], repairItems: [] } } : { ...state },
       updateMany: async ({ where, data }) => { if (where.status !== state.status) return { count: 0 }; state = { ...state, ...data }; writes++; return { count: 1 }; },
     },
-    supplierBill: { findUnique: async () => ({ id: 'bill', status: 'OPEN', amount: 1262250, payments: writes ? [state] : [] }), update: async () => ({}) },
+    supplierBill: { findUnique: async () => ({ id: 'bill', status: 'OPEN', amount: 1262250, payments: submittedPayments.length ? submittedPayments.map(row => row.id === state.id ? state : row) : writes ? [state] : [] }), update: async ({ data }) => { billStatus = data.status; } },
     expense: { findFirst: async () => null, create: async ({ data }) => { expense = data; return data; } },
   };
-  beforeEach(() => { state = { id: 'pay', number: 'PAY-TEST', amount: 1262250, status: 'WAITING_PAYMENT_APPROVAL', method: 'BANK_TRANSFER', supplierBillId: 'bill', createdById: 'staff' }; journal = null; expense = null; writes = 0; });
+  beforeEach(() => { state = { id: 'pay', number: 'PAY-TEST', amount: 1262250, status: 'WAITING_PAYMENT_APPROVAL', method: 'BANK_TRANSFER', supplierBillId: 'bill', createdById: 'staff' }; journal = null; expense = null; writes = 0; submittedPayments = []; billStatus = null; });
   before(async () => {
     const mock = (name, exports) => { const file = path.join(__dirname, '../src', name); require.cache[file] = { id: file, filename: file, loaded: true, exports }; };
     mock('prisma.js', { prisma: db });
@@ -52,6 +57,36 @@ describe('supplier request bank statement date', () => {
     assert.ok(state.approvedAt > state.paidAt);
     assert.equal(expense.approvedAt, state.approvedAt);
     assert.equal(expense.amount, 1262250);
+  });
+  test('two giro entries retain separate references, dates and document numbers', async () => {
+    const payments = [
+      { amount: 800000, method: 'GIRO', reference: 'GIRO-1', paymentDate: '2026-11-02', giroDueAt: '2026-11-01' },
+      { amount: 462250, method: 'GIRO', reference: 'GIRO-2', paymentDate: '2026-11-03', giroDueAt: '2099-11-02' },
+    ];
+    const response = await requestPayment({ payments });
+    assert.equal(response.status, 200);
+    const { payments: rows } = await response.json();
+    assert.deepEqual(rows.map(row => row.amount), [800000, 462250]);
+    assert.deepEqual(rows.map(row => row.reference), ['GIRO-1', 'GIRO-2']);
+    assert.deepEqual(rows.map(row => statementDateKey(new Date(row.paidAt))), ['2026-11-02', '2026-11-03']);
+    assert.deepEqual(rows.map(row => statementDateKey(new Date(row.giroDueAt))), ['2026-11-01', '2099-11-02']);
+    assert.notEqual(rows[0].number, rows[1].number);
+    assert.equal(billStatus, 'WAITING_PAYMENT_APPROVAL');
+
+    state = submittedPayments[0];
+    assert.equal((await approve({})).status, 200);
+    assert.equal(statementDateKey(expense.giroDueAt), '2026-11-01');
+    assert.equal(statementDateKey(expense.expenseDate), '2026-11-02');
+    assert.equal(statementDateKey(journal.date), '2026-11-02');
+    assert.equal(billStatus, 'WAITING_PAYMENT_APPROVAL');
+  });
+  test('a bad second giro leaves both payments unwritten', async () => {
+    const first = { amount: 800000, method: 'GIRO', reference: 'GIRO-1', paymentDate: '2026-11-02', giroDueAt: '2026-11-01' };
+    const second = { ...first, reference: 'GIRO-2' };
+    for (const invalid of [second, { ...second, amount: 462250, reference: ' giro-1 ' }, { ...second, amount: 462250, paymentDate: '' }, { ...second, amount: 462250, giroDueAt: '2026-02-30' }, { ...second, amount: 462250, giroDueAt: undefined }]) {
+      assert.equal((await requestPayment({ payments: [first, invalid] })).status, 400);
+    }
+    assert.equal(writes, 0);
   });
   test('invalid or future date does not write a payment or journal', async () => {
     for (const paymentDate of [undefined, '', '2099-02-30', '2099-01-01']) {

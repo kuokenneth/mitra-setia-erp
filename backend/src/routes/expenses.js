@@ -767,11 +767,22 @@ router.patch("/:id/giro-due-date", authRequired, async (req, res) => {
 
   const expense = await prisma.expense.findUnique({
     where: { id: req.params.id },
-    select: { id: true, paymentMethod: true, giroIssuedAt: true, giroDueAt: true, expenseDate: true },
+    select: { id: true, paymentMethod: true, giroIssuedAt: true, giroDueAt: true, expenseDate: true, notes: true },
   });
   if (!expense) return res.status(404).json({ error: "Pengeluaran tidak ditemukan" });
-  if (expense.paymentMethod !== "GIRO" || (expense.giroIssuedAt ?? expense.expenseDate) < GIRO_DUE_DATE_START) {
-    return res.status(400).json({ error: "Tindakan ini khusus Giro mulai periode November 2026" });
+  const supplierPaymentId = String(expense.notes || "").match(/^AUTO_SUPPLIER_PAYMENT:(.+)$/)?.[1];
+  if (expense.paymentMethod !== "GIRO" || (!supplierPaymentId && (expense.giroIssuedAt ?? expense.expenseDate) < GIRO_DUE_DATE_START)) {
+    return res.status(400).json({ error: "Tindakan ini khusus Giro supplier atau Giro pengeluaran mulai periode November 2026" });
+  }
+  if (supplierPaymentId) {
+    const updated = await prisma.$transaction(async tx => {
+      const result = await tx.expense.updateMany({ where: expense, data: { giroDueAt: dueDate } });
+      if (!result.count) return false;
+      await tx.purchasePayment.update({ where: { id: supplierPaymentId, method: "GIRO" }, data: { giroDueAt: dueDate } });
+      return true;
+    });
+    if (!updated) return res.status(409).json({ error: "Pengeluaran sudah berubah. Muat ulang dan coba lagi." });
+    return res.json({ id: expense.id, giroDueAt: dueDate, expenseDate: expense.expenseDate });
   }
   const issueDate = expense.giroIssuedAt
     ? parseExpenseDate(expense.giroIssuedAt.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }))
