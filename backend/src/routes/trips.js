@@ -1321,6 +1321,13 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       // Keep the physical location and backhaul availability in sync with the trip.
       await updateTruckOperationalState(tx, trip, nextStatus, completedAt ? new Date() : ts);
 
+      if (nextStatus === "COMPLETED" && !ownerOverride) {
+        // Manual material invoices without a separate unloading stop finish with the trip.
+        await tx.materialInvoice.updateMany({
+          where: { tripId: trip.id, destinationLocationId: null, destinationCompletedAt: null },
+          data: { destinationCompletedAt: ts },
+        });
+      }
       if (["ARRIVED", "COMPLETED"].includes(nextStatus)) {
         if (ownerOverride) {
           await tx.materialInvoice.updateMany({
