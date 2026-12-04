@@ -8,6 +8,7 @@ const { SYSTEM_ACCOUNTS, cashCode, postJournal } = require("../services/accounti
 const { esc, num, money, date, documentHtml, sendPrintable } = require("../utils/printDocument");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const { cashVoucherHtml, cashVoucherBatchHtml } = require("../utils/cashVoucher");
+const { invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
 
 const router = express.Router();
 // Keep the running server aligned with the generated Prisma relations.
@@ -16,7 +17,7 @@ router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF"));
 const invoiceInclude = {
   order: { select: { id: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: { trip: { status: "COMPLETED" } }, include: { trip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
   customer: true,
-  singleTrip: { include: { truck: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } },
+  singleTrip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } },
   singleTripLines: {
     include: {
       trip: {
@@ -29,7 +30,7 @@ const invoiceInclude = {
     },
     orderBy: { trip: { completedAt: "asc" } },
   },
-  materialInvoices: { include: { trip: { include: { truck: true } }, destinationLocation: true, lines: { include: { stockAllocations: { include: { receipt: { include: { customer: true, location: true } } } } } } } },
+  materialInvoices: { include: { trip: { include: { truck: true, dispatchLetter: true } }, destinationLocation: true, lines: { include: { stockAllocations: { include: { receipt: { include: { customer: true, location: true } } } } } } } },
   manualLines: { include: { truck: { select: { id: true, plateNumber: true, brand: true, model: true } } }, orderBy: { position: "asc" } },
   createdBy: { select: { name: true } },
   payments: { include: { createdBy: { select: { name: true } } }, orderBy: { receivedAt: "desc" } },
@@ -37,7 +38,7 @@ const invoiceInclude = {
 
 router.post("/manual-invoices", async (req, res) => {
   try {
-    const { customerId, dueAt, type, title, fromText, toText, reference, receipt, notes, lines = [] } = req.body;
+    const { customerId, dueAt, type, title, fromText, toText, reference, deliveryOrderNo, receipt, notes, lines = [] } = req.body;
     if (!["FERTILIZER", "CANGKANG", "MATERIAL"].includes(type)) throw new Error("Jenis tagihan manual tidak valid");
     const customer = await prisma.customer.findUnique({ where: { id: String(customerId || "") } });
     if (!customer) throw new Error("Pilih customer dari Master Customer");
@@ -75,7 +76,7 @@ router.post("/manual-invoices", async (req, res) => {
     if (total <= 0) throw new Error("Total tagihan harus lebih dari nol");
     const invoiceId = await prisma.$transaction(async tx => {
       const number = await nextInvoiceNumber(tx, "INV-TGL");
-      const created = await tx.invoice.create({ data: { number, billingKey: `MANUAL:${type}:${Date.now()}`, sourceType: `MANUAL_${type}`, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || null, billingAddress: customer.address || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, materialSubtotal: type === "MATERIAL" ? subtotal : 0, tax, discount, total, notes: String(notes || "").trim() || null, manualData: { title: String(title || "").trim(), fromText: String(fromText || "").trim(), toText: String(toText || "").trim(), reference: String(reference || "").trim(), receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim, type }, createdById: req.user.id, manualLines: { create: prepared } }, select: { id: true } });
+      const created = await tx.invoice.create({ data: { number, billingKey: `MANUAL:${type}:${Date.now()}`, sourceType: `MANUAL_${type}`, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || null, billingAddress: customer.address || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, materialSubtotal: type === "MATERIAL" ? subtotal : 0, tax, discount, total, notes: String(notes || "").trim() || null, manualData: { title: String(title || "").trim(), fromText: String(fromText || "").trim(), toText: String(toText || "").trim(), reference: String(reference || "").trim(), deliveryOrderNo: String(deliveryOrderNo || "").trim(), receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim, type }, createdById: req.user.id, manualLines: { create: prepared } }, select: { id: true } });
       return created.id;
     });
     const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: invoiceInclude });
@@ -835,103 +836,124 @@ router.get("/invoices/:id/print", async (req, res) => {
           : invoice.order?.trips || [];
     const deliveryEvidence = proofTrips.flatMap(trip => (trip?.arrivalProofs || []).map(proof => ({ ...proof, trip })));
 
-    let rowNumber = 0;
-    const allOrderEntries = invoice.order
-      ? (invoice.order.tripAllocations?.length
-          ? invoice.order.tripAllocations.map(item => ({ ...item, unitSnap: item.unitSnap || invoice.order.unit, trip: item.trip }))
-          : (invoice.order.trips || []).map(trip => ({ qtyPlanned: trip.qtyPlanned, qtyActual: trip.qtyActual, unitSnap: trip.unitSnap || invoice.order.unit, trip })))
-      : [];
+    const selectedIds = new Set(selectedOrderTripIds(invoice));
+    const orderEntries = invoice.order?.tripAllocations?.length
+      ? invoice.order.tripAllocations
+      : invoice.order?.trips || [];
+    const orderLoads = Array.isArray(invoice.manualData?.orderLoads) ? invoice.manualData.orderLoads : [];
     const billingFromKg = Number(invoice.manualData?.billingFromKg || 0);
-    const billingToKg = Number(invoice.manualData?.billingToKg || Infinity);
+    const billingToKg = Number(invoice.manualData?.billingToKg ?? Infinity);
     let orderCursorKg = 0;
-    const orderEntries = allOrderEntries.filter(item => {
-      const itemKg = quantityKg(item.qtyActual ?? item.qtyPlanned, item.unitSnap);
+    const orderRows = orderEntries.flatMap(entry => {
+      const trip = entry.trip || entry;
+      const unit = entry.unitSnap || invoice.order.unit;
+      const plannedKg = quantityKg(entry.qtyPlanned ?? entry.qtyActual, unit);
+      const actualKg = quantityKg(entry.qtyActual ?? entry.qtyPlanned, unit);
       const startKg = orderCursorKg;
-      orderCursorKg += itemKg;
-      return orderCursorKg > billingFromKg + 0.000001 && startKg < billingToKg - 0.000001;
+      orderCursorKg += actualKg;
+      const included = selectedIds.size
+        ? selectedIds.has(String(trip.id))
+        : orderCursorKg > billingFromKg + 0.000001 && startKg < billingToKg - 0.000001;
+      if (!included) return [];
+      const load = orderLoads.find(row => String(row.id) === String(trip.id));
+      return [{
+        ...tripDetail(trip),
+        cargo: trip.cargoNameSnap || invoice.order.cargoName,
+        initialKg: load?.plannedKg ?? (entry.qtyPlanned == null ? null : plannedKg),
+        unloadedKg: load?.actualKg ?? (entry.qtyActual == null ? null : actualKg),
+        unit: "kg",
+        rate: invoice.ratePerKg,
+      }];
     });
-    const weightRows = invoice.singleTripLines?.length
-      ? invoice.singleTripLines.map(line => ({ trip: line.trip, plannedKg: Number(line.plannedWeightKg ?? line.actualWeightKg ?? 0), actualKg: Number(line.actualWeightKg || 0), billableKg: Number(line.billableWeightKg ?? line.actualWeightKg ?? 0), lossKg: Number(line.cargoLossWeightKg ?? Math.max(0, Number(line.plannedWeightKg || 0) - Number(line.actualWeightKg || 0))), tolerancePercent: Number(line.tolerancePercent ?? invoice.tolerancePercent ?? 0), ratePerKg: Number(line.ratePerKg || 0), amount: Number(line.amount || 0) }))
-      : orderEntries.map(item => {
-          const plannedKg = quantityKg(item.qtyPlanned, item.unitSnap);
-          const actualKg = quantityKg(item.qtyActual ?? item.qtyPlanned, item.unitSnap);
-          const billing = billingWeight(plannedKg, actualKg, invoice.tolerancePercent || 0);
-          return { trip: item.trip, plannedKg, actualKg, billableKg: billing.billable, lossKg: billing.loss, tolerancePercent: Number(invoice.tolerancePercent || 0), ratePerKg: Number(invoice.ratePerKg || 0), amount: Math.round(billing.billable * Number(invoice.ratePerKg || 0)) };
-        });
-    const totalPhysicalLossKg = weightRows.reduce((sum, row) => sum + row.lossKg, 0);
-    const totalToleranceKg = weightRows.reduce((sum, row) => sum + (row.plannedKg * row.tolerancePercent / 100), 0);
-    const totalClaimableLossKg = weightRows.reduce((sum, row) => sum + Math.max(0, row.lossKg - (row.plannedKg * row.tolerancePercent / 100)), 0);
-    const shipmentRows = weightRows.map((row, index) => `<tr><td class="center">${index + 1}</td><td>${esc(date(row.trip?.completedAt))}</td><td>${esc(row.trip?.truck?.plateNumber || row.trip?.plateNumberSnap || "-")}</td><td>${esc(row.trip?.dispatchLetter?.number || row.trip?.tripNo || "-")}</td><td class="right">${esc(num(row.plannedKg))}</td><td class="right">${esc(num(row.actualKg))}</td><td class="right">${esc(num(row.actualKg - row.plannedKg))}</td><td class="right">${esc(num(row.billableKg))}</td><td class="right">${money(row.ratePerKg)}</td><td class="right"><b>${money(row.amount)}</b></td></tr>`).join("");
-    const singleTripRows = (invoice.singleTripLines || []).map(line => {
-      rowNumber += 1;
-      const trip = line.trip;
-      const cargo = trip.cargoCategorySnap === "FERTILIZER" ? "Pupuk" : trip.cargoCategorySnap === "CANGKANG" ? "Cangkang" : trip.cargoNameSnap || "Muatan";
-      return `<tr><td class="center">${rowNumber}</td><td>${esc(date(trip.completedAt))}</td><td>${esc(trip.truck?.plateNumber || trip.plateNumberSnap || "-")}</td><td>${esc(trip.tripNo || "-")}</td><td>${esc(cargo)}<div class="muted">${esc(trip.fromText || "-")} → ${esc(trip.toText || "-")}</div></td><td class="right">${esc(num(line.actualWeightKg))}</td><td>KG</td><td class="right">${money(line.ratePerKg)}</td><td class="right"><b>${money(line.amount)}</b></td></tr>`;
-    }).join("");
-    const materialRows = (invoice.materialInvoices || []).flatMap((materialInvoice) => {
-      rowNumber += 1;
-      const lines = materialInvoice.lines?.length ? materialInvoice.lines : [{ itemName: "Ambang / Material", qty: 0, unit: "-", totalAmount: 0 }];
-      return lines.map((line, lineIndex) => {
-        const qty = Number(line.qty || 0);
-        const lineTotal = Number(line.totalAmount || 0);
-        const unitPrice = qty > 0 ? lineTotal / qty : 0;
-        const destination = materialInvoice.destinationLocation?.name || materialInvoice.destinationText || "-";
-        return `<tr>
-          <td class="center">${lineIndex === 0 ? rowNumber : ""}</td>
-          <td>${lineIndex === 0 ? esc(date(materialInvoice.issuedAt)) : ""}</td>
-          <td>${lineIndex === 0 ? esc(materialInvoice.trip?.truck?.plateNumber || "-") : ""}</td>
-          <td>${lineIndex === 0 ? esc(materialInvoice.number) : ""}</td>
-          <td>${esc(line.itemName || "Ambang / Material")}<div class="muted">${lineIndex === 0 ? `Tujuan: ${esc(destination)}` : ""}</div></td>
-          <td class="right">${esc(num(qty))}</td><td>${esc(line.unit || "-")}</td>
-          <td class="right">${money(unitPrice)}</td><td class="right"><b>${money(lineTotal)}</b></td>
-        </tr>`;
-      });
-    }).join("");
+    const tripRows = (invoice.singleTripLines || []).map(line => ({
+      ...tripDetail(line.trip),
+      initialKg: line.plannedWeightKg,
+      unloadedKg: line.actualWeightKg,
+      unit: "kg",
+      rate: line.ratePerKg,
+    }));
+    const materialRows = (invoice.materialInvoices || []).flatMap(materialInvoice => {
+      const lines = materialInvoice.lines?.length ? materialInvoice.lines : [{ itemName: materialInvoice.materialName, qty: materialInvoice.qty, unit: materialInvoice.unit }];
+      return lines.map(line => ({
+        date: materialInvoice.trip?.dispatchLetter?.issuedAt || materialInvoice.issuedAt,
+        unloadingDate: materialInvoice.destinationCompletedAt || materialInvoice.destinationArrivedAt,
+        plate: materialInvoice.trip?.plateNumberSnap || materialInvoice.trip?.truck?.plateNumber,
+        cargo: line.itemName,
+        unit: line.unit,
+        rate: line.qty > 0 && line.totalAmount != null ? line.totalAmount / line.qty : null,
+        from: materialInvoice.trip?.fromText,
+        to: materialInvoice.destinationLocation?.name || materialInvoice.destinationText,
+      }));
+    });
+    const manualRows = (invoice.manualLines || []).map(line => {
+      const row = line.data || {};
+      return {
+        date: row.date,
+        unloadingDate: row.unloadingDate,
+        plate: row.plateNumber || line.truck?.plateNumber,
+        cargo: row.cargoName,
+        initialKg: row.sentKg,
+        unloadedKg: row.receivedKg,
+        unit: line.unit || row.unit,
+        rate: line.rate,
+      };
+    });
     const evidenceHtml = materialEvidence.length ? `<section style="margin-top:16px"><h3>REFERENSI BUKTI MATERIAL</h3><p class="muted">Foto asli tersedia pada Detail Invoice di sistem.</p><table><thead><tr><th>No. Penerimaan</th><th>Tanggal</th><th>Material</th><th>Qty Masuk</th><th>Lokasi</th><th>Nama File</th></tr></thead><tbody>${materialEvidence.map(receipt => `<tr><td>${esc(receipt.number)}</td><td>${esc(date(receipt.receivedAt))}</td><td>${esc(receipt.itemName)}</td><td>${esc(num(receipt.qtyReceived))} ${esc(receipt.unit)}</td><td>${esc(receipt.location?.name || "-")}</td><td>${esc(receipt.proofFileName || "Bukti foto")}</td></tr>`).join("")}</tbody></table></section>` : "";
     const deliveryEvidenceHtml = deliveryEvidence.length ? `<section style="margin-top:16px"><h3>REFERENSI BUKTI PENGIRIMAN</h3><p class="muted">Foto/PDF asli tersedia pada Detail Invoice di sistem.</p><table><thead><tr><th>Trip</th><th>No. Polisi</th><th>Jenis Bukti</th><th>Tanggal</th><th>Nama File</th></tr></thead><tbody>${deliveryEvidence.map(proof => `<tr><td>${esc(proof.trip?.tripNo || "-")}</td><td>${esc(proof.trip?.truck?.plateNumber || proof.trip?.plateNumberSnap || "-")}</td><td>${esc(proof.proofType === "LOADING" ? "Timbang muat" : "Timbang sampai")}</td><td>${esc(date(proof.createdAt, true))}</td><td>${esc(proof.fileName || "Bukti pengiriman")}</td></tr>`).join("")}</tbody></table></section>` : "";
-    const manualType = invoice.sourceType?.startsWith("MANUAL_") ? invoice.sourceType.slice(7) : null;
-    const manualRows = (invoice.manualLines || []).map((line, index) => {
-      const row = line.data || {};
-      if (manualType === "FERTILIZER") return `<tr><td class="center">${index + 1}</td><td>${esc(date(row.date))}</td><td>${esc(row.plateNumber || "-")}</td><td class="right">${esc(num(row.sentPackages || 0))}</td><td class="right">${esc(num(row.sentKg || 0))}</td><td class="right">${esc(num(row.receivedPackages || 0))}</td><td class="right">${esc(num(row.receivedKg || 0))}</td><td class="right">${esc(num(Number(row.receivedKg || 0) - Number(row.sentKg || 0)))}</td><td class="right">${money(line.rate)}</td><td class="right"><b>${money(line.amount)}</b></td></tr>`;
-      if (manualType === "CANGKANG") return `<tr><td class="center">${index + 1}</td><td>${esc(date(row.date))}</td><td>${esc(row.plateNumber || "-")}</td><td>${esc(date(row.unloadingDate))}</td><td>${esc(row.cargoName || "Cangkang")}</td><td class="right">${esc(num(row.sentKg || 0))}</td><td class="right">${esc(num(row.receivedKg || 0))}</td><td class="right">${esc(num(Number(row.receivedKg || 0) - Number(row.sentKg || 0)))}</td><td class="right">${money(line.rate)}</td><td class="right"><b>${money(line.amount)}</b></td></tr>`;
-      return `<tr><td class="center">${index + 1}</td><td>${esc(date(row.date))}</td><td>${esc(row.plateNumber || "-")}</td><td>${esc(row.documentNo || "-")}</td><td>${esc(row.cargoName || "Ambang / Material")}</td><td class="right">${esc(num(row.qty || 0))}</td><td>${esc(row.unit || "-")}</td><td class="right">${money(line.rate)}</td><td class="right"><b>${money(line.amount)}</b></td></tr>`;
-    }).join("");
-    const manualTotals = (invoice.manualLines || []).reduce((totals, line) => {
-      const row = line.data || {};
-      totals.sentPackages += Number(row.sentPackages || 0);
-      totals.sentKg += Number(row.sentKg || 0);
-      totals.receivedPackages += Number(row.receivedPackages || 0);
-      totals.receivedKg += Number(row.receivedKg || 0);
-      totals.qty += Number(row.qty || 0);
-      totals.amount += Number(line.amount || 0);
-      return totals;
-    }, { sentPackages: 0, sentKg: 0, receivedPackages: 0, receivedKg: 0, qty: 0, amount: 0 });
-    const fertilizerTotalRow = `<tfoot><tr><td colspan="3" class="right"><b>TOTAL</b></td><td class="right"><b>${num(manualTotals.sentPackages)}</b></td><td class="right"><b>${num(manualTotals.sentKg)}</b></td><td class="right"><b>${num(manualTotals.receivedPackages)}</b></td><td class="right"><b>${num(manualTotals.receivedKg)}</b></td><td class="right"><b>${num(manualTotals.receivedKg - manualTotals.sentKg)}</b></td><td></td><td class="right"><b>${money(manualTotals.amount)}</b></td></tr></tfoot>`;
-    const shellTotalRow = `<tfoot><tr><td colspan="5" class="right"><b>TOTAL</b></td><td class="right"><b>${num(manualTotals.sentKg)}</b></td><td class="right"><b>${num(manualTotals.receivedKg)}</b></td><td class="right"><b>${num(manualTotals.receivedKg - manualTotals.sentKg)}</b></td><td></td><td class="right"><b>${money(manualTotals.amount)}</b></td></tr></tfoot>`;
-    const materialTotalRow = `<tfoot><tr><td colspan="5" class="right"><b>TOTAL</b></td><td class="right"><b>${num(manualTotals.qty)}</b></td><td></td><td></td><td class="right"><b>${money(manualTotals.amount)}</b></td></tr></tfoot>`;
-    const manualTable = manualType === "FERTILIZER" ? `<table><thead><tr><th>No.</th><th>Tanggal</th><th>No. Polisi</th><th class="right">Zak Kirim</th><th class="right">KG Kirim</th><th class="right">Zak Terima</th><th class="right">KG Terima</th><th class="right">Selisih</th><th class="right">Ongkos/KG</th><th class="right">Jumlah</th></tr></thead><tbody>${manualRows}</tbody>${fertilizerTotalRow}</table>` : manualType === "CANGKANG" ? `<table><thead><tr><th>No.</th><th>Tgl SP</th><th>No. Polisi</th><th>Tgl Bongkar</th><th>Jenis Barang</th><th class="right">Timb. Kirim</th><th class="right">Timb. Bongkar</th><th class="right">Selisih</th><th class="right">Ongkos/KG</th><th class="right">Jumlah</th></tr></thead><tbody>${manualRows}</tbody>${shellTotalRow}</table>` : manualType === "MATERIAL" ? `<table><thead><tr><th>No.</th><th>Tanggal</th><th>No. Polisi</th><th>Surat/Faktur</th><th>Nama Barang</th><th class="right">Qty</th><th>Satuan</th><th class="right">Harga</th><th class="right">Jumlah</th></tr></thead><tbody>${manualRows}</tbody>${materialTotalRow}</table>` : "";
-
-    const sourceDescription = invoice.order
-      ? `${invoice.order.orderNo} · ${invoice.order.fromText || "-"} → ${invoice.order.toText || "-"}`
-      : invoice.singleTripLines?.length
-        ? `${invoice.singleTripLines.length} Trip Tunggal · ${invoice.singleTripLines[0]?.trip?.cargoCategorySnap === "FERTILIZER" ? "Pupuk" : "Cangkang"}`
-      : invoice.singleTrip
-        ? `${invoice.singleTrip.tripNo || "Trip"} · ${invoice.singleTrip.truck?.plateNumber || "-"}`
-        : manualType ? `Tagihan Tunggal · ${manualType === "FERTILIZER" ? "Pupuk" : manualType === "CANGKANG" ? "Cangkang" : "Ambang / Material"}` : `${invoice.materialInvoices.length} Faktur Muatan`;
-    const fallbackRows = singleTripRows || materialRows || `<tr><td class="center">1</td><td>${esc(date(invoice.issuedAt))}</td><td>${esc(invoice.singleTrip?.truck?.plateNumber || "-")}</td><td>${esc(invoice.order?.orderNo || invoice.singleTrip?.tripNo || "-")}</td><td>${esc(invoice.order?.cargoName || invoice.singleTrip?.cargoNameSnap || "Ongkos angkut")}</td><td class="right">1</td><td>Trip</td><td class="right">${money(invoice.contractSubtotal || invoice.subtotal)}</td><td class="right"><b>${money(invoice.contractSubtotal || invoice.subtotal)}</b></td></tr>`;
     const status = statusLabelForPrint(invoice.status);
-    const body = `
-      <div class="summary"><div class="box">Ditagihkan kepada<b>${esc(invoice.customerName)}</b><span class="muted">${esc(invoice.billingAddress || "Alamat belum dicatat")}</span></div><div class="box">Sumber tagihan<b>${esc(sourceDescription)}</b><span class="muted">${invoice.order ? `DO: ${esc(invoice.order.deliveryOrderNo || "-")} · SPK: ${esc(invoice.order.spkNo || "-")}` : esc(invoice.customerPhone || "Nomor telepon belum dicatat")}${invoice.manualData?.receipt ? `<br>Kwitansi: ${esc(invoice.manualData.receipt)}` : ""}</span></div><div class="box">Jatuh tempo<b>${esc(date(invoice.dueAt))}</b><span class="muted">Status: ${esc(status)}</span></div></div>
-      ${manualType ? `<div class="box" style="margin-top:14px"><b>${esc(invoice.manualData?.title || sourceDescription)}</b><br><span class="muted">${esc(invoice.manualData?.fromText || "-")} → ${esc(invoice.manualData?.toText || "-")}${invoice.manualData?.reference ? ` · Referensi: ${esc(invoice.manualData.reference)}` : ""}${invoice.manualData?.receipt ? ` · Kwitansi: ${esc(invoice.manualData.receipt)}` : ""}</span></div>${manualTable}` : shipmentRows ? `<div class="box" style="margin-top:14px"><b>RINCIAN ONGKOS ANGKUT ${esc(invoice.order?.cargoName || invoice.singleTripLines?.[0]?.trip?.cargoNameSnap || "MUATAN")}</b><br><span class="muted">${esc(invoice.order?.fromText || invoice.singleTripLines?.[0]?.trip?.fromText || "-")} → ${esc(invoice.order?.toText || invoice.singleTripLines?.[0]?.trip?.toText || "-")}</span><br><span class="muted">No. Pesanan: ${esc(invoice.order?.orderNo || "-")} · No. DO: ${esc(invoice.order?.deliveryOrderNo || "-")} · No. SPK: ${esc(invoice.order?.spkNo || "-")} · Toleransi susut: ${esc(num(invoice.tolerancePercent || 0))}%</span></div><table><thead><tr><th>No.</th><th>Tanggal</th><th>No. Polisi</th><th>Surat Jalan</th><th class="right">KG Kirim</th><th class="right">KG Diterima</th><th class="right">Selisih</th><th class="right">KG Ditagih</th><th class="right">Ongkos/KG</th><th class="right">Jumlah</th></tr></thead><tbody>${shipmentRows}</tbody><tfoot><tr><td colspan="4" class="right"><b>TOTAL</b></td><td class="right"><b>${num(weightRows.reduce((sum,row)=>sum+row.plannedKg,0))}</b></td><td class="right"><b>${num(weightRows.reduce((sum,row)=>sum+row.actualKg,0))}</b></td><td class="right"><b>${num(weightRows.reduce((sum,row)=>sum+row.actualKg-row.plannedKg,0))}</b></td><td class="right"><b>${num(weightRows.reduce((sum,row)=>sum+row.billableKg,0))}</b></td><td></td><td class="right"><b>${money(weightRows.reduce((sum,row)=>sum+row.amount,0))}</b></td></tr></tfoot></table>` : `<table><thead><tr><th>No.</th><th>Tanggal</th><th>No. Pol.</th><th>Surat Jalan / Faktur</th><th>Jenis Barang & Tujuan</th><th class="right">Banyak</th><th>Satuan</th><th class="right">Harga</th><th class="right">Jumlah</th></tr></thead><tbody>${fallbackRows}</tbody></table>`}
-      ${shipmentRows ? `<div class="box" style="margin-top:14px;line-height:1.8"><b>Ongkos/Kg</b> : ${money(weightRows[0]?.ratePerKg || invoice.ratePerKg || 0)}<br><b>Perhitungan</b> : ${num(weightRows.reduce((sum,row)=>sum+row.billableKg,0))} kg × ${money(weightRows[0]?.ratePerKg || invoice.ratePerKg || 0)}<br><span class="muted">Susut fisik ${num(totalPhysicalLossKg)} kg · jatah toleransi ${num(totalToleranceKg)} kg (${num(invoice.tolerancePercent || 0)}%) · susut yang diklaim ${num(totalClaimableLossKg)} kg</span><br><span class="muted">KG ditagih = KG kirim − susut yang melebihi toleransi.</span></div>` : ""}
-      <table style="width:42%;margin-left:auto"><tbody><tr><td>Subtotal (tanpa PPh 23)</td><td class="right"><b>${money(invoice.subtotal)}</b></td></tr>${invoice.tax ? `<tr><td>Pajak (${num(invoice.manualData?.taxRate ?? 0)}%)</td><td class="right">-${money(invoice.tax)}</td></tr>` : ""}${Number(invoice.manualData?.claim || 0) ? `<tr><td>Klaim</td><td class="right">-${money(invoice.manualData.claim)}</td></tr>` : ""}${invoice.discount ? `<tr><td>PPh 23 (${num(invoice.manualData?.pph23Rate ?? 2)}%)</td><td class="right">-${money(invoice.discount)}</td></tr>` : ""}<tr><td><b>TOTAL TAGIHAN</b></td><td class="right"><b>${money(Math.max(0, invoice.total - invoice.discount))}</b></td></tr></tbody></table>
-      ${invoice.notes ? `<div class="box" style="margin-top:14px"><span class="muted">Catatan</span><br>${esc(invoice.notes)}</div>` : ""}
-      <div class="signatures"><div>Pelanggan</div><div>Dibuat oleh</div><div>CV. Mitra Setia</div></div>${evidenceHtml}${deliveryEvidenceHtml}`;
-    sendPrintable(res, documentHtml({ title: "TAGIHAN ONGKOS ANGKUT", subtitle: invoice.number, meta: `Tanggal invoice: ${esc(date(invoice.issuedAt))}<br>Customer: ${esc(invoice.customerName)}`, body, landscape: Boolean(materialRows && !shipmentRows) }));
+    const totalTagihan = Math.max(0, invoice.total - invoice.discount);
+    const trip = invoice.singleTripLines?.[0]?.trip || invoice.singleTrip;
+    const material = invoice.materialInvoices.length === 1 ? invoice.materialInvoices[0] : null;
+    const from = invoice.manualData?.fromText || invoice.order?.fromText || (invoice.singleTripLines?.length > 1 ? null : trip?.fromText) || material?.trip?.fromText;
+    const to = invoice.manualData?.toText || invoice.order?.toText || (invoice.singleTripLines?.length > 1 ? null : trip?.toText) || material?.destinationLocation?.name || material?.destinationText;
+    const cargo = invoice.order?.cargoName || (invoice.singleTripLines?.length > 1 ? null : trip?.cargoNameSnap) || (material?.lines?.length === 1 ? material.lines[0].itemName : null);
+    const cover = invoiceReceiptHtml({
+      number: invoice.manualData?.receipt,
+      invoiceNumber: invoice.number,
+      deliveryOrderNo: invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo,
+      issuedAt: invoice.manualData?.receiptDate || invoice.issuedAt,
+      customer: invoice.customerName,
+      purpose: invoice.manualData?.title || (cargo ? `Ongkos angkut ${cargo}` : "Ongkos angkut"),
+      route: from && to ? `${from} → ${to}` : from || to,
+      reference: [invoice.manualData?.reference, invoice.order?.spkNo].filter(Boolean).join(" · "),
+      amount: totalTagihan,
+      status: invoice.status === "SENT" ? "Belum dibayar" : status,
+    });
+    const detailRows = [...manualRows, ...orderRows, ...tripRows, ...materialRows];
+    if (!detailRows.length) {
+      detailRows.push({
+        ...tripDetail(trip),
+        cargo: cargo || "Ongkos angkut",
+        initialKg: invoice.plannedQuantity ?? trip?.plannedWeightKg,
+        unloadedKg: invoice.deliveredQuantity,
+        unit: "kg",
+        rate: invoice.ratePerKg,
+      });
+    }
+    const body = invoiceDetailHtml({
+      invoice,
+      rows: detailRows,
+      subject: invoice.manualData?.title || (cargo ? `Tagihan Ongkos Angkut ${cargo}` : "Tagihan Ongkos Angkut"),
+      from,
+      to,
+      total: totalTagihan,
+    }) + evidenceHtml + deliveryEvidenceHtml;
+    sendPrintable(res, documentHtml({ title: "RINCIAN TAGIHAN ONGKOS ANGKUT", subtitle: invoice.number, cover, body, styles: invoiceReceiptStyles }));
   } catch (error) {
     res.status(400).send(error.message || "Gagal membuat dokumen invoice");
   }
 });
+
+function tripDetail(trip) {
+  return {
+    date: trip?.dispatchLetter?.issuedAt || trip?.dispatchedAt || trip?.completedAt,
+    plate: trip?.plateNumberSnap || trip?.truck?.plateNumber,
+    unloadingDate: trip?.arrivedAt || trip?.completedAt,
+    cargo: trip?.cargoNameSnap,
+    from: trip?.fromText,
+    to: trip?.toText,
+  };
+}
 
 function statusLabelForPrint(status) {
   return ({ DRAFT: "Draft", SENT: "Terkirim", PARTIALLY_PAID: "Dibayar sebagian", PAID: "Lunas", VOID: "Dibatalkan" })[status] || status;

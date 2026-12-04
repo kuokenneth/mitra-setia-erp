@@ -32,12 +32,18 @@ async function readMaterialInvoiceExcel(buffer) {
     throw new Error("Judul kolom E harus No. PO. Gunakan template Faktur Muatan.");
   }
 
+  const grnHeader = sheet.getCell("F1").value;
+  const hasGrnColumn = typeof grnHeader === "string" && grnHeader.trim().toLowerCase() === "no. grn";
+  if (grnHeader != null && !hasGrnColumn) {
+    throw new Error("Judul kolom F harus No. GRN. Gunakan template Faktur Muatan.");
+  }
+
   const lines = [];
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
     const values = headers.map((_, index) => row.getCell(index + 1).value);
-    if (hasPoColumn) values.push(row.getCell(5).value);
-    const [itemName, qty, unit, totalKg, poValue] = values.map((value) => typeof value === "string" ? value.trim() : value);
+    values.push(hasPoColumn ? row.getCell(5).value : null, hasGrnColumn ? row.getCell(6).value : null);
+    const [itemName, qty, unit, totalKg, poValue, grnValue] = values.map((value) => typeof value === "string" ? value.trim() : value);
     if (values.every((value) => value == null || (typeof value === "string" && !value.trim()))) return;
     const weightCell = row.getCell(4);
     if (weightCell.isMerged && (weightCell.master.col !== 4 || weightCell.master.row === 1)) {
@@ -53,8 +59,11 @@ async function readMaterialInvoiceExcel(buffer) {
     if (poValue != null && typeof poValue !== "string" && !Number.isSafeInteger(poValue)) {
       throw new Error(`Baris ${rowNumber}: isi No. PO sebagai teks atau angka bulat.`);
     }
+    if (grnValue != null && typeof grnValue !== "string" && !Number.isSafeInteger(grnValue)) {
+      throw new Error(`Baris ${rowNumber}: isi No. GRN sebagai teks atau angka bulat.`);
+    }
     if (lines.length === 500) throw new Error("Satu file Excel dapat memuat maksimal 500 barang.");
-    lines.push({ itemName, qty: String(amount), unit, totalKg: sharedWeight ? "" : String(weight), poNumber: String(poValue ?? ""), ...(sharedWeight ? { sharedWeight: true } : {}) });
+    lines.push({ itemName, qty: String(amount), unit, totalKg: sharedWeight ? "" : String(weight), poNumber: String(poValue ?? ""), ...(hasGrnColumn ? { grnNumber: String(grnValue ?? "") } : {}), ...(sharedWeight ? { sharedWeight: true } : {}) });
   });
   if (!lines.length) throw new Error("File Excel belum berisi barang.");
   return lines;

@@ -476,7 +476,7 @@ router.post("/:id/material-invoices", authRequired, async (req, res) => {
     const manualEntry = manual === true;
     if (!manualEntry && !str(destinationLocationId)) throw new Error("Tujuan bongkar wajib dipilih");
     const lines = Array.isArray(inputLines) ? inputLines.map((line) => ({
-      ppNumber: str(line.ppNumber), poNumber: str(line.poNumber), itemName: str(line.itemName),
+      ppNumber: str(line.ppNumber), poNumber: str(line.poNumber), grnNumber: str(line.grnNumber), itemName: str(line.itemName),
       qty: Number(line.qty), unit: str(line.unit) || "TON",
       sharedWeight: manualEntry && line.sharedWeight === true,
       totalKg: line.totalKg === "" || line.totalKg == null ? null : Number(line.totalKg),
@@ -954,7 +954,7 @@ router.get("/:id/material-invoices/print", authRequired, async (req, res) => {
         itemName: invoice.materialName, qty: invoice.qty, unit: invoice.unit,
       }];
       const rows = lines.map((line, index) => `<tr>
-        <td>${index + 1}</td><td>${esc(line.ppNumber)}</td><td>${esc(line.poNumber)}</td>
+        <td>${index + 1}</td><td>${esc(line.ppNumber)}</td><td>${esc(line.poNumber)}</td><td>${esc(line.grnNumber)}</td>
         <td>${esc(line.itemName)}</td><td class="right">${num(line.qty)} ${esc(line.unit)}</td>
         <td class="right">${line.sharedWeight ? "Gabungan" : line.totalKg == null ? "-" : num(line.totalKg)}</td>
         <td class="right">${line.totalAmount == null ? "-" : money(line.totalAmount)}</td>
@@ -963,7 +963,7 @@ router.get("/:id/material-invoices/print", authRequired, async (req, res) => {
         <h2>${esc(invoice.number)} · ${date(invoice.issuedAt)}</h2>
         <p>Customer tagihan: ${esc(invoice.billingCustomerName || trip.billingCustomerName)}<br>
         Tujuan bongkar: ${esc(invoice.destinationLocation?.name || trip.toText)}</p>
-        <table><thead><tr><th>No</th><th>No. PP</th><th>No. PO</th><th>Barang</th>
+        <table><thead><tr><th>No</th><th>No. PP</th><th>No. PO</th><th>No. GRN</th><th>Barang</th>
         <th class="right">Jumlah</th><th class="right">Berat (kg)</th><th class="right">Nilai</th></tr></thead>
         <tbody>${rows}</tbody></table>
         ${invoice.notes ? `<p>Catatan: ${esc(invoice.notes)}</p>` : ""}

@@ -1080,6 +1080,7 @@ model MaterialInvoiceLine {
   materialInvoiceId String
   ppNumber          String?
   poNumber          String?
+  grnNumber         String?
   itemName          String
   qty               Float
   unit              String
