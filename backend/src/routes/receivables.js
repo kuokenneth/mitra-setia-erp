@@ -38,7 +38,7 @@ const invoiceInclude = {
 
 router.post("/manual-invoices", async (req, res) => {
   try {
-    const { customerId, dueAt, type, title, fromText, toText, reference, deliveryOrderNo, receipt, notes, lines = [] } = req.body;
+    const { customerId, dueAt, type, title, fromText, toText, reference, deliveryOrderNo, spkNo, receipt, notes, lines = [] } = req.body;
     if (!["FERTILIZER", "CANGKANG", "MATERIAL"].includes(type)) throw new Error("Jenis tagihan manual tidak valid");
     const customer = await prisma.customer.findUnique({ where: { id: String(customerId || "") } });
     if (!customer) throw new Error("Pilih customer dari Master Customer");
@@ -76,7 +76,7 @@ router.post("/manual-invoices", async (req, res) => {
     if (total <= 0) throw new Error("Total tagihan harus lebih dari nol");
     const invoiceId = await prisma.$transaction(async tx => {
       const number = await nextInvoiceNumber(tx, "INV-TGL");
-      const created = await tx.invoice.create({ data: { number, billingKey: `MANUAL:${type}:${Date.now()}`, sourceType: `MANUAL_${type}`, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || null, billingAddress: customer.address || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, materialSubtotal: type === "MATERIAL" ? subtotal : 0, tax, discount, total, notes: String(notes || "").trim() || null, manualData: { title: String(title || "").trim(), fromText: String(fromText || "").trim(), toText: String(toText || "").trim(), reference: String(reference || "").trim(), deliveryOrderNo: String(deliveryOrderNo || "").trim(), receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim, type }, createdById: req.user.id, manualLines: { create: prepared } }, select: { id: true } });
+      const created = await tx.invoice.create({ data: { number, billingKey: `MANUAL:${type}:${Date.now()}`, sourceType: `MANUAL_${type}`, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || null, billingAddress: customer.address || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, materialSubtotal: type === "MATERIAL" ? subtotal : 0, tax, discount, total, notes: String(notes || "").trim() || null, manualData: { title: String(title || "").trim(), fromText: String(fromText || "").trim(), toText: String(toText || "").trim(), reference: String(reference || "").trim(), deliveryOrderNo: String(deliveryOrderNo || "").trim(), spkNo: String(spkNo || "").trim(), receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim, type }, createdById: req.user.id, manualLines: { create: prepared } }, select: { id: true } });
       return created.id;
     });
     const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: invoiceInclude });
@@ -861,6 +861,8 @@ router.get("/invoices/:id/print", async (req, res) => {
         cargo: trip.cargoNameSnap || invoice.order.cargoName,
         initialKg: load?.plannedKg ?? (entry.qtyPlanned == null ? null : plannedKg),
         unloadedKg: load?.actualKg ?? (entry.qtyActual == null ? null : actualKg),
+        sentPackages: entry.sackCount,
+        billableKg: billingWeight(load?.plannedKg ?? plannedKg, load?.actualKg ?? actualKg, invoice.tolerancePercent || 0).billable,
         unit: "kg",
         rate: invoice.ratePerKg,
       }];
@@ -869,6 +871,8 @@ router.get("/invoices/:id/print", async (req, res) => {
       ...tripDetail(line.trip),
       initialKg: line.plannedWeightKg,
       unloadedKg: line.actualWeightKg,
+      sentPackages: line.trip?.sackCount,
+      billableKg: line.billableWeightKg ?? line.actualWeightKg,
       unit: "kg",
       rate: line.ratePerKg,
     }));
@@ -889,11 +893,18 @@ router.get("/invoices/:id/print", async (req, res) => {
       const row = line.data || {};
       return {
         date: row.date,
+        dispatchDate: row.date,
         unloadingDate: row.unloadingDate,
         plate: row.plateNumber || line.truck?.plateNumber,
         cargo: row.cargoName,
         initialKg: row.sentKg,
         unloadedKg: row.receivedKg,
+        sentPackages: row.sentPackages,
+        receivedPackages: row.receivedPackages,
+        receivedLetterKg: row.receivedLetterKg,
+        receivedLetterPackages: row.receivedLetterPackages,
+        weighingSlipNo: row.weighingSlipNo,
+        billableKg: line.unit?.toLowerCase() === "kg" ? line.quantity : null,
         unit: line.unit || row.unit,
         rate: line.rate,
       };
@@ -926,6 +937,8 @@ router.get("/invoices/:id/print", async (req, res) => {
         cargo: cargo || "Ongkos angkut",
         initialKg: invoice.plannedQuantity ?? trip?.plannedWeightKg,
         unloadedKg: invoice.deliveredQuantity,
+        sentPackages: trip?.sackCount,
+        billableKg: invoice.billableQuantity,
         unit: "kg",
         rate: invoice.ratePerKg,
       });
@@ -947,6 +960,7 @@ router.get("/invoices/:id/print", async (req, res) => {
 function tripDetail(trip) {
   return {
     date: trip?.dispatchLetter?.issuedAt || trip?.dispatchedAt || trip?.completedAt,
+    dispatchDate: trip?.dispatchLetter?.issuedAt,
     plate: trip?.plateNumberSnap || trip?.truck?.plateNumber,
     unloadingDate: trip?.arrivedAt || trip?.completedAt,
     cargo: trip?.cargoNameSnap,
