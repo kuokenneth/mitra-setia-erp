@@ -1062,7 +1062,7 @@ router.post("/bills", async (req, res) => {
     const canEditPrices = canEditSupplierBillPrices(req.user);
     const { supplierId, invoiceNumber, invoiceDate, dueDate, notes, proofUrl, proofFileName, proofMimeType, proofSize, proofs = [], receiptIds = [], itemIds = [], itemPrices = {}, itemQuantities = {}, repairMovementIds = [] } = req.body;
     const attachments = (Array.isArray(proofs) && proofs.length ? proofs : proofUrl ? [{ url: proofUrl, fileName: proofFileName, mimeType: proofMimeType, size: proofSize }] : []).filter(file => file?.url);
-    if (!supplierId || !String(invoiceNumber || "").trim() || !invoiceDate || (!itemIds.length && !repairMovementIds.length) || !attachments.length) throw new Error("Supplier, nomor invoice, tanggal, barang/jasa penerimaan, dan minimal satu lampiran invoice wajib diisi");
+    if (!supplierId || !String(invoiceNumber || "").trim() || !invoiceDate || (!itemIds.length && !repairMovementIds.length)) throw new Error("Supplier, nomor invoice, tanggal, dan barang/jasa penerimaan wajib diisi");
     const ids = [...new Set(receiptIds.map(String))];
     const selectedItemIds = new Set(itemIds.map(String));
     const records = await prisma.goodsReceipt.findMany({ where: { id: { in: ids } }, include: { purchaseOrder: true, items: { include: { purchaseOrderItem: { include: { item: true } }, inventoryBatch: { include: { stockUnits: true } }, supplierBillItems: { include: { bill: true } } } } } });
@@ -1105,7 +1105,8 @@ router.post("/bills", async (req, res) => {
     const repairTotal = repairLines.reduce((sum, line) => sum + line.amount, 0);
     const total = goodsTotal + repairTotal;
     const allocations = records.map(receipt => ({ receiptId: receipt.id, amount: lines.filter(line => line.receipt.id === receipt.id).reduce((sum, line) => sum + line.amount, 0) })).filter(allocation => allocation.amount > 0);
-    const previousValue = lines.reduce((sum, line) => sum + line.qty * Number(line.item.purchaseOrderItem.unitPrice || 0), 0);
+    // The receipt journal records whole rupiah, including when a unit price has fractional digits.
+    const previousValue = Math.round(lines.reduce((sum, line) => sum + line.qty * Number(line.item.purchaseOrderItem.unitPrice || 0), 0));
     const bill = await prisma.$transaction(async tx => {
       // Lock and recheck receipt quantities inside the transaction: a return or
       // another supplier invoice may have changed them while this form was open.
@@ -1117,7 +1118,7 @@ router.post("/bills", async (req, res) => {
         await tx.goodsReceiptItem.update({ where: { id: current.id }, data: { returnedQty: { increment: 0 } } });
       }
       const primaryProof = attachments[0];
-      const created = await tx.supplierBill.create({ data: { number: await nextDailyNumber(tx, "supplierBill", "BILL"), supplierId, invoiceNumber: String(invoiceNumber).trim(), invoiceDate: new Date(invoiceDate), dueDate: dueDate ? new Date(dueDate) : null, amount: total, status: total === 0 ? "PAID" : "OPEN", notes: notes || null, proofUrl: primaryProof.url, proofFileName: primaryProof.fileName || null, proofMimeType: primaryProof.mimeType || null, proofSize: Number.isFinite(Number(primaryProof.size)) ? Number(primaryProof.size) : null, createdById: req.user.id, receipts: { create: allocations }, items: { create: lines.map(line => ({ receiptItemId: line.item.id, qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, repairItems: { create: repairLines.map(line => ({ movementId: line.movement.id, qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, attachments: { create: attachments.map(file => ({ url: file.url, fileName: file.fileName || null, mimeType: file.mimeType || null, size: Number.isFinite(Number(file.size)) ? Number(file.size) : null })) } } });
+      const created = await tx.supplierBill.create({ data: { number: await nextDailyNumber(tx, "supplierBill", "BILL"), supplierId, invoiceNumber: String(invoiceNumber).trim(), invoiceDate: new Date(invoiceDate), dueDate: dueDate ? new Date(dueDate) : null, amount: total, status: total === 0 ? "PAID" : "OPEN", notes: notes || null, proofUrl: primaryProof?.url || null, proofFileName: primaryProof?.fileName || null, proofMimeType: primaryProof?.mimeType || null, proofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, createdById: req.user.id, receipts: { create: allocations }, items: { create: lines.map(line => ({ receiptItemId: line.item.id, qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, repairItems: { create: repairLines.map(line => ({ movementId: line.movement.id, qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, attachments: { create: attachments.map(file => ({ url: file.url, fileName: file.fileName || null, mimeType: file.mimeType || null, size: Number.isFinite(Number(file.size)) ? Number(file.size) : null })) } } });
       for (const line of lines) {
         await tx.purchaseOrderItem.update({ where: { id: line.item.purchaseOrderItemId }, data: { unitPrice: line.unitPrice } });
         if (line.item.purchaseOrderItem.partRepairId) {
