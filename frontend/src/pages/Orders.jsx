@@ -398,6 +398,14 @@ export default function Orders() {
     draft: visibleItems.filter((order) => order.status === "DRAFT").length,
     active: visibleItems.filter((order) => ["CONFIRMED", "IN_PROGRESS"].includes(order.status)).length,
     completed: visibleItems.filter((order) => order.status === "COMPLETED").length,
+    unprocessedKg: visibleItems.reduce((sum, order) => {
+      if (["COMPLETED", "CANCELLED"].includes(order.status)) return sum;
+      const unit = String(order.unit || "").trim().toUpperCase();
+      const remaining = Number(order.qtyRemaining);
+      if (!Number.isFinite(remaining) || remaining <= 0) return sum;
+      if (unit === "TON") return sum + remaining * 1000;
+      return unit === "KG" ? sum + remaining : sum;
+    }, 0),
   }), [visibleItems]);
 
   function resetCreate() {
@@ -492,6 +500,14 @@ export default function Orders() {
         <article><span><FiPackage /></span><div><small>Draft</small><strong>{summary.draft}</strong><p>Belum dikonfirmasi</p></div></article>
         <article className="active"><span><FiRefreshCw /></span><div><small>Sedang diproses</small><strong>{summary.active}</strong><p>Confirmed & in progress</p></div></article>
         <article className="done"><span><FiArrowRight /></span><div><small>Selesai</small><strong>{summary.completed}</strong><p>Pesanan completed</p></div></article>
+        <article className="orders-v3-unprocessed">
+          <span><FiPackage /></span>
+          <div>
+            <small>Total belum diproses</small>
+            <strong>{loading ? "…" : `${summary.unprocessedKg.toLocaleString("id-ID", { maximumFractionDigits: 3 })} kg`}</strong>
+            <p>Muatan belum dibuatkan trip</p>
+          </div>
+        </article>
       </section>
 
       {err && <div className="orders-v3-error">{err}</div>}

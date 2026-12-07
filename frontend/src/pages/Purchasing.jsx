@@ -28,6 +28,32 @@ const label = s => ({ OPEN: "Belum dibayar", WAITING_APPROVAL: "Menunggu approva
 const poTotal = po => po.items.reduce((sum, i) => sum + i.qty * i.unitPrice, 0) + po.tax + po.shippingCost - po.discount;
 const poRequestNumbers = po => (po.requestLinks?.length ? po.requestLinks.map(link => link.request?.number) : [po.request?.number]).filter(Boolean);
 const isCountedPurchaseOrder = po => !["REJECTED", "CANCELLED"].includes(po.status) && !["REJECTED", "CANCELLED"].includes(po.request?.status);
+function remainingPurchaseValue(orders, bills) {
+  const paidByOrder = new Map();
+  for (const bill of bills) {
+    if (bill.status === "VOID") continue;
+    const paid = Math.min(bill.amount, (bill.payments || []).filter(payment => payment.status === "PAID").reduce((sum, payment) => sum + payment.amount, 0));
+    if (paid <= 0) continue;
+    const receipts = bill.receipts || [];
+    const allocationTotal = receipts.reduce((sum, row) => sum + row.amount, 0)
+      + (bill.repairItems || []).reduce((sum, row) => sum + row.amount, 0);
+    if (allocationTotal <= 0) continue;
+    let allocated = 0;
+    let previousShare = 0;
+    for (const row of receipts) {
+      allocated += row.amount;
+      const share = Math.round(paid * allocated / allocationTotal);
+      const orderId = row.receipt?.purchaseOrderId;
+      if (orderId) paidByOrder.set(orderId, (paidByOrder.get(orderId) || 0) + share - previousShare);
+      previousShare = share;
+    }
+  }
+  return orders.reduce((sum, order) => {
+    const directPaid = (order.payments || []).filter(payment => payment.status === "PAID" && !payment.supplierBillId)
+      .reduce((total, payment) => total + payment.amount, 0);
+    return sum + Math.max(0, poTotal(order) - directPaid - (paidByOrder.get(order.id) || 0));
+  }, 0);
+}
 const isActiveReceiptItem = item => item.condition !== "RETURNED_TO_SUPPLIER";
 const billedReceiptItemQty = item => (item.supplierBillItems || []).filter(line => line.bill?.status !== "VOID").reduce((sum, line) => sum + Number(line.qty || 0) - Number(line.returnedQty || 0), 0);
 const remainingReceiptItemQty = item => Math.max(0, Number(item.qty || 0) - Number(item.returnedQty || 0) - billedReceiptItemQty(item));
@@ -349,7 +375,7 @@ export default function Purchasing() {
     return {
       waiting: data.requests.filter(x => x.status === "WAITING_APPROVAL").length,
       open: countedOrders.filter(x => x.status !== "FULLY_RECEIVED").length,
-      spend: countedOrders.reduce((total, order) => total + poTotal(order), 0),
+      remainingValue: remainingPurchaseValue(countedOrders, data.bills),
     };
   }, [data]);
   async function createRequest(e) {
@@ -856,7 +882,7 @@ export default function Purchasing() {
     {returnFeedback && <p role="status" className="purchase-return-notice">{returnFeedback}</p>}
     {returnEntries && <PurchaseReturnDialog entries={returnEntries} onClose={() => setReturnEntries(null)} onSaved={async record => { setReturnEntries(null); setReturnFeedback(`${record.number} berhasil dicatat.${record.creditAmount > 0 ? ` Kredit supplier ${money(record.creditAmount)} menunggu penyelesaian.` : ""}`); await load(); }} />}
     <header className="p-head"><div><div className="eyebrow">Bengkel & pembelian</div><h1>Pembelian</h1><p>Kelola permintaan, pemesanan, penerimaan, hingga tagihan supplier.</p></div><div className="p-head-actions"><button className="p-direct-order" onClick={openSupplierForm}><FiPlus/> Tambah Supplier</button>{canCreateDirectOrder&&<button className="p-direct-order" onClick={openDirectOrderForm}><FiShoppingCart/> Buat PO Langsung</button>}<button className="primary p-new-request" onClick={openRequestForm}><FiPlus/> Buat Permintaan</button></div></header>
-    <section className="p-stats"><article><div className="p-stat-icon"><FiFileText/></div><div><span>Perlu persetujuan</span><strong>{stats.waiting}</strong><small>Permintaan menunggu tindakan</small></div></article><article><div className="p-stat-icon"><FiShoppingCart/></div><div><span>PO berjalan</span><strong>{stats.open}</strong><small>Belum diterima penuh</small></div></article><article><div className="p-stat-icon"><FiPackage/></div><div><span>Nilai pembelian</span><strong>{money(stats.spend)}</strong><small>PO valid, tidak termasuk ditolak/dibatalkan</small></div></article></section>
+    <section className="p-stats"><article><div className="p-stat-icon"><FiFileText/></div><div><span>Perlu persetujuan</span><strong>{stats.waiting}</strong><small>Permintaan menunggu tindakan</small></div></article><article><div className="p-stat-icon"><FiShoppingCart/></div><div><span>PO berjalan</span><strong>{stats.open}</strong><small>Belum diterima penuh</small></div></article><article><div className="p-stat-icon"><FiPackage/></div><div><span>Sisa nilai pembelian</span><strong>{money(stats.remainingValue)}</strong><small>PO aktif setelah pembayaran tercatat</small></div></article></section>
     <nav className="p-tabs"><button className={tab==="requests"?"active":""} onClick={()=>setTab("requests")}>Permintaan Pembelian <i>{processingCounts.requests}</i></button><button className={tab==="orders"?"active":""} onClick={()=>setTab("orders")}>Pesanan Pembelian <i>{processingCounts.orders}</i></button><button onClick={()=>setTab("receipts")} className={tab==="receipts"?"active":""}>Penerimaan Barang <i>{processingCounts.receipts}</i></button><button onClick={()=>setTab("payments")} className={tab==="payments"?"active":""}>Tagihan & Pembayaran <i>{processingCounts.payments}</i></button><button className="refresh" onClick={load}><FiRefreshCw className={busy?"spin":""}/></button></nav>
     <section className={`p-panel ${busy && !data.requests.length && !data.orders.length ? "initial-loading" : ""}`}>
       {tab==="receipts"&&<nav className="receipt-subtabs"><button type="button" className={receiptTab==="purchases"?"active":""} onClick={()=>setReceiptTab("purchases")}><FiPackage/> Penerimaan PO</button><button type="button" className={receiptTab==="repairs"?"active":""} onClick={()=>setReceiptTab("repairs")}><FiRefreshCw/> Barang Perbaikan <i>{(data.nonSerializedRepairQueue||[]).filter(row=>row.remainingQty>0).length}</i></button></nav>}
