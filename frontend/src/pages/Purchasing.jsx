@@ -669,24 +669,12 @@ export default function Purchasing() {
   }
   async function createBill(e) {
     e.preventDefault(); setBusy(true); setFormError("");
-    let printPopup = null;
-    let billSaved = false;
     try {
-      printPopup = window.open("", "_blank");
-      if (printPopup) {
-        printPopup.document.open();
-        printPopup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Menyimpan tagihan…</title></head><body style="font-family:Arial,sans-serif;padding:24px;color:#303d4f">Menyimpan tagihan dan menyiapkan bukti penerimaan…</body></html>');
-        printPopup.document.close();
-      }
       const proofs = await uploadFiles(billProofFiles);
-      const result = await api("/purchasing/bills", { method: "POST", body: JSON.stringify({ ...billForm, proofs }) });
-      billSaved = true;
+      await api("/purchasing/bills", { method: "POST", body: JSON.stringify({ ...billForm, proofs }) });
       setModal(""); setTab("payments"); await load();
-      if (printPopup) await openPrintDocument(`/purchasing/bills/${result.bill.id}/receipt-print`, printPopup);
     } catch (err) {
-      printPopup?.close();
-      if (billSaved) alertDialog({ title: "Tagihan tersimpan", message: `Tagihan berhasil disimpan, tetapi dokumen cetak gagal dibuka: ${err.message}`, tone: "warning" });
-      else setFormError(err.message);
+      setFormError(err.message);
     } finally { setBusy(false); }
   }
   function openPaymentForm(bill) {

@@ -703,6 +703,26 @@
   align-content: start;
   gap: 6px;
 }
+.purchasing .payment-modal .payment-form-grid input[type="date"] {
+  display: flex;
+  align-items: center;
+  line-height: 41px;
+  color-scheme: light;
+}
+.purchasing .payment-modal .payment-form-grid input[type="date"]::-webkit-date-and-time-value {
+  display: flex;
+  align-items: center;
+  min-height: 41px;
+  margin: 0;
+  line-height: 41px;
+  text-align: left;
+}
+.purchasing .payment-modal .payment-form-grid input[type="date"]::-webkit-datetime-edit {
+  display: flex;
+  align-items: center;
+  height: 41px;
+  padding: 0;
+}
 .purchasing .payment-modal .approval-note {
   align-items: center;
   gap: 11px;

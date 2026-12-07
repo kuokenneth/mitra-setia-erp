@@ -298,7 +298,10 @@ export default function OperationalLocations() {
             {loading && !items.length && <LoadingState compact label="Memuat master lokasi" note="Mengambil titik dan radius GPS…" rows={4} />}
             {filteredItems.map((item) => <article key={item.id} className={`${!item.isActive ? "inactive" : ""} ${item.type === "WARNING" ? "warning" : ""}`}>
               <div className="location-pin"><FiMapPin /></div><div className="location-info"><div><strong>{item.name}</strong><span>{TYPE_LABELS[item.type] || item.type}</span></div><p>{item.address || `${item.latitude.toFixed(6)}, ${item.longitude.toFixed(6)}`}</p><small><i className={item.isActive ? "active" : ""} /> Radius {item.radiusM} m · {item.isActive ? "Aktif" : "Nonaktif"}</small></div>
-              <div className="location-actions"><button title="Ubah" onClick={() => edit(item)}><FiEdit2 /></button><button className="danger" title="Hapus" onClick={() => remove(item)}><FiTrash2 /></button></div>
+              <div className="location-actions">
+                <button type="button" className="location-action-button" title="Ubah" aria-label={`Ubah ${item.name}`} onClick={() => edit(item)}><FiEdit2 aria-hidden="true" /></button>
+                <button type="button" className="location-action-button danger" title="Hapus" aria-label={`Hapus ${item.name}`} onClick={() => remove(item)}><FiTrash2 aria-hidden="true" /></button>
+              </div>
             </article>)}
             {!loading && !items.length && <div className="location-empty">Belum ada master lokasi. Pilih titik pada peta untuk menambahkan lokasi pertama.</div>}
             {!loading && items.length > 0 && !filteredItems.length && <div className="location-empty">Tidak ada lokasi yang cocok dengan pencarian.</div>}
