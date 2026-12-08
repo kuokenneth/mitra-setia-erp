@@ -92,6 +92,16 @@ function sackLoad(body, order = null) {
   return { sackCount, kgPerSack, plannedWeightKg, orderQty, orderUnit: order?.unit || "KG" };
 }
 
+function singleTripLoad(body, cargoCategory) {
+  if (cargoCategory === "MATERIAL") return null;
+  if (cargoCategory !== "CANGKANG" || (body.plannedWeightKg === undefined && body.sackCount != null)) {
+    return sackLoad(body);
+  }
+  const plannedWeightKg = Number(body.plannedWeightKg);
+  if (!Number.isFinite(plannedWeightKg) || plannedWeightKg <= 0) throw new Error("Berat muatan (kg) harus lebih dari nol");
+  return { plannedWeightKg, sackCount: null, kgPerSack: null };
+}
+
 async function refreshTripPlannedWeight(tx, tripId) {
   const allocations = await tx.tripOrderAllocation.findMany({ where: { tripId }, select: { plannedWeightKg: true } });
   const plannedWeightKg = allocations.reduce((sum, item) => sum + Number(item.plannedWeightKg || 0), 0);
@@ -529,7 +539,7 @@ router.post("/:id/material-invoices", authRequired, async (req, res) => {
 router.post("/single", authRequired, async (req, res) => {
   try {
     if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
-    const { truckId, driverUserId, pickupLocationId, destinationLocationId, plannedDepartAt, cargoCategory, cargoName, billingCustomerId, reason, sackCount, kgPerSack } = req.body || {};
+    const { truckId, driverUserId, pickupLocationId, destinationLocationId, plannedDepartAt, cargoCategory, cargoName, billingCustomerId, reason } = req.body || {};
     const allowedCargoCategories = new Set(["FERTILIZER", "CANGKANG", "MATERIAL"]);
     const selectedCargoCategory = str(cargoCategory) === "AMBANG" ? "MATERIAL" : str(cargoCategory);
     if (!truckId) return res.status(400).json({ error: "Truk wajib dipilih" });
@@ -538,7 +548,7 @@ router.post("/single", authRequired, async (req, res) => {
     if (!billingCustomerId) return res.status(400).json({ error: "Customer tagihan wajib dipilih" });
     if (!pickupLocationId || !destinationLocationId) return res.status(400).json({ error: "Lokasi muat dan tujuan wajib dipilih" });
     if (pickupLocationId === destinationLocationId) return res.status(400).json({ error: "Lokasi muat dan tujuan harus berbeda" });
-    const load = selectedCargoCategory === "MATERIAL" ? null : sackLoad({ sackCount, kgPerSack });
+    const load = singleTripLoad(req.body, selectedCargoCategory);
 
     const created = await prisma.$transaction(async (tx) => {
       const [truck, pickup, destination, billingCustomer] = await Promise.all([
@@ -901,7 +911,7 @@ router.patch("/:id/load", authRequired, async (req, res) => {
     if (trip.purpose !== "SINGLE_TRIP") throw new Error("Muatan trip pesanan dicatat pada alokasi order");
     if (trip.cargoCategorySnap === "MATERIAL") throw new Error("Berat material mengikuti Faktur Muatan");
     if (!["PLANNED", "DISPATCHED"].includes(trip.status) || ["TO_DESTINATION", "AT_DESTINATION", "COMPLETED"].includes(trip.phase)) throw new Error("Muatan hanya dapat dicatat sebelum kendaraan selesai memuat");
-    const load = sackLoad(req.body);
+    const load = singleTripLoad(req.body || {}, trip.cargoCategorySnap);
     const saved = await prisma.trip.update({ where: { id: trip.id }, data: { sackCount: load.sackCount, kgPerSack: load.kgPerSack, plannedWeightKg: load.plannedWeightKg, qtyPlanned: load.plannedWeightKg, unitSnap: "KG" } });
     res.json(saved);
   } catch (e) { res.status(400).json({ error: e.message || "Gagal mencatat muatan" }); }
@@ -1124,7 +1134,7 @@ router.post("/:id/start-delivery", authRequired, async (req, res) => {
       ? Number(trip.plannedWeightKg || 0)
       : trip.orderAllocations.reduce((sum, item) => sum + Number(item.plannedWeightKg || 0), 0);
     if (cargoCategory !== "MATERIAL" && !(recordedWeight > 0)) {
-      return res.status(400).json({ error: "Catat jumlah sak dan berat per sak sebelum kendaraan berangkat dari lokasi muat" });
+      return res.status(400).json({ error: isSingleTrip && cargoCategory === "CANGKANG" ? "Catat berat muatan (kg) sebelum kendaraan berangkat dari lokasi muat" : "Catat jumlah sak dan berat per sak sebelum kendaraan berangkat dari lokasi muat" });
     }
 
     const saved = await prisma.trip.update({

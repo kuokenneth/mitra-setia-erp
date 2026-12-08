@@ -278,7 +278,7 @@ export default function TripDetail() {
   const [err, setErr] = useState("");
   const [trip, setTrip] = useState(null);
   const [allocationBusy, setAllocationBusy] = useState(false);
-  const [singleLoadForm, setSingleLoadForm] = useState({ sackCount: "", kgPerSack: "50" });
+  const [singleLoadForm, setSingleLoadForm] = useState({ sackCount: "", kgPerSack: "50", plannedWeightKg: "" });
   const [operationalLocations, setOperationalLocations] = useState([]);
   const [singleMaterialOpen, setSingleMaterialOpen] = useState(false);
   const [singleMaterialBusy, setSingleMaterialBusy] = useState(false);
@@ -311,7 +311,7 @@ export default function TripDetail() {
         canWrite ? api("/customers").catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       ]);
       setTrip(data);
-      if (data.purpose === "SINGLE_TRIP") setSingleLoadForm({ sackCount: data.sackCount == null ? "" : String(data.sackCount), kgPerSack: data.kgPerSack == null ? "50" : String(data.kgPerSack) });
+      if (data.purpose === "SINGLE_TRIP") setSingleLoadForm({ sackCount: data.sackCount == null ? "" : String(data.sackCount), kgPerSack: data.kgPerSack == null ? "50" : String(data.kgPerSack), plannedWeightKg: String(data.plannedWeightKg ?? data.qtyPlanned ?? "") });
       setOperationalLocations((locationData?.items || []).filter((location) => location.isActive));
       setMaterialCustomers(customerData?.items || []);
     } catch (e) {
@@ -875,11 +875,13 @@ export default function TripDetail() {
           </div>
 
           {trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap !== "MATERIAL" && canWrite && !["COMPLETED", "CANCELLED"].includes(currentStatus) && <section className="trip-allocation-card">
-            <header className="trip-allocation-head"><div><span>Catat muatan</span><h2>Jumlah sak dan berat per sak</h2><p>Total berat trip dihitung otomatis dalam kilogram.</p></div></header>
+            <header className="trip-allocation-head"><div><span>Catat muatan</span><h2>{trip.cargoCategorySnap === "CANGKANG" ? "Berat muatan cangkang" : "Jumlah sak dan berat per sak"}</h2><p>{trip.cargoCategorySnap === "CANGKANG" ? "Isi berat muatan langsung dalam kilogram." : "Total berat trip dihitung otomatis dalam kilogram."}</p></div></header>
             <form onSubmit={saveSingleLoad} style={{ display: "flex", alignItems: "end", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
+              {trip.cargoCategorySnap === "CANGKANG" ? <label style={{ display: "grid", gap: 5, flex: "1 1 170px", color: "#465974", fontSize: 11, fontWeight: 700 }}>Berat muatan (kg)<input required type="number" min="0.01" step="any" value={singleLoadForm.plannedWeightKg} onChange={(e) => setSingleLoadForm((form) => ({ ...form, plannedWeightKg: e.target.value }))} style={{ height: 40, border: "1px solid #d8dfe9", borderRadius: 8, padding: "0 10px" }}/></label> : <>
               <label style={{ display: "grid", gap: 5, flex: "1 1 170px", color: "#465974", fontSize: 11, fontWeight: 700 }}>Jumlah sak<input required type="number" min="1" step="1" value={singleLoadForm.sackCount} onChange={(e) => setSingleLoadForm((form) => ({ ...form, sackCount: e.target.value }))} style={{ height: 40, border: "1px solid #d8dfe9", borderRadius: 8, padding: "0 10px" }}/></label>
               <label style={{ display: "grid", gap: 5, flex: "1 1 170px", color: "#465974", fontSize: 11, fontWeight: 700 }}>Berat per sak (kg)<input required type="number" min="0.01" step="any" value={singleLoadForm.kgPerSack} onChange={(e) => setSingleLoadForm((form) => ({ ...form, kgPerSack: e.target.value }))} style={{ height: 40, border: "1px solid #d8dfe9", borderRadius: 8, padding: "0 10px" }}/></label>
               <div style={{ flex: "1 1 190px", padding: "10px 12px", borderRadius: 8, background: "#eef1f6", color: "#107244", fontSize: 12 }}><strong>{(Number(singleLoadForm.sackCount || 0) * Number(singleLoadForm.kgPerSack || 0)).toLocaleString("id-ID")} kg</strong><span style={{ display: "block", marginTop: 2 }}>{(Number(singleLoadForm.sackCount || 0) * Number(singleLoadForm.kgPerSack || 0) / 1000).toLocaleString("id-ID")} ton</span></div>
+              </>}
               <button disabled={allocationBusy} style={{ ...btnGhost, height: 40, background: "#107948", color: "white" }}>{allocationBusy ? "Menyimpan…" : trip.plannedWeightKg ? "Perbarui Muatan" : "Simpan Muatan"}</button>
             </form>
           </section>}
