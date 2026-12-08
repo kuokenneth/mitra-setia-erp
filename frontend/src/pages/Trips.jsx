@@ -220,8 +220,9 @@ export default function Trips() {
   const [singleTripTrucks, setSingleTripTrucks] = useState([]);
   const [singleTripLocations, setSingleTripLocations] = useState([]);
   const [singleTripCustomers, setSingleTripCustomers] = useState([]);
+  const [singleTripDrivers, setSingleTripDrivers] = useState([]);
   const [singleTripQ, setSingleTripQ] = useState("");
-  const [singleTripForm, setSingleTripForm] = useState({ truckId: "", pickupLocationId: "", destinationLocationId: "", plannedDepartAt: "", cargoCategory: "CANGKANG", cargoName: "", billingCustomerId: "", sackCount: "", kgPerSack: "50", reason: "" });
+  const [singleTripForm, setSingleTripForm] = useState({ truckId: "", driverUserId: "", pickupLocationId: "", destinationLocationId: "", plannedDepartAt: "", cargoCategory: "CANGKANG", cargoName: "", billingCustomerId: "", sackCount: "", kgPerSack: "50", reason: "" });
   const [emptyReturnBusy, setEmptyReturnBusy] = useState(false);
   const [emptyReturnTrucks, setEmptyReturnTrucks] = useState([]);
   const [baseLocations, setBaseLocations] = useState([]);
@@ -235,8 +236,11 @@ export default function Trips() {
     setError("");
     setSingleTripQ("");
     try {
-      const [truckData, locationData, customerData] = await Promise.all([api("/trucks"), api("/operational-locations"), api("/customers")]);
-      const trucks = (truckData.items || []).filter(truck => truck.status !== "INACTIVE" && truck.driverUser?.id);
+      const [truckData, locationData, customerData, driverData] = await Promise.all([api("/trucks"), api("/operational-locations"), api("/customers"), api("/drivers")]);
+      const trucks = (truckData.items || []).filter(truck => truck.status !== "INACTIVE");
+      const drivers = (driverData.items || [])
+        .filter(driver => driver.status ? driver.status === "ACTIVE" : driver.isActive)
+        .sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, "id-ID"));
       const locations = (locationData.items || []).filter(location => location.isActive);
       const normalizeLocationName = value => String(value || "").trim().toLocaleLowerCase("id-ID").replace(/[^a-z0-9]+/g, " ").trim();
       const mitraSetia = locations.find(location => normalizeLocationName(location.name).includes("cv mitra setia"))
@@ -248,7 +252,8 @@ export default function Trips() {
       setSingleTripTrucks(trucks);
       setSingleTripLocations(orderedLocations);
       setSingleTripCustomers(customerData.items || []);
-      setSingleTripForm(form => ({ ...form, truckId: trucks[0]?.id || "", pickupLocationId: mitraSetia?.id || "", destinationLocationId: defaultDestination?.id || "", plannedDepartAt: localNow }));
+      setSingleTripDrivers(drivers);
+      setSingleTripForm(form => ({ ...form, truckId: trucks[0]?.id || "", driverUserId: drivers.find(driver => driver.id === trucks[0]?.driverUser?.id)?.id || "", pickupLocationId: mitraSetia?.id || "", destinationLocationId: defaultDestination?.id || "", plannedDepartAt: localNow }));
     } catch (error) {
       setSingleTripLoadError(error.message || "Gagal menyiapkan trip tunggal");
     } finally {
@@ -466,6 +471,7 @@ export default function Trips() {
     return singleTripTrucks.filter(truck => [truck.plateNumber, truck.driverUser?.name, truck.gpsLocation?.name, truck.currentLocation].some(value => String(value || "").toLocaleLowerCase("id-ID").includes(keyword)));
   }, [singleTripTrucks, singleTripQ]);
   const selectedSingleTruck = singleTripTrucks.find(truck => truck.id === singleTripForm.truckId) || null;
+  const selectedSingleDriver = singleTripDrivers.find(driver => driver.id === singleTripForm.driverUserId);
   const selectedSinglePickup = singleTripLocations.find(location => location.id === singleTripForm.pickupLocationId) || null;
   const selectedSingleDestination = singleTripLocations.find(location => location.id === singleTripForm.destinationLocationId) || null;
   const selectedEmptyReturnTruck = emptyReturnTrucks.find(truck => truck.id === emptyReturnForm.truckId) || null;
@@ -571,10 +577,16 @@ export default function Trips() {
             <section className="empty-return-picker">
               <div className="empty-return-section-title"><div><span>Langkah 1</span><strong>Pilih Armada Ready</strong></div><b>{filteredSingleTripTrucks.length}</b></div>
               <label className="empty-return-search"><FiSearch/><input value={singleTripQ} onChange={event => setSingleTripQ(event.target.value)} placeholder="Cari BK, pengemudi, atau lokasi…"/></label>
-              <div className="empty-return-trucks">{filteredSingleTripTrucks.map(truck => <button type="button" className={singleTripForm.truckId === truck.id ? "active" : ""} key={truck.id} onClick={() => setSingleTripForm(form => ({ ...form, truckId: truck.id }))}><i><FiTruck/></i><span><strong>{truck.plateNumber}</strong><small>{truck.brand || "Armada"} {truck.model ? `· ${truck.model}` : ""} · {truck.status === "MAINTENANCE" ? "Maintenance" : truck.status === "READY" ? "Ready" : "Dalam perjalanan"}</small><em><FiMapPin/> {truck.gpsLocation?.name || truck.currentLocation || "Lokasi GPS belum dikenali"}</em></span><b>{truck.driverUser?.name || "Tanpa pengemudi"}</b></button>)}{!singleTripBusy && !filteredSingleTripTrucks.length && <div className="empty-return-empty">Tidak ada armada aktif yang sesuai pencarian.</div>}</div>
+              <div className="empty-return-trucks">{filteredSingleTripTrucks.map(truck => <button type="button" className={singleTripForm.truckId === truck.id ? "active" : ""} key={truck.id} onClick={() => setSingleTripForm(form => ({ ...form, truckId: truck.id, driverUserId: singleTripDrivers.find(driver => driver.id === truck.driverUser?.id)?.id || "" }))}><i><FiTruck/></i><span><strong>{truck.plateNumber}</strong><small>{truck.brand || "Armada"} {truck.model ? `· ${truck.model}` : ""} · {truck.status === "MAINTENANCE" ? "Maintenance" : truck.status === "READY" ? "Ready" : "Dalam perjalanan"}</small><em><FiMapPin/> {truck.gpsLocation?.name || truck.currentLocation || "Lokasi GPS belum dikenali"}</em></span><b>{truck.driverUser?.name || "Tanpa pengemudi"}</b></button>)}{!singleTripBusy && !filteredSingleTripTrucks.length && <div className="empty-return-empty">Tidak ada armada aktif yang sesuai pencarian.</div>}</div>
             </section>
             <section className="empty-return-details">
               <div className="empty-return-section-title"><div><span>Langkah 2</span><strong>Muatan & Rute</strong></div></div>
+              <label><span>Sopir trip</span>
+                <select required value={singleTripForm.driverUserId} onChange={event => setSingleTripForm(form => ({ ...form, driverUserId: event.target.value }))}>
+                  <option value="">Pilih sopir aktif</option>
+                  {singleTripDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name || driver.email}</option>)}
+                </select>
+              </label>
               <div><span className="single-trip-field-label">Kategori muatan</span><div className="single-trip-categories">{[{ value: "FERTILIZER", label: "Pupuk", note: "Hitung dari jumlah sak" }, { value: "CANGKANG", label: "Cangkang", note: "Hitung dari jumlah sak" }, { value: "MATERIAL", label: "Ambang / Material", note: "Mengikuti faktur muatan" }].map(option => <button key={option.value} type="button" className={singleTripForm.cargoCategory === option.value ? "active" : ""} onClick={() => setSingleTripForm(form => ({ ...form, cargoCategory: option.value }))}><FiPackage/><span><strong>{option.label}</strong><small>{option.note}</small></span></button>)}</div></div>
               <label><span>Nama barang / muatan</span><input required value={singleTripForm.cargoName} onChange={event => setSingleTripForm(form => ({ ...form, cargoName: event.target.value }))} placeholder="Contoh: Pupuk NPK, cangkang, pasir"/></label>
               {singleTripForm.cargoCategory !== "MATERIAL" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><label><span>Jumlah sak</span><input required type="number" min="1" step="1" value={singleTripForm.sackCount} onChange={event => setSingleTripForm(form => ({ ...form, sackCount: event.target.value }))} placeholder="Contoh: 600"/></label><label><span>Berat per sak (kg)</span><input required type="number" min="0.01" step="any" value={singleTripForm.kgPerSack} onChange={event => setSingleTripForm(form => ({ ...form, kgPerSack: event.target.value }))}/></label><div style={{ gridColumn: "1 / -1", padding: "9px 11px", borderRadius: 8, background: "#eef1f6", color: "#107244", fontWeight: 700 }}>Total: {(Number(singleTripForm.sackCount || 0) * Number(singleTripForm.kgPerSack || 0)).toLocaleString("id-ID")} kg</div></div>}
@@ -583,10 +595,10 @@ export default function Trips() {
               <label><span>Tujuan bongkar</span><select required value={singleTripForm.destinationLocationId} onChange={event => setSingleTripForm(form => ({ ...form, destinationLocationId: event.target.value }))}><option value="">Pilih tujuan</option>{singleTripLocations.filter(location => location.id !== singleTripForm.pickupLocationId).map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
               <label><span>Rencana berangkat</span><input required type="datetime-local" value={singleTripForm.plannedDepartAt} onChange={event => setSingleTripForm(form => ({ ...form, plannedDepartAt: event.target.value }))}/></label>
               <label><span>Keterangan (opsional)</span><textarea rows="2" value={singleTripForm.reason} onChange={event => setSingleTripForm(form => ({ ...form, reason: event.target.value }))} placeholder="Informasi tambahan perjalanan"/></label>
-              {selectedSingleTruck && selectedSinglePickup && selectedSingleDestination && <div className="empty-return-summary"><span>Rute trip tunggal</span><strong>{selectedSinglePickup.name} <b>→</b> {selectedSingleDestination.name}</strong><small>{selectedSingleTruck.plateNumber} · {singleTripForm.cargoName || "Muatan"}{singleTripForm.cargoCategory === "MATERIAL" ? " · mengikuti Faktur Muatan" : ` · ${singleTripForm.sackCount || 0} sak × ${singleTripForm.kgPerSack || 0} kg`}</small></div>}
+              {selectedSingleTruck && selectedSinglePickup && selectedSingleDestination && <div className="empty-return-summary"><span>Rute trip tunggal</span><strong>{selectedSinglePickup.name} <b>→</b> {selectedSingleDestination.name}</strong><small>{selectedSingleTruck.plateNumber} · {selectedSingleDriver?.name || selectedSingleDriver?.email || "Sopir belum dipilih"} · {singleTripForm.cargoName || "Muatan"}{singleTripForm.cargoCategory === "MATERIAL" ? " · mengikuti Faktur Muatan" : ` · ${singleTripForm.sackCount || 0} sak × ${singleTripForm.kgPerSack || 0} kg`}</small></div>}
             </section>
           </div>
-          <footer><button type="button" className="secondary" disabled={singleTripBusy} onClick={() => setSingleTripOpen(false)}>Batal</button><button type="submit" disabled={singleTripBusy || !singleTripForm.truckId || !singleTripForm.billingCustomerId || !singleTripForm.pickupLocationId || !singleTripForm.destinationLocationId || singleTripForm.pickupLocationId === singleTripForm.destinationLocationId || (singleTripForm.cargoCategory !== "MATERIAL" && (!(Number(singleTripForm.sackCount) > 0) || !(Number(singleTripForm.kgPerSack) > 0)))}>{singleTripBusy ? "Menyiapkan…" : "Buat Trip Tunggal"}</button></footer>
+          <footer><button type="button" className="secondary" disabled={singleTripBusy} onClick={() => setSingleTripOpen(false)}>Batal</button><button type="submit" disabled={singleTripBusy || !singleTripForm.truckId || !singleTripForm.driverUserId || !singleTripForm.billingCustomerId || !singleTripForm.pickupLocationId || !singleTripForm.destinationLocationId || singleTripForm.pickupLocationId === singleTripForm.destinationLocationId || (singleTripForm.cargoCategory !== "MATERIAL" && (!(Number(singleTripForm.sackCount) > 0) || !(Number(singleTripForm.kgPerSack) > 0)))}>{singleTripBusy ? "Menyiapkan…" : "Buat Trip Tunggal"}</button></footer>
         </form>}
       </section>
     </div>}

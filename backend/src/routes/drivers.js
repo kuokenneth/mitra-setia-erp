@@ -39,6 +39,7 @@ router.get(
           email: true,
           phone: true,
           isActive: true,
+          status: true,
           createdAt: true,
           driver: {
             select: {
