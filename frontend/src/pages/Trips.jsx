@@ -216,6 +216,7 @@ export default function Trips() {
   const [viewTab, setViewTab] = useState("LIST");
   const [singleTripOpen, setSingleTripOpen] = useState(false);
   const [singleTripBusy, setSingleTripBusy] = useState(false);
+  const [singleTripLoadError, setSingleTripLoadError] = useState("");
   const [singleTripTrucks, setSingleTripTrucks] = useState([]);
   const [singleTripLocations, setSingleTripLocations] = useState([]);
   const [singleTripCustomers, setSingleTripCustomers] = useState([]);
@@ -230,6 +231,7 @@ export default function Trips() {
     setCreateMenuOpen(false);
     setSingleTripOpen(true);
     setSingleTripBusy(true);
+    setSingleTripLoadError("");
     setError("");
     setSingleTripQ("");
     try {
@@ -248,8 +250,7 @@ export default function Trips() {
       setSingleTripCustomers(customerData.items || []);
       setSingleTripForm(form => ({ ...form, truckId: trucks[0]?.id || "", pickupLocationId: mitraSetia?.id || "", destinationLocationId: defaultDestination?.id || "", plannedDepartAt: localNow }));
     } catch (error) {
-      setError(error.message || "Gagal menyiapkan trip tunggal");
-      setSingleTripOpen(false);
+      setSingleTripLoadError(error.message || "Gagal menyiapkan trip tunggal");
     } finally {
       setSingleTripBusy(false);
     }
@@ -497,11 +498,6 @@ export default function Trips() {
         <div
           className="trip-create-menu"
           ref={createTripMenuRef}
-          onBlur={event => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-              setCreateMenuOpen(false);
-            }
-          }}
           onKeyDown={event => {
             if (event.key !== "Escape" || !createMenuOpen) return;
             event.stopPropagation();
@@ -514,10 +510,7 @@ export default function Trips() {
             type="button"
             className="trip-create-trigger"
             aria-expanded={createMenuOpen}
-            onClick={event => {
-              event.currentTarget.focus();
-              setCreateMenuOpen(open => !open);
-            }}
+            onClick={() => setCreateMenuOpen(open => !open)}
           >
             <FiPlus aria-hidden="true" /> Buat Trip <FiChevronDown aria-hidden="true" />
           </button>
@@ -570,7 +563,10 @@ export default function Trips() {
     {singleTripOpen && <div className="ms-dialog-overlay trip-action-overlay" onMouseDown={event => event.target === event.currentTarget && !singleTripBusy && setSingleTripOpen(false)}>
       <section className="ms-dialog trip-action-modal empty-return-builder single-trip-builder">
         <header><div><span>Trip tanpa pesanan</span><h2>Buat Trip Tunggal</h2><p>Pilih armada, kategori dan rincian muatan, lokasi muat, serta tujuan.</p></div><button type="button" disabled={singleTripBusy} onClick={() => setSingleTripOpen(false)} aria-label="Tutup"><FiX /></button></header>
-        <form onSubmit={createSingleTrip}>
+        {singleTripLoadError ? <div className="trips-v3-error" role="alert">
+          <p>{singleTripLoadError}</p>
+          <button type="button" onClick={openSingleTrip}>Coba muat ulang</button>
+        </div> : <form onSubmit={createSingleTrip}>
           <div className="empty-return-grid">
             <section className="empty-return-picker">
               <div className="empty-return-section-title"><div><span>Langkah 1</span><strong>Pilih Armada Ready</strong></div><b>{filteredSingleTripTrucks.length}</b></div>
@@ -591,7 +587,7 @@ export default function Trips() {
             </section>
           </div>
           <footer><button type="button" className="secondary" disabled={singleTripBusy} onClick={() => setSingleTripOpen(false)}>Batal</button><button type="submit" disabled={singleTripBusy || !singleTripForm.truckId || !singleTripForm.billingCustomerId || !singleTripForm.pickupLocationId || !singleTripForm.destinationLocationId || singleTripForm.pickupLocationId === singleTripForm.destinationLocationId || (singleTripForm.cargoCategory !== "MATERIAL" && (!(Number(singleTripForm.sackCount) > 0) || !(Number(singleTripForm.kgPerSack) > 0)))}>{singleTripBusy ? "Menyiapkan…" : "Buat Trip Tunggal"}</button></footer>
-        </form>
+        </form>}
       </section>
     </div>}
     {emptyReturnOpen && <div className="ms-dialog-overlay trip-action-overlay" onMouseDown={event => event.target === event.currentTarget && !emptyReturnBusy && setEmptyReturnOpen(false)}>
