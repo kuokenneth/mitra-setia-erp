@@ -1,0 +1,1 @@
+ALTER TABLE "GoodsReceipt" ADD COLUMN "discount" INTEGER NOT NULL DEFAULT 0;

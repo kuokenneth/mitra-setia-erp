@@ -19,6 +19,10 @@ const requiresPaymentProof = method => !["CASH", "GIRO", "OTHER"].includes(metho
 const availableBillAmount = bill => Math.max(0, bill.amount - bill.payments.filter(row => row.status !== "UNPAID").reduce((sum, row) => sum + row.amount, 0));
 const newPaymentRow = fields => ({ amount: "", method: "BANK_TRANSFER", reference: "", paymentDate: "", giroDueAt: "", proofFile: null, ...fields });
 const giroDueLabel = payment => payment.giroDueAt && ` · Jatuh tempo ${new Date(payment.giroDueAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" })}`;
+const receiptDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const emptyReceiptFilters = { from: "", to: "", supplierId: "" };
 const localDateKey = value => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -66,6 +70,9 @@ const defaultBillPrice = item => {
   const { unitPrice, partRepairId } = item.purchaseOrderItem || {};
   return unitPrice > 0 || (unitPrice === 0 && partRepairId) ? String(unitPrice) : "";
 };
+const hasFixedReceiptPrice = (po, item) =>
+  Boolean(item.tireRetread && String(po.supplier?.name || "").trim().toLocaleUpperCase("id-ID") === "PERSAUDARAAN");
+const receiptDiscountBps = value => Math.round(Number(value || 0) * 100);
 const receiptUnitPrice = row => row.originalAmount != null ? row.originalAmount / Number(row.qty) : row.purchaseOrderItem?.unitPrice;
 const receiptValue = receipt => receipt.items.filter(isActiveReceiptItem).reduce((sum, row) => {
   const remaining = Math.max(0, Number(row.qty) - Number(row.returnedQty || 0));
@@ -179,7 +186,7 @@ export default function Purchasing() {
   const [receiptPo, setReceiptPo] = useState(null);
   const [receiptRepairOnly, setReceiptRepairOnly] = useState(false);
   const [receiptPoIds, setReceiptPoIds] = useState([]);
-  const [receiptForm, setReceiptForm] = useState({ locationId: "", locationName: "Gudang Utama", quantities: {}, prices: {}, amounts: {}, serials: {}, retreadUnitIds: {}, repairUnitIds: {}, deliveryNote: "", notes: "" });
+  const [receiptForm, setReceiptForm] = useState({ locationId: "", locationName: "Gudang Utama", quantities: {}, prices: {}, amounts: {}, itemDiscounts: {}, discount: "", serials: {}, retreadUnitIds: {}, repairUnitIds: {}, deliveryNote: "", notes: "" });
   const [receiptProofFile, setReceiptProofFile] = useState(null);
   const [receiptUploadProgress, setReceiptUploadProgress] = useState(null);
   const [paymentPo, setPaymentPo] = useState(null);
@@ -198,6 +205,11 @@ export default function Purchasing() {
   const [billReceiptPeriod, setBillReceiptPeriod] = useState({ from: "", to: "" });
   const [billQuantityDraft, setBillQuantityDraft] = useState(null);
   const [billProofFiles, setBillProofFiles] = useState([]);
+  const [receiptFilters, setReceiptFilters] = useState(emptyReceiptFilters);
+  function updateReceiptFilters(filters) {
+    setReceiptFilters(current => ({ ...current, ...filters }));
+    setListPages(current => ({ ...current, receipts: 1 }));
+  }
   const [listFilters, setListFilters] = useState({ requests: "", orders: "", receipts: "", payments: "" });
   const [listStatuses, setListStatuses] = useState({ requests: "PROCESSING", orders: "PROCESSING", receipts: "PROCESSING", repairReceipts: "PROCESSING", payments: "PROCESSING" });
   const [listPages, setListPages] = useState({ requests: 1, orders: 1, receipts: 1, payments: 1 });
@@ -367,6 +379,24 @@ export default function Purchasing() {
   }, [data.repairingUnits, repairUnitSearch]);
   const receiptOrderOptions = useMemo(() => receiptPo ? data.orders.filter(po => po.supplierId === receiptPo.supplierId && ["SENT_TO_SUPPLIER", "PARTIALLY_RECEIVED"].includes(po.status) && (!receiptRepairOnly || po.items.some(item => item.tireRetreadId || item.partRepairId))) : [], [data.orders, receiptPo, receiptRepairOnly]);
   const selectedReceiptOrders = useMemo(() => receiptOrderOptions.filter(po => receiptPoIds.includes(po.id)), [receiptOrderOptions, receiptPoIds]);
+  let receiptSubtotal = 0;
+  let receiptItemDiscount = 0;
+  for (const po of selectedReceiptOrders) {
+    for (const item of po.items) {
+      const qty = Number(receiptForm.quantities[item.id] || 0);
+      if (qty <= 0) continue;
+      const amount = receiptForm.amounts[item.id];
+      const fixedPrice = hasFixedReceiptPrice(po, item);
+      const price = fixedPrice ? 900000 : Number(receiptForm.prices[item.id] || 0);
+      const lineAmount = amount && !fixedPrice ? Number(amount) : Math.round(qty * price);
+      receiptSubtotal += lineAmount;
+      receiptItemDiscount += Math.round(lineAmount * receiptDiscountBps(receiptForm.itemDiscounts[item.id]) / 10000);
+    }
+  }
+  const receiptAfterItemDiscount = receiptSubtotal - receiptItemDiscount;
+  const receiptDiscount = Number(receiptForm.discount || 0);
+  const receiptTotal = Math.max(0, receiptAfterItemDiscount - receiptDiscount);
+  const receiptPpn = Math.round(receiptTotal * 11 / 111);
   const directReceiptOrders = useMemo(() => selectedReceiptOrders.filter(po => receiptTargetTruck(po, data.trucks)), [selectedReceiptOrders, data.trucks]);
   const poCandidates = useMemo(() => data.requests.filter(request => request.status === "APPROVED" && !activeOrdersForRequest(request.id, data.orders).length), [data.requests, data.orders]);
   const selectedPoRequests = useMemo(() => poCandidates.filter(request => poRequestIds.includes(request.id)), [poCandidates, poRequestIds]);
@@ -543,7 +573,7 @@ export default function Purchasing() {
     const candidates = data.orders.filter(order => order.supplierId === po.supplierId && ["SENT_TO_SUPPLIER", "PARTIALLY_RECEIVED"].includes(order.status) && (!repairOnly || order.items.some(item => item.tireRetreadId || item.partRepairId)));
     const candidateItems = candidates.flatMap(order => order.items);
     setReceiptPoIds([po.id]);
-    setReceiptForm({ locationId: data.locations[0]?.id || "", locationName: "Gudang Utama", quantities: Object.fromEntries(candidateItems.map(i => [i.id, i.qty - i.receivedQty])), prices: Object.fromEntries(candidateItems.map(i => [i.id, i.unitPrice > 0 ? Number(i.unitPrice).toFixed(2) : ""])), amounts: {}, serials: Object.fromEntries(candidateItems.map(i => [i.id, ""])), retreadUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.tireRetread?.stockUnitId ? [i.tireRetread.stockUnitId] : []])), repairUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.partRepair?.stockUnitId ? [i.partRepair.stockUnitId] : []])), deliveryNote: "", notes: "" });
+    setReceiptForm({ locationId: data.locations[0]?.id || "", locationName: "Gudang Utama", quantities: Object.fromEntries(candidateItems.map(i => [i.id, i.qty - i.receivedQty])), prices: Object.fromEntries(candidateItems.map(i => [i.id, i.unitPrice > 0 ? Number(i.unitPrice).toFixed(2) : ""])), amounts: {}, itemDiscounts: {}, discount: "", serials: Object.fromEntries(candidateItems.map(i => [i.id, ""])), retreadUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.tireRetread?.stockUnitId ? [i.tireRetread.stockUnitId] : []])), repairUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.partRepair?.stockUnitId ? [i.partRepair.stockUnitId] : []])), deliveryNote: "", notes: "" });
     setReceiptProofFile(null);
     setModal("receipt");
   }
@@ -569,6 +599,7 @@ export default function Purchasing() {
           qty: Number(receiptForm.quantities[i.id] || 0),
           unitPrice: Number(receiptForm.prices[i.id] || 0),
           totalAmount: receiptForm.amounts[i.id] || undefined,
+          discountBps: receiptDiscountBps(receiptForm.itemDiscounts[i.id]),
           condition: "GOOD",
           units: i.item.isSerialized ? [
             ...(receiptForm.retreadUnitIds[i.id] || []).map(retreadUnitId => ({ retreadUnitId })),
@@ -576,7 +607,7 @@ export default function Purchasing() {
             ...String(receiptForm.serials[i.id] || "").split("\n").slice(0, Math.max(0, Math.floor(Number(receiptForm.quantities[i.id] || 0)))).map(x => x.trim()).filter(Boolean).map(serialNumber => ({ serialNumber })),
           ] : undefined,
         })).filter(i => i.qty > 0);
-      await api("/purchasing/receipts/batch", { method: "POST", body: JSON.stringify({ locationId, deliveryNote: receiptForm.deliveryNote, deliveryNoteProofUrl: proof?.url, deliveryNoteFileName: proof?.fileName, deliveryNoteMimeType: proof?.mimeType, deliveryNoteSize: proof?.size, notes: receiptForm.notes, receipts: selectedReceiptOrders.map(po => ({ purchaseOrderId: po.id, items: receiptItems(po) })) }) });
+      await api("/purchasing/receipts/batch", { method: "POST", body: JSON.stringify({ locationId, deliveryNote: receiptForm.deliveryNote, deliveryNoteProofUrl: proof?.url, deliveryNoteFileName: proof?.fileName, deliveryNoteMimeType: proof?.mimeType, deliveryNoteSize: proof?.size, notes: receiptForm.notes, discount: receiptDiscount, receipts: selectedReceiptOrders.map(po => ({ purchaseOrderId: po.id, items: receiptItems(po) })) }) });
       setModal(""); setReceiptPo(null); setReceiptPoIds([]); setTab("receipts"); if (receiptRepairOnly) setReceiptTab("repairs"); await load();
     } catch (err) { setFormError(err.message); } finally { setBusy(false); setReceiptUploadProgress(null); }
   }
@@ -845,13 +876,33 @@ export default function Purchasing() {
     const activeItems = group.entries.flatMap(({gr})=>gr.items.filter(isActiveReceiptItem));
     return activeItems.length > 0 && activeItems.every(isReceiptItemFullyBilled) ? "COMPLETED" : "PROCESSING";
   };
-  const filteredReceipts = receiptGroups.filter(group=>statusMatches(receiptBucket(group))&&group.entries.some(({gr})=>gr.items.some(isActiveReceiptItem))&&matchesQuery(group.entries.map(({po,gr})=>[gr.number,gr.deliveryNote,gr.notes,gr.location?.name,po.number,po.supplier?.name,gr.items.filter(isActiveReceiptItem).map(item=>[item.purchaseOrderItem?.item?.name,item.purchaseOrderItem?.item?.sku])])));
+  const { from: receiptFrom, to: receiptTo, supplierId: receiptSupplierId } = receiptFilters;
+  const hasReceiptFilters = Boolean(receiptFrom || receiptTo || receiptSupplierId);
+  const invalidReceiptRange = Boolean(receiptFrom && receiptTo && receiptFrom > receiptTo);
+  const receiptSuppliers = [...new Map(data.orders
+    .filter(po => po.receipts.length && po.supplier)
+    .map(po => [po.supplierId, po.supplier])).entries()]
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name, "id-ID"));
+  const matchingReceiptGroups = hasReceiptFilters ? receiptGroups.filter(group => {
+    const first = group.entries.find(({ gr }) => gr.items.some(isActiveReceiptItem));
+    if (!first || invalidReceiptRange || (receiptSupplierId && first.po.supplierId !== receiptSupplierId)) return false;
+    if (!receiptFrom && !receiptTo) return true;
+    const receivedDate = receiptDateFormat.format(new Date(first.gr.receivedAt));
+    return (!receiptFrom || receivedDate >= receiptFrom) && (!receiptTo || receivedDate <= receiptTo);
+  }) : receiptGroups;
+  const filteredReceipts = matchingReceiptGroups.filter(group =>
+    statusMatches(receiptBucket(group)) &&
+    group.entries.some(({ gr }) => gr.items.some(isActiveReceiptItem)) &&
+    matchesQuery(group.entries.map(({ po, gr }) => [
+      gr.number, gr.deliveryNote, gr.notes, gr.location?.name, po.number, po.supplier?.name,
+      gr.items.filter(isActiveReceiptItem).map(item => [item.purchaseOrderItem?.item?.name, item.purchaseOrderItem?.item?.sku]),
+    ])));
   const pendingRepairOrders = data.orders.filter(po=>["SENT_TO_SUPPLIER","PARTIALLY_RECEIVED"].includes(po.status)&&po.items.some(item=>item.tireRetreadId||item.partRepairId)&&matchesQuery([po.number,po.supplier?.name,po.request?.number,po.items.map(item=>[item.item?.name,item.item?.sku,item.tireRetread?.stockUnit?.serialNumber,item.partRepair?.stockUnit?.serialNumber])]));
   const repairBucket = row => row.status === "COMPLETED" ? "COMPLETED" : "PROCESSING";
   const filteredRepairReceipts = (data.nonSerializedRepairQueue || []).filter(row=>statusMatches(repairBucket(row))&&matchesQuery([row.item?.sku,row.item?.name,row.maintenance?.number,row.maintenance?.title,row.maintenance?.truck?.plateNumber,row.status,row.note]));
   const billBucket = row => row.status === "PAID" ? "COMPLETED" : "PROCESSING";
   const filteredBills = data.bills.filter(row => statusMatches(billBucket(row)) && matchesQuery([row.number,row.invoiceNumber,row.status,row.supplier?.name,row.receipts.map(item=>item.receipt?.number),row.items?.map(item=>item.receiptItem?.purchaseOrderItem?.item?.name)]));
-  const activeRows = ({ requests: data.requests, orders: data.orders, receipts: receiptGroups, repairReceipts: data.nonSerializedRepairQueue || [], payments: data.bills })[activeListKey] || [];
+  const activeRows = ({ requests: data.requests, orders: data.orders, receipts: matchingReceiptGroups, repairReceipts: data.nonSerializedRepairQueue || [], payments: data.bills })[activeListKey] || [];
   const activeBucket = ({ requests: requestBucket, orders: orderBucket, receipts: receiptBucket, repairReceipts: repairBucket, payments: billBucket })[activeListKey];
   const statusCounts = activeRows.reduce((counts,row)=>{const bucket=activeBucket(row);counts[bucket]=(counts[bucket]||0)+1;return counts;},{PROCESSING:0,COMPLETED:0});
   const processingCounts = {
@@ -875,17 +926,33 @@ export default function Purchasing() {
       {tab==="receipts"&&<nav className="receipt-subtabs"><button type="button" className={receiptTab==="purchases"?"active":""} onClick={()=>setReceiptTab("purchases")}><FiPackage/> Penerimaan PO</button><button type="button" className={receiptTab==="repairs"?"active":""} onClick={()=>setReceiptTab("repairs")}><FiRefreshCw/> Barang Perbaikan <i>{(data.nonSerializedRepairQueue||[]).filter(row=>row.remainingQty>0).length}</i></button></nav>}
       <div className="p-status-filters" role="group" aria-label="Filter status proses">{[["PROCESSING","Proses"],["COMPLETED","Selesai"]].map(([value,text])=><button type="button" key={value} className={activeStatus===value?"active":""} onClick={()=>{setListStatuses(current=>({...current,[activeListKey]:value}));setListPages(current=>({...current,[activeListKey]:1}))}}>{text}<i>{statusCounts[value]||0}</i></button>)}</div>
       <div className="p-list-tools"><label><FiSearch/><input value={listFilters[activeListKey]||""} onChange={e=>{setListFilters(current=>({...current,[activeListKey]:e.target.value}));setListPages(current=>({...current,[activeListKey]:1}))}} placeholder={searchPlaceholder}/></label><span>Maksimal 10 data per halaman</span></div>
+      {activeListKey === "receipts" && <div className="receipt-list-filters" role="group" aria-label="Filter penerimaan PO">
+        <label>Supplier
+          <select value={receiptSupplierId} onChange={event => updateReceiptFilters({ supplierId: event.target.value })}>
+            <option value="">Semua supplier</option>
+            {receiptSuppliers.map(([id, supplier]) => <option key={id} value={id}>{supplier.name}</option>)}
+          </select>
+        </label>
+        <label>Tanggal terima dari
+          <input type="date" value={receiptFrom} onChange={event => updateReceiptFilters({ from: event.target.value })} aria-invalid={invalidReceiptRange} />
+        </label>
+        <label>Tanggal terima sampai
+          <input type="date" value={receiptTo} onChange={event => updateReceiptFilters({ to: event.target.value })} aria-invalid={invalidReceiptRange} />
+        </label>
+        <button type="button" className="secondary-btn" disabled={!hasReceiptFilters} onClick={() => updateReceiptFilters(emptyReceiptFilters)}>Reset filter</button>
+        {invalidReceiptRange && <div className="form-error" role="alert">Tanggal akhir harus sama dengan atau setelah tanggal awal.</div>}
+      </div>}
       {busy && !data.requests.length && !data.orders.length && <LoadingState label="Memuat pembelian" note="Menyiapkan permintaan, PO, penerimaan, dan pembayaran…" rows={5} />}
       {!modal&&formError&&<div className="form-error" role="alert">{formError}</div>}
       {tab==="requests" && <div className="table-wrap purchase-request-table-wrap"><table className="request-table purchase-request-table"><colgroup><col className="request-number-col"/><col className="request-needs-col"/><col className="request-photo-col"/><col className="request-target-col"/><col className="request-urgency-col"/><col className="request-status-col"/><col className="request-action-col"/></colgroup><thead><tr><th>Nomor</th><th>Kebutuhan</th><th>Bukti foto</th><th>Untuk</th><th>Urgensi</th><th>Status proses</th><th>Aksi</th></tr></thead><tbody>{pagedRequests.map(r=>{const progress=requestProgress(r,data.orders);const hasPo=activeOrdersForRequest(r.id,data.orders).length>0;const requestTruck=data.trucks.find(truck=>truck.id===r.truckId);const damageProofs=r.damageProofs?.length?r.damageProofs:r.damageProofUrl?[{id:"legacy",url:r.damageProofUrl,mimeType:r.damageProofMimeType,fileName:r.damageProofFileName}]:[];return <tr key={r.id} className={r.maintenance?"direct-maintenance-row":""}><td><b>{r.number}</b><small>{new Date(r.createdAt).toLocaleDateString("id-ID")}</small>{r.maintenance&&<span className="direct-use-badge">Untuk servis</span>}{r.approvalNotes?.startsWith("Pembelian langsung")&&<span className="direct-use-badge">PO langsung</span>}</td><td>{r.items.map(i=><div key={i.id}>{i.item.name} · {r.purpose==="STOCK"&&!i.tireRetreadId&&!i.partRepairId&&Number(i.originalQty)<=0?"Jumlah saat PO":`${i.approvedQty??i.originalQty} ${i.item.unit}`}</div>)}<small>{r.reason}</small></td><td>{damageProofs.length?<div className="request-row-proofs"><div>{damageProofs.map((proof,index)=><ProtectedFilePreview key={proof.id||`${proof.url}-${index}`} url={proof.url} mimeType={proof.mimeType} fileName={proof.fileName||`Bukti kerusakan ${index+1}`} imageStyle={{width:48,height:38,objectFit:"cover",borderRadius:7}} onError={error=>setFormError(error.message)}/>)}</div><small>{damageProofs.length} foto bukti</small></div>:<span className="request-proof-empty">Tidak ada bukti</span>}</td><td>{r.maintenance?<><b>Servis {r.maintenance?.truck?.plateNumber||"kendaraan"}</b><small>{r.maintenance?.title}</small></>:r.purpose==="TRUCK"?<><b>Truk {requestTruck?.plateNumber||"tertentu"}</b>{requestTruck&&<small>{[requestTruck.brand,requestTruck.model].filter(Boolean).join(" ")}</small>}</>:"Persediaan umum"}</td><td><span className={`urg ${r.urgency}`}>{r.urgency}</span></td><td><span className={`status ${progress.className}`}>{progress.text}</span>{progress.orderNumber&&<small className="request-progress-order">{progress.orderNumber}</small>}{r.status==="APPROVED"&&r.approvedBy?.name&&<small className="approval-person">Disetujui oleh {r.approvedBy.name}</small>}</td><td className="request-action-cell">{owner&&r.status==="WAITING_APPROVAL"&&<div className="actions request-decision-actions"><button type="button" className="approve" onClick={()=>approve(r,true)}><FiCheck/> Setujui</button><button type="button" className="reject" onClick={()=>approve(r,false)}>Tolak</button></div>}{r.status==="APPROVED"&&!hasPo&&<button type="button" className="create-po-btn" onClick={()=>openPoForm(r)}><FiShoppingCart/> Buat PO</button>}{hasPo&&<button type="button" className="view-po-btn" onClick={()=>setTab("orders")}>Lihat PO <FiChevronRight/></button>}</td></tr>})}</tbody></table>{!filteredRequests.length&&<Empty text={normalizedQuery?"Permintaan tidak ditemukan":"Belum ada permintaan pembelian"}/>}</div>}
       {tab==="orders" && <div className="cards">{pagedOrders.map(po=>{const total=poTotal(po);return <article className={`po-card ${po.status==="CANCELLED"?"cancelled":""}`} key={po.id}><div><span className={`status ${po.status}`}>{label(po.status)}</span><h3>{po.number}</h3><p>{po.supplier.name} · dari {po.request.number}</p>{po.status==="CANCELLED"&&<small className="po-cancellation-note">Alasan: {po.cancellationReason}</small>}</div><div className="po-items">{po.items.map(i=><span key={i.id}>{i.item.name}<b>{i.receivedQty}/{i.qty} {i.item.unit}</b></span>)}</div><div className="po-progress"><span style={{width:`${Math.min(100,po.items.reduce((s,i)=>s+i.receivedQty,0)/Math.max(1,po.items.reduce((s,i)=>s+i.qty,0))*100)}%`}}/></div><footer><div><strong>{total>0?money(total):"Harga menyusul"}</strong><small>{total>0?"Sesuai tagihan supplier":po.paymentTerms||"Ditagihkan kemudian"}</small></div></footer><div className="po-actions"><button type="button" onClick={()=>openPrintDocument(`/purchasing/orders/${po.id}/print`).catch(err=>setFormError(err.message))}><FiPrinter/> Print PO</button>{owner&&["DRAFT","APPROVED"].includes(po.status)&&<button type="button" onClick={()=>changePoStatus(po,"SENT_TO_SUPPLIER")}>Tandai dikirim</button>}{owner&&["DRAFT","APPROVED","SENT_TO_SUPPLIER"].includes(po.status)&&!po.receipts.length&&!po.payments.length&&<button type="button" className="change-supplier-btn" onClick={()=>openSupplierChange(po)}><FiRefreshCw/> Ganti Supplier</button>}{owner&&["DRAFT","APPROVED","SENT_TO_SUPPLIER"].includes(po.status)&&!po.receipts.length&&<button type="button" className="cancel-po-btn" onClick={()=>openCancelPo(po)}><FiXCircle/> Batalkan PO</button>}{["SENT_TO_SUPPLIER","PARTIALLY_RECEIVED"].includes(po.status)&&<button type="button" className="receive" onClick={()=>openReceiptForm(po)}><FiPackage/> Terima barang</button>}</div></article>})}{!filteredOrders.length&&<Empty text={normalizedQuery?"Pesanan tidak ditemukan":"PO akan tampil setelah permintaan disetujui"}/>}</div>}
       {tab==="receipts" && receiptTab==="purchases" && <div className="receipt-list">{pagedReceipts.map(group=>{const activeEntries=group.entries.filter(({gr})=>gr.items.some(isActiveReceiptItem));const first=activeEntries[0];const allItems=activeEntries.flatMap(({gr,po})=>gr.items.filter(isActiveReceiptItem).map(item=>({item,gr,po})));const allBilled=allItems.length>0&&allItems.every(({item})=>isReceiptItemFullyBilled(item));const someBilled=allItems.some(({item})=>billedReceiptItemQty(item)>0);const invoiceCount=new Set(activeEntries.flatMap(({gr})=>gr.supplierBillLines.map(line=>line.bill?.id).filter(Boolean))).size;const totalValue=activeEntries.reduce((sum,{gr})=>sum+receiptValue(gr),0);const poNumbers=[...new Set(activeEntries.map(({po})=>po.number))];const returnedQty=allItems.reduce((sum,{item})=>sum+Number(item.returnedQty||0),0);const fullyReturned=allItems.every(({item})=>Number(item.returnedQty||0)>=Number(item.qty));const returns=[...new Map(allItems.flatMap(({item})=>(item.purchaseReturnItems||[]).map(line=>[line.purchaseReturn.id,line.purchaseReturn]))).values()];return <article className="receipt-card" key={group.key}>
-        <header className="receipt-card-head"><div className="receipt-card-identity"><span className="receipt-card-icon"><FiPackage/></span><div><div className="receipt-status-badges"><span className="status FULLY_RECEIVED">Barang diterima</span>{returnedQty>0&&<span className="purchase-return-badge">{fullyReturned?"Retur penuh":"Retur sebagian"}</span>}</div><h3>Surat jalan {first.gr.deliveryNote||"—"}</h3><p>{activeEntries.length} penerimaan · {poNumbers.join(", ")} · {first.po.supplier.name}</p></div></div><div className="receipt-card-date"><small>Tanggal terima</small><time>{new Date(first.gr.receivedAt).toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})}</time><span>{[...new Set(activeEntries.map(({gr})=>gr.location?.name).filter(Boolean))].join(", ")||"Lokasi tidak dicatat"}</span></div></header>
+        <header className="receipt-card-head"><div className="receipt-card-identity"><span className="receipt-card-icon"><FiPackage/></span><div><div className="receipt-status-badges"><span className="status FULLY_RECEIVED">Barang diterima</span>{returnedQty>0&&<span className="purchase-return-badge">{fullyReturned?"Retur penuh":"Retur sebagian"}</span>}</div><h3>Surat jalan {first.gr.deliveryNote||"—"}</h3><p>{activeEntries.length} penerimaan · {poNumbers.join(", ")} · {first.po.supplier.name}</p></div></div><div className="receipt-card-date"><small>Tanggal terima</small><time>{new Date(first.gr.receivedAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"long",year:"numeric"})}</time><span>{[...new Set(activeEntries.map(({gr})=>gr.location?.name).filter(Boolean))].join(", ")||"Lokasi tidak dicatat"}</span></div></header>
         <div className="receipt-card-body"><section className="receipt-goods"><header><span>Barang diterima</span><b>{allItems.length} barang · {activeEntries.length} GR</b></header><div className="receipt-goods-table"><div className="receipt-goods-heading"><span>Nama barang / Penerimaan</span><span>Harga satuan</span><span>Jumlah</span></div>{allItems.map(({item,gr,po})=><div className={`receipt-goods-row${Number(item.returnedQty||0)>=Number(item.qty)?" is-returned":""}`} key={item.id}><span><strong>{Number(item.returnedQty||0)>=Number(item.qty)?<s title="Barang sudah diretur seluruhnya">{item.purchaseOrderItem?.item?.name}</s>:item.purchaseOrderItem?.item?.name}</strong><small>{item.purchaseOrderItem?.item?.sku||"Tanpa SKU"} · {gr.number} · {po.number}</small></span><span className="receipt-unit-price">{receiptUnitPrice(item) != null ? money(receiptUnitPrice(item)) : "Harga belum tersedia"}</span><b className="receipt-goods-quantity">{item.returnedQty>0?<><s aria-label={`Jumlah awal ${item.qty}, diretur ${item.returnedQty}`}>{item.qty} {item.purchaseOrderItem?.item?.unit}</s>{Number(item.returnedQty)<Number(item.qty)&&<span className="receipt-remaining-quantity">Sisa {Number(item.qty)-Number(item.returnedQty)} {item.purchaseOrderItem?.item?.unit}</span>}</>:<>{item.qty} {item.purchaseOrderItem?.item?.unit}</>}</b></div>)}</div></section>
           <aside className="receipt-summary"><div className="receipt-summary-row"><span><small>Status tagihan</small><strong>{allBilled?`${invoiceCount} invoice · lengkap`:someBilled?`${invoiceCount} invoice · sebagian`:"Belum ditagihkan"}</strong></span><FiFileText/></div><div className="receipt-summary-row"><span><small>Nilai penerimaan</small><strong>{totalValue>0?money(totalValue):"Harga belum tersedia"}</strong></span></div>{first.gr.deliveryNoteProofUrl&&<div className="receipt-proof"><div className="receipt-proof-preview"><ProtectedFilePreview url={first.gr.deliveryNoteProofUrl} mimeType={first.gr.deliveryNoteMimeType} fileName={first.gr.deliveryNoteFileName||"Bukti surat penerimaan"} imageStyle={{width:"100%",height:126,objectFit:"cover"}} onError={e=>setFormError(e.message)}/></div><span><small>Bukti penerimaan</small><strong title={first.gr.deliveryNoteFileName||"Foto tersimpan"}>{first.gr.deliveryNoteFileName||"Foto tersimpan"}</strong></span></div>}</aside>
         </div>
         <footer className="receipt-card-foot">{!fullyReturned&&<button type="button" onClick={()=>{setFormError("");setReturnEntries(activeEntries);}}><FiRefreshCw/> Retur Barang</button>}<span>GR: <b>{activeEntries.map(({gr})=>gr.number).join(", ")}</b>{activeEntries.some(({gr})=>gr.notes)&&<em>· {activeEntries.map(({gr})=>gr.notes).filter(Boolean).join(" · ")}</em>}</span><button type="button" onClick={()=>openPrintDocument(`/purchasing/receipts/group/print?ids=${encodeURIComponent(activeEntries.map(({gr})=>gr.id).join(","))}`).catch(err=>setFormError(err.message))}><FiPrinter/> Cetak penerimaan</button></footer>
-      {returns.length>0&&<div className="purchase-return-history">{returns.map(record=><div key={record.id}><span><strong>{record.number}</strong><small>{new Date(record.returnDate).toLocaleDateString("id-ID")} · {record.reason}</small>{record.creditAmount>0&&<small>Kredit supplier {money(record.creditAmount)} · belum diterima tunai</small>}</span>{record.proofUrl&&<ProtectedFilePreview url={record.proofUrl} mimeType={record.proofMimeType} fileName={record.proofFileName||"Bukti retur"} imageStyle={{width:64,height:44,objectFit:"cover",borderRadius:6}} onError={error=>setFormError(error.message)}/>}</div>)}</div>}</article>})}{!filteredReceipts.length&&<Empty icon={<FiPackage/>} text={normalizedQuery?"Penerimaan tidak ditemukan":"Belum ada penerimaan barang"}/>}</div>}
+      {returns.length>0&&<div className="purchase-return-history">{returns.map(record=><div key={record.id}><span><strong>{record.number}</strong><small>{new Date(record.returnDate).toLocaleDateString("id-ID")} · {record.reason}</small>{record.creditAmount>0&&<small>Kredit supplier {money(record.creditAmount)} · belum diterima tunai</small>}</span>{record.proofUrl&&<ProtectedFilePreview url={record.proofUrl} mimeType={record.proofMimeType} fileName={record.proofFileName||"Bukti retur"} imageStyle={{width:64,height:44,objectFit:"cover",borderRadius:6}} onError={error=>setFormError(error.message)}/>}</div>)}</div>}</article>})}{!invalidReceiptRange&&!filteredReceipts.length&&<Empty icon={<FiPackage/>} text={(normalizedQuery||hasReceiptFilters)?"Penerimaan tidak ditemukan":"Belum ada penerimaan barang"}/>}</div>}
       {tab==="receipts" && receiptTab==="repairs" && <div className="repair-receiving-content">
         {!!(data.directRetreadReceipts||[]).length&&<section className="serialized-repair-orders"><header><span><strong>Riwayat penerimaan ban masak langsung</strong><small>Ban sudah diterima ke Inventory dan tersedia untuk dicocokkan dengan tagihan supplier.</small></span><b>{(data.directRetreadReceipts||[]).length} unit diterima</b></header><div>{(data.directRetreadReceipts||[]).map(row=><article key={row.id}><span><b>{row.item?.name} · Serial {row.retreadSerialNumber||"-"}</b><small>{row.repairVendor} · {row.toLocation?.name||"Inventory"} · {new Date(row.createdAt).toLocaleString("id-ID")}</small></span><span className={`status ${row.supplierBillRepairItem?"PAID":"OPEN"}`}>{row.supplierBillRepairItem?`Masuk tagihan ${row.supplierBillRepairItem.bill?.invoiceNumber||"supplier"}`:"Belum ditagihkan"}</span><b>{money(row.totalCost)}</b></article>)}</div></section>}
         <section className="serialized-repair-orders"><header><span><strong>Ban masak & sparepart berseri</strong><small>Pilih salah satu pengiriman, lalu centang beberapa PO dari tempat perbaikan yang sama.</small></span><b>{pendingRepairOrders.reduce((sum,po)=>sum+po.items.filter(item=>(item.tireRetreadId||item.partRepairId)&&item.receivedQty<item.qty).length,0)} unit menunggu</b></header><div>{pendingRepairOrders.map(po=><article key={po.id}><span><b>{po.number} · {po.supplier?.name}</b><small>{po.items.filter(item=>item.tireRetreadId||item.partRepairId).map(item=>`${item.tireRetread?"BAN MASAK":"PERBAIKAN"} ${item.tireRetread?.stockUnit?.serialNumber||item.partRepair?.stockUnit?.serialNumber||item.item?.name}`).join(" · ")}</small></span><button type="button" className="receive" onClick={()=>openReceiptForm(po,true)}><FiCheck/> Pilih & terima</button></article>)}</div>{!pendingRepairOrders.length&&<div className="serialized-repair-empty">Belum ada Ban Masak atau sparepart berseri yang siap diterima.</div>}</section>
@@ -959,18 +1026,22 @@ export default function Purchasing() {
         const serialRows=Array.from({length:serialQty},(_,index)=>String(receiptForm.serials[i.id]||"").split("\n")[index]||"");
         const typedSerialCount=serialRows.map(x=>x.trim()).filter(Boolean).length;
         const requiredSerials=false;
-        const fixedRetreadPrice=Boolean(i.tireRetread&&String(po.supplier?.name||"").trim().toLocaleUpperCase("id-ID")==="PERSAUDARAAN");
+        const fixedRetreadPrice=hasFixedReceiptPrice(po, i);
         const receivedQty = Number(receiptForm.quantities[i.id] || 0);
         const totalAmount = receiptForm.amounts[i.id] ?? "";
         const derivedPrice = totalAmount !== "" && receivedQty > 0 ? Number(totalAmount) / receivedQty : null;
         return <div className={`po-price-row receipt-item-row ${i.item.isSerialized?"serialized-receipt-row":""}`} key={i.id}><div className="receipt-item-identity"><strong>{i.item.name}</strong><small>{po.number} · {i.item.sku||"Tanpa SKU"}</small><div><span>PO {i.qty} {i.item.unit}</span><span>Sudah diterima {i.receivedQty}</span>{i.item.isSerialized&&<em>BERSERIAL</em>}</div></div><div className="receipt-remaining"><strong>{remaining}</strong><small>{i.item.unit}</small></div><label className="receipt-qty-field"><span>Qty diterima</span><input required min="0" max={remaining} step={i.item.isSerialized?"1":"0.01"} type="number" value={receiptForm.quantities[i.id]??0} onChange={e=>setReceiptForm({...receiptForm,quantities:{...receiptForm.quantities,[i.id]:e.target.value}})}/></label><div className="receipt-price-options">
           {!fixedRetreadPrice && <label className="receipt-price-field">
-            Total per barang (opsional)
+            Total sebelum diskon (opsional)
             <div><span>Rp</span><input disabled={receivedQty <= 0} min="1" max="2147483647" step="1" type="number" value={totalAmount} onChange={event => setReceiptForm(current => ({ ...current, amounts: { ...current.amounts, [i.id]: event.target.value } }))} placeholder="Masukkan total" /></div>
           </label>}
           <label className="receipt-price-field">
             {fixedRetreadPrice ? "Harga tetap ban masak" : "Harga satuan sementara"}
             <div><span>Rp</span><input required={receivedQty > 0 && derivedPrice == null} disabled={fixedRetreadPrice || receivedQty <= 0 || derivedPrice != null} min="0.01" step="0.01" type="number" value={fixedRetreadPrice ? "900000" : derivedPrice == null ? receiptForm.prices[i.id] ?? "" : derivedPrice.toFixed(2)} onChange={event => setReceiptForm(current => ({ ...current, prices: { ...current.prices, [i.id]: event.target.value } }))} placeholder="0" /></div>
+          </label>
+          <label className="receipt-price-field">
+            Diskon barang (%)
+            <input type="number" disabled={receivedQty <= 0} min="0" max="100" step="0.01" placeholder="0" value={receiptForm.itemDiscounts[i.id] ?? ""} onChange={event => setReceiptForm(current => ({ ...current, itemDiscounts: { ...current.itemDiscounts, [i.id]: event.target.value } }))} />
           </label>
         </div>
           {i.item.isSerialized&&<div className="serial-entry">
@@ -978,6 +1049,18 @@ export default function Purchasing() {
             {i.tireRetread?<div className="retread-purchase-picker"><strong>Ban selesai retreading</strong><div className="retread-unit-option selected"><span><b>{i.tireRetread.stockUnit?.serialNumber||i.tireRetread.stockUnit?.barcode||i.tireRetread.stockUnitId}</b><small>{i.tireRetread.fromItem?.name} → {i.tireRetread.toItem?.name}</small></span></div><small>Serial sudah ditentukan dari Permintaan Pembelian dan akan masuk stok setelah penerimaan disetujui.</small></div>:i.partRepair?<div className="retread-purchase-picker"><strong>Sparepart selesai diperbaiki</strong><div className="retread-unit-option selected"><span><b>{i.partRepair.stockUnit?.serialNumber||i.partRepair.stockUnit?.barcode||i.partRepair.stockUnitId}</b><small>Unit yang sama akan kembali ke Inventory berstatus tersedia.</small></span></div><small>Tidak membuat unit baru; riwayat perbaikan tetap terhubung ke servis asal.</small></div>:<div className="receipt-serial-table"><div className="receipt-serial-heading"><span><strong>Daftar serial baru</strong><small>Satu serial untuk setiap unit yang diterima</small></span><b className={typedSerialCount===serialQty&&serialQty>0?"complete":""}>{typedSerialCount} / {serialQty} terisi</b></div>{serialQty>0?<div className="receipt-serial-rows">{serialRows.map((serial,index)=><label key={index}><span>{index+1}</span><input required={requiredSerials} value={serial} onChange={event=>{const next=[...serialRows];next[index]=event.target.value;setReceiptForm(current=>({...current,serials:{...current.serials,[i.id]:next.join("\n")}}));}} placeholder={`${i.item.sku||"SERIAL"}-${String(index+1).padStart(4,"0")}`}/></label>)}</div>:<div className="receipt-serial-empty">Isi Qty diterima untuk menampilkan tabel serial.</div>}</div>}
           </div>}
         {!i.tireRetreadId&&!i.partRepairId&&Number(receiptForm.quantities[i.id]||0)>0&&<PurchasePriceWarning itemId={i.itemId||i.item.id} unit={i.item.unit} price={derivedPrice ?? receiptForm.prices[i.id]} supplierId={po.supplierId}/> }</div>}))}<div className="receipt-table-note"><span>i</span><p><strong>Harga ini masih sementara.</strong> Nilainya dipakai untuk biaya armada sampai invoice supplier dicocokkan.</p></div></div>
+      <div className="grid2 receipt-price-summary">
+        <label>Diskon tambahan (Rp)
+          <input type="number" min="0" max={Math.min(Math.max(0, receiptAfterItemDiscount), 2147483647)} step="1" placeholder="0" value={receiptForm.discount} onChange={event => setReceiptForm(current => ({ ...current, discount: event.target.value }))} />
+        </label>
+        <div aria-live="polite">
+          <div>Subtotal <strong>{money(receiptSubtotal)}</strong></div>
+          <div>Diskon barang <strong>{money(-receiptItemDiscount)}</strong></div>
+          <div>Harga sebelum PPN <strong>{money(receiptTotal - receiptPpn)}</strong></div>
+          <div>PPN <strong>{money(receiptPpn)}</strong></div>
+          <div>Total akhir <strong>{money(receiptTotal)}</strong></div>
+        </div>
+      </div>
       <div className="grid2"><label>Nomor surat jalan<input value={receiptForm.deliveryNote} onChange={e=>setReceiptForm({...receiptForm,deliveryNote:e.target.value})} placeholder="SJ-..."/></label><label>Catatan<input value={receiptForm.notes} onChange={e=>setReceiptForm({...receiptForm,notes:e.target.value})} placeholder="Kondisi barang baik"/></label></div><label className="receipt-upload"><input required type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e=>setReceiptProofFile(e.target.files?.[0]||null)}/><span className="receipt-upload-icon"><FiUploadCloud/></span><span><strong>{receiptProofFile?receiptProofFile.name:"Foto bukti penerimaan barang (wajib)"}</strong><small>{receiptProofFile?"Foto siap disimpan · klik untuk mengganti":"Lampirkan foto barang diterima atau surat jalan · JPG, PNG, atau WEBP"}</small></span></label><UploadProgress progress={receiptUploadProgress} label="Mengunggah bukti penerimaan barang" />{formError&&<div className="form-error">{formError}</div>}
       </div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!selectedReceiptOrders.length}><FiPackage/> {busy?"Menyimpan...":directReceiptOrders.length?`Terima ${selectedReceiptOrders.length} PO & masukkan ke mobil`:`Terima ${selectedReceiptOrders.length} PO & tambah stok`}</button></div></form></div>}
     <ImageAnnotationEditor file={requestPhotoEditorIndex==null?null:requestDamagePhotos[requestPhotoEditorIndex]} open={showRequestPhotoEditor} onClose={()=>{setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}} onSave={file=>{setRequestDamagePhotos(files=>files.map((saved,index)=>index===requestPhotoEditorIndex?file:saved));setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}}/>

@@ -216,3 +216,32 @@
   align-items: center;
   gap: 7px;
 }
+
+.receipt-list-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding: 0 18px 16px;
+}
+.receipt-list-filters label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #42556d;
+  font-size: 12px;
+  font-weight: 600;
+}
+.receipt-list-filters label:first-child { flex: 0 1 240px; }
+.receipt-list-filters input,
+.receipt-list-filters select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #d0d9e4;
+  border-radius: 7px;
+  background: #fff;
+  color: #17253b;
+}
+.receipt-list-filters button { min-height: 38px; }
+.receipt-list-filters .form-error { flex-basis: 100%; }

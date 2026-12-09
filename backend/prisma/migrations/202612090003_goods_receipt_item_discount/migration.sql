@@ -1,0 +1,1 @@
+ALTER TABLE "GoodsReceiptItem" ADD COLUMN "discountBps" INTEGER NOT NULL DEFAULT 0 CHECK ("discountBps" BETWEEN 0 AND 10000);

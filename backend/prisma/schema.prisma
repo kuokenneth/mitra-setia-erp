@@ -457,6 +457,7 @@ model GoodsReceipt {
   deliveryNoteFileName    String?
   deliveryNoteMimeType    String?
   deliveryNoteSize        Int?
+  discount                Int                   @default(0)
   notes                   String?
   supplierInvoiceNumber   String?
   supplierInvoiceDate     DateTime?
@@ -570,6 +571,7 @@ model GoodsReceiptItem {
   condition           String            @default("GOOD")
   originalUnitPrice   Float?
   originalAmount      Int?
+  discountBps         Int               @default(0)
   purchaseUnit        String?
   priceSource         String?
   currency            String            @default("IDR")

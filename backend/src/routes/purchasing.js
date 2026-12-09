@@ -424,24 +424,50 @@ router.get("/receipts/monthly/print", async (req, res) => {
     body: `<p class="muted receipt-report-note">Nilai bersih dihitung dari jumlah diterima dikurangi retur, dengan harga saat penerimaan atau harga PO. Nilai ini sebelum penyesuaian tagihan.</p><div class="receipt-slips">${sections}</div>`,
   }));
 });
+function receiptPriceTable(receipts) {
+  let subtotal = 0;
+  let itemDiscounts = 0;
+  const items = receipts.flatMap(receipt => receipt.items);
+  const rows = items.map((row, index) => {
+    const item = row.purchaseOrderItem.item;
+    const price = row.originalUnitPrice ?? row.purchaseOrderItem.unitPrice;
+    const amount = row.originalAmount ?? Math.round(row.qty * (price ?? 0));
+    const discountBps = row.discountBps ?? 0;
+    const itemDiscount = Math.round(amount * discountBps / 10000);
+    subtotal += amount;
+    itemDiscounts += itemDiscount;
+    return `<tr><td class="center">${index + 1}</td><td>${esc(item.sku)}</td><td>${esc(item.name)}</td><td class="right">${fmtNum(row.qty)}</td><td>${esc(row.purchaseUnit || item.unit)}</td><td class="right">${money(price ?? 0)}</td><td class="right">${fmtNum(discountBps / 100)}%</td><td class="right">${money(amount - itemDiscount)}</td></tr>`;
+  }).join("");
+  const discount = receipts.reduce((sum, receipt) => sum + (receipt.discount ?? 0), 0);
+  const total = subtotal - itemDiscounts - discount;
+  const ppn = Math.round(total * 11 / 111);
+  const summary = [
+    ["Subtotal", subtotal],
+    ["Diskon barang", -itemDiscounts],
+    ["Diskon tambahan", -discount],
+    ["Harga sebelum PPN", total - ppn],
+    ["PPN", ppn],
+    ["Total akhir", total],
+  ].map(([label, value]) => `<tr><th colspan="7" scope="row" class="right">${label}</th><td class="right">${money(value || 0)}</td></tr>`).join("");
+  return `<table><thead><tr><th>No</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th class="right">Harga/Unit</th><th class="right">Diskon</th><th class="right">Total</th></tr></thead><tbody>${rows}</tbody><tfoot>${summary}</tfoot></table>`;
+}
+
 router.get("/receipts/group/print", async (req, res) => {
   const ids = [...new Set(String(req.query.ids || "").split(",").map(id => id.trim()).filter(Boolean))];
   if (!ids.length) return res.status(400).json({ error: "Penerimaan barang wajib dipilih" });
   const receipts = await prisma.goodsReceipt.findMany({
     where: { id: { in: ids } },
-    include: { purchaseOrder: { include: { supplier: true } }, location: true, createdBy: { select: { name: true } }, items: { include: { purchaseOrderItem: { include: { item: true } } } } },
+    include: { purchaseOrder: { include: { supplier: true } }, items: { include: { purchaseOrderItem: { include: { item: true } } } } },
     orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
   });
   if (receipts.length !== ids.length) return res.status(404).json({ error: "Sebagian penerimaan barang tidak ditemukan" });
   if (new Set(receipts.map(receipt => receipt.purchaseOrder.supplierId)).size !== 1) return res.status(400).json({ error: "Penerimaan gabungan harus berasal dari supplier yang sama" });
   const first = receipts[0];
-  const rows = receipts.flatMap(receipt => receipt.items.map(item => ({ receipt, item }))).map((row, index) => `<tr><td class="center">${index + 1}</td><td>${esc(row.receipt.number)}<br><span class="muted">${esc(row.receipt.purchaseOrder.number)}</span></td><td>${esc(row.item.purchaseOrderItem.item.sku)}</td><td>${esc(row.item.purchaseOrderItem.item.name)}</td><td class="right">${fmtNum(row.item.qty)}</td><td>${esc(row.item.purchaseOrderItem.item.unit)}</td><td>${esc(row.item.condition)}</td></tr>`).join("");
-  const receiptDetails = receipts.map(receipt => `<tr><td>${esc(receipt.number)}</td><td>${fmtDate(receipt.receivedAt, true)}</td><td>${esc(receipt.purchaseOrder.number)}</td><td>${esc(receipt.location.name)}</td><td>${esc(receipt.createdBy?.name || "-")}</td></tr>`).join("");
   sendPrintable(res, documentHtml({
     title: "BUKTI PENERIMAAN BARANG",
     subtitle: `Surat jalan ${esc(first.deliveryNote || "-")}`,
     meta: `Tanggal terima: ${fmtDate(first.receivedAt, true)}<br>${receipts.length} penerimaan · ${new Set(receipts.map(receipt => receipt.purchaseOrderId)).size} PO`,
-    body: `<div class="summary"><div class="box">Supplier<b>${esc(first.purchaseOrder.supplier.name)}</b></div><div class="box">Surat jalan<b>${esc(first.deliveryNote || "-")}</b></div><div class="box">Bukti penerimaan<b>${esc(first.deliveryNoteFileName || "Foto tersimpan")}</b></div></div><table><thead><tr><th>No</th><th>GR / PO</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th>Kondisi</th></tr></thead><tbody>${rows}</tbody></table><h3>Rincian penerimaan</h3><table><thead><tr><th>Nomor GR</th><th>Tanggal</th><th>PO</th><th>Lokasi</th><th>Penerima</th></tr></thead><tbody>${receiptDetails}</tbody></table><table><tbody><tr><th style="width:28%">Catatan</th><td>${esc(receipts.map(receipt => receipt.notes).filter(Boolean).join(" · ") || "-")}</td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
+    body: `<div class="summary"><div class="box">Supplier<b>${esc(first.purchaseOrder.supplier.name)}</b></div><div class="box">Surat jalan<b>${esc(first.deliveryNote || "-")}</b></div><div class="box">Bukti penerimaan<b>${esc(first.deliveryNoteFileName || "Foto tersimpan")}</b></div></div>${receiptPriceTable(receipts)}<table><tbody><tr><th style="width:28%">Catatan</th><td>${esc(receipts.map(receipt => receipt.notes).filter(Boolean).join(" · ") || "-")}</td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
   }));
 });
 router.get("/receipts/:id/print", async (req, res) => {
@@ -450,12 +476,11 @@ router.get("/receipts/:id/print", async (req, res) => {
     include: { purchaseOrder: { include: { supplier: true } }, location: true, createdBy: { select: { name: true } }, items: { include: { purchaseOrderItem: { include: { item: true } } } } },
   });
   if (!receipt) return res.status(404).json({ error: "Penerimaan barang tidak ditemukan" });
-  const rows = receipt.items.map((row, index) => `<tr><td class="center">${index + 1}</td><td>${esc(row.purchaseOrderItem.item.sku)}</td><td>${esc(row.purchaseOrderItem.item.name)}</td><td class="right">${fmtNum(row.qty)}</td><td>${esc(row.purchaseOrderItem.item.unit)}</td><td>${esc(row.condition)}</td></tr>`).join("");
   sendPrintable(res, documentHtml({
     title: "BUKTI PENERIMAAN BARANG",
     subtitle: receipt.number,
     meta: `Tanggal terima: ${fmtDate(receipt.receivedAt, true)}<br>PO: ${esc(receipt.purchaseOrder.number)}`,
-    body: `<div class="summary"><div class="box">Supplier<b>${esc(receipt.purchaseOrder.supplier.name)}</b></div><div class="box">Lokasi penerimaan<b>${esc(receipt.location.name)}</b></div><div class="box">Penerima<b>${esc(receipt.createdBy?.name || "-")}</b></div></div><table><thead><tr><th>No</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th>Kondisi</th></tr></thead><tbody>${rows}</tbody></table><table><tbody><tr><th style="width:28%">Surat jalan supplier</th><td>${esc(receipt.deliveryNote || "-")}</td></tr><tr><th>Bukti surat penerimaan</th><td>${receipt.deliveryNoteProofUrl ? esc(receipt.deliveryNoteFileName || "Foto bukti tersimpan") : "-"}</td></tr><tr><th>Catatan</th><td>${esc(receipt.notes || "-")}</td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
+    body: `<div class="summary"><div class="box">Supplier<b>${esc(receipt.purchaseOrder.supplier.name)}</b></div><div class="box">Lokasi penerimaan<b>${esc(receipt.location.name)}</b></div><div class="box">Penerima<b>${esc(receipt.createdBy?.name || "-")}</b></div></div>${receiptPriceTable([receipt])}<table><tbody><tr><th style="width:28%">Surat jalan supplier</th><td>${esc(receipt.deliveryNote || "-")}</td></tr><tr><th>Bukti surat penerimaan</th><td>${receipt.deliveryNoteProofUrl ? esc(receipt.deliveryNoteFileName || "Foto bukti tersimpan") : "-"}</td></tr><tr><th>Catatan</th><td>${esc(receipt.notes || "-")}</td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
   }));
 });
 router.get("/bills/:id/receipt-print", async (req, res) => {
@@ -918,6 +943,7 @@ async function createGoodsReceipt(tx, payload, userId) {
     if (invoiceDate && Number.isNaN(invoiceDate.getTime())) throw new Error("Tanggal invoice supplier tidak valid");
     const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
     let receiptSubtotal = 0;
+    let documentSubtotal = 0;
     for (const row of items) {
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);
@@ -928,9 +954,14 @@ async function createGoodsReceipt(tx, payload, userId) {
       const unitPrice = fixedRetreadPrice ? PERSAUDARAAN_RETREAD_PRICE : totalAmount == null ? roundUnitPrice(row.unitPrice) : totalAmount / qty;
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) throw new Error(`${poi.item.name}: harga satuan sementara wajib lebih dari Rp0`);
       const lineAmount = totalAmount ?? Math.round(qty * unitPrice);
+      const discountBps = row.discountBps ?? 0;
+      if (!Number.isInteger(discountBps) || discountBps < 0 || discountBps > 10000) {
+        throw new Error(`${poi.item.name}: diskon barang harus antara 0% dan 100%, maksimal dua angka desimal`);
+      }
+      documentSubtotal += lineAmount - Math.round(lineAmount * discountBps / 10000);
       receiptSubtotal += totalAmount ?? qty * unitPrice;
       poi.unitPrice = unitPrice;
-      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
+      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
       const batch = await tx.inventoryBatch.create({ data: { itemId: poi.itemId, locationId, goodsReceiptId: rec.id, goodsReceiptItemId: receiptItem.id, purchaseOrderItemId: poi.id, receivedQty: qty, remainingQty: qty, unitPrice: poi.unitPrice, receivedAt: rec.receivedAt } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, create: { itemId: poi.itemId, locationId, qty }, update: { qty: { increment: qty } } });
       await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: lineAmount, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
@@ -1024,12 +1055,45 @@ async function createGoodsReceipt(tx, payload, userId) {
     const fullyReceived = all.every(i => i.receivedQty >= i.qty);
     const receiptValue = receiptSubtotal + (fullyReceived ? Number(po.tax) + Number(po.shippingCost) - Number(po.discount) : 0);
     if (receiptValue > 0) await postJournal(tx, { date: rec.receivedAt, description: `${directToTruck ? "Pembelian langsung armada" : "Penerimaan barang"} ${rec.number}`, sourceType: "GOODS_RECEIPT", sourceId: rec.id, createdById: userId, lines: [{ code: directToTruck ? SYSTEM_ACCOUNTS.EXPENSE : SYSTEM_ACCOUNTS.INVENTORY, debit: receiptValue }, { code: SYSTEM_ACCOUNTS.AP, credit: receiptValue }] });
-    await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } }); return rec;
+    await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } });
+    return { receipt: rec, subtotal: documentSubtotal };
+}
+
+async function saveReceiptDiscount(tx, entries, discount) {
+  const receipts = entries.map(entry => entry.receipt);
+  if (discount === 0) return receipts;
+  const subtotal = entries.reduce((sum, entry) => sum + entry.subtotal, 0);
+  if (discount > subtotal) throw new Error("Diskon tambahan tidak boleh melebihi subtotal setelah diskon barang");
+
+  // Allocate differences between cumulative shares so rounding preserves the full discount.
+  let runningSubtotal = 0;
+  let allocated = 0;
+  for (const [index, entry] of entries.entries()) {
+    runningSubtotal += entry.subtotal;
+    const share = Math.round(discount * (runningSubtotal / subtotal));
+    const amount = share - allocated;
+    allocated = share;
+    if (amount > 0) {
+      receipts[index] = await tx.goodsReceipt.update({ where: { id: entry.receipt.id }, data: { discount: amount } });
+    }
+  }
+  return receipts;
+}
+
+function parseReceiptDiscount(value = 0) {
+  if (!Number.isInteger(value) || value < 0 || value > 2147483647) {
+    throw new Error("Diskon harus berupa nominal rupiah bulat antara Rp0 dan Rp2.147.483.647");
+  }
+  return value;
 }
 
 router.post("/receipts", async (req, res) => {
   try {
-    const receipt = await prisma.$transaction(tx => createGoodsReceipt(tx, req.body, req.user.id), { timeout: 30000 });
+    const discount = parseReceiptDiscount(req.body.discount);
+    const [receipt] = await prisma.$transaction(async tx => {
+      const entry = await createGoodsReceipt(tx, req.body, req.user.id);
+      return saveReceiptDiscount(tx, [entry], discount);
+    }, { timeout: 30000 });
     res.json({ ok: true, receipt });
   } catch (e) {
     res.status(400).json({ error: e.message || "Gagal menerima barang" });
@@ -1038,6 +1102,7 @@ router.post("/receipts", async (req, res) => {
 
 router.post("/receipts/batch", async (req, res) => {
   try {
+    const discount = parseReceiptDiscount(req.body.discount);
     const entries = Array.isArray(req.body.receipts) ? req.body.receipts : [];
     if (!entries.length) throw new Error("Pilih minimal satu Purchase Order untuk diterima");
     const ids = [...new Set(entries.map(entry => String(entry.purchaseOrderId || "")).filter(Boolean))];
@@ -1050,7 +1115,7 @@ router.post("/receipts/batch", async (req, res) => {
       for (const entry of entries) {
         created.push(await createGoodsReceipt(tx, { ...req.body, purchaseOrderId: entry.purchaseOrderId, items: entry.items, receipts: undefined }, req.user.id));
       }
-      return created;
+      return saveReceiptDiscount(tx, created, discount);
     }, { timeout: 30000 });
     res.json({ ok: true, receipts });
   } catch (e) {
