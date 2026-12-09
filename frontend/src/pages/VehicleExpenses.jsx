@@ -153,6 +153,7 @@ export default function VehicleExpenses() {
   const [year, month] = period.split("-");
   const query = new URLSearchParams({ truckId, month: period, view, category, q: search }).toString();
   const report = result?.query === query ? result.data : null;
+  const previousPeriod = report?.trend.at(-2)?.month;
   const loading = Boolean(truckId && period && (result?.query !== query || q.trim() !== search));
   const reportError = !loading && result?.query === query ? result.error : "";
 
@@ -233,7 +234,8 @@ export default function VehicleExpenses() {
           {months.map((name, index) => <option key={name} value={String(index + 1).padStart(2, "0")}>{name}</option>)}
         </ReportSelect>
         <ReportSelect label="Tahun" value={year} onChange={value => setPeriod(`${value}-${month}`)}>
-          {options.years.map(value => <option key={value}>{value}</option>)}
+          {[...new Set([...options.years, Number(year)])].sort((a, b) => b - a)
+            .map(value => <option key={value}>{value}</option>)}
         </ReportSelect>
         <ReportSelect label="Jenis laporan" value={view} onChange={value => { setView(value); setCategory(""); }}>
           {options.views.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -261,7 +263,9 @@ export default function VehicleExpenses() {
       </Card>
       <div className="ve-stats">
         <StatCard label="Bulan terpilih" value={rupiah(report.total)} />
-        <StatCard label="Bulan sebelumnya" value={rupiah(report.previous)} />
+        <StatCard label="Bulan sebelumnya" value={rupiah(report.previous)}
+          sub={previousPeriod ? "Lihat transaksi bulan sebelumnya" : undefined}
+          onClick={previousPeriod ? () => { setPeriod(previousPeriod); setHideEmpty(true); } : undefined} />
         <StatCard label="Perubahan bulanan" value={report.change == null ? "—" : `${report.change > 0 ? "+" : ""}${number.format(report.change)}%`} sub={report.change == null ? "Total bulan sebelumnya Rp0" : undefined} />
         <StatCard label="Jumlah transaksi" value={number.format(report.count)} />
         <StatCard label="Rata-rata per hari kalender" value={rupiah(report.average)} />
