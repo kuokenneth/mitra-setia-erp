@@ -773,6 +773,7 @@ model ReceivablePayment {
   invoice     Invoice                 @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   amount      Int
   pph23Amount Int                     @default(0)
+  pph23Confirmed Boolean              @default(false)
   claimAmount Int                     @default(0)
   adminFee    Int                     @default(0)
   method      ReceivablePaymentMethod @default(BANK_TRANSFER)

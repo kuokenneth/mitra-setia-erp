@@ -190,3 +190,5 @@
   .erp-frame { margin: 0 !important; }
 }
 @media (prefers-reduced-motion: reduce) { .erp-sidebar, .erp-frame, .erp-drawer, .erp-drawer-backdrop, .erp-menu { animation: none !important; transition: none !important; } }
+
+.erp-nav:not(.is-compact) .erp-nav-link--child { padding-inline-start: 1.75rem; }

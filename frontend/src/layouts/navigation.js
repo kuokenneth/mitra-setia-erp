@@ -30,6 +30,7 @@ export function buildNavigation(role) {
     { label: "Bengkel & Pembelian", icon: FiTool, items: workshop },
     { label: "Keuangan", icon: FiDollarSign, items: [
       { to: "/expenses", label: "Pengeluaran", icon: FiDollarSign },
+      ...(isOwnerAdmin || isStaff ? [{ to: "/expenses/vehicle", label: "Pengeluaran per Mobil", icon: FiTruck, child: true }] : []),
       { to: "/receivables", label: "Piutang", icon: FiCreditCard },
       ...(isOwnerAdmin || isStaff ? [{ to: "/fleet-profitability", label: "Profit Armada", icon: FiPieChart }] : []),
       ...(isOwnerAdmin ? [{ to: "/accounting", label: "Akuntansi", icon: FiBookOpen }] : []),
@@ -52,6 +53,7 @@ export function buildBottomNav(role) {
 }
 
 const DETAIL_ROUTES = [
+  [/^\/expenses\/vehicle$/, ["Keuangan", { label: "Pengeluaran", to: "/expenses" }, "Pengeluaran per Mobil"]],
   [/^\/orders\/new$/, ["Operasional", { label: "Pesanan", to: "/orders" }, "Pesanan Baru"]],
   [/^\/orders\/[^/]+$/, ["Operasional", { label: "Pesanan", to: "/orders" }, "Detail Pesanan"]],
   [/^\/trips\/[^/]+$/, ["Operasional", { label: "Perjalanan", to: "/trips" }, "Detail Perjalanan"]],

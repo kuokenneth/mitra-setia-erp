@@ -99,14 +99,31 @@ async function nextInvoiceNumber(tx, prefix) {
   return nextDailyNumber(tx, "invoice", prefix);
 }
 
+function proportionalPph23(invoice, paid) {
+  return Math.min(invoice.discount, Math.round(invoice.discount * paid / Math.max(1, invoice.total)));
+}
+
+function settledPph23(invoice) {
+  const legacyPayments = invoice.payments.filter(payment => !payment.pph23Confirmed);
+  const legacyPaid = legacyPayments.reduce((sum, payment) => sum + payment.amount, 0);
+  const legacyPph23 = legacyPayments.reduce((sum, payment) => sum + payment.pph23Amount, 0);
+  const confirmedPph23 = invoice.payments.reduce((sum, payment) => sum + (payment.pph23Confirmed ? payment.pph23Amount : 0), 0);
+  // Older records may omit withholding, so retain their proportional fallback.
+  return confirmedPph23 + Math.max(legacyPph23, proportionalPph23(invoice, legacyPaid));
+}
+
+function paymentPph23(invoice, payment) {
+  return payment.pph23Confirmed ? payment.pph23Amount : Math.max(payment.pph23Amount, proportionalPph23(invoice, payment.amount));
+}
+
+function suggestedPph23(invoice, paymentAmount, balance) {
+  const remaining = Math.max(0, invoice.discount - settledPph23(invoice));
+  return paymentAmount === balance ? remaining : Math.min(remaining, proportionalPph23(invoice, paymentAmount));
+}
+
 function summarize(invoice) {
   const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
-  const recordedPph23 = invoice.payments.reduce((sum, payment) => sum + Number(payment.pph23Amount || 0), 0);
-  // Payments created before deduction fields existed have pph23Amount = 0.
-  // Infer the settled PPh 23 proportionally from the invoice so their cash
-  // value remains accurate without mutating historical payment records.
-  const inferredPph23 = Math.min(Number(invoice.discount || 0), Math.round(Number(invoice.discount || 0) * paid / Math.max(1, Number(invoice.total || 0))));
-  const pph23Paid = Math.max(recordedPph23, inferredPph23);
+  const pph23Paid = settledPph23(invoice);
   const claimPaid = invoice.payments.reduce((sum, payment) => sum + Number(payment.claimAmount || 0), 0);
   const adminFeePaid = invoice.payments.reduce((sum, payment) => sum + Number(payment.adminFee || 0), 0);
   const cashReceived = Math.max(0, paid - pph23Paid - claimPaid - adminFeePaid);
@@ -347,8 +364,7 @@ router.get("/payments/:id/voucher-print", async (req, res) => {
   });
   if (!payment) return res.status(404).send("Penerimaan kas tidak ditemukan");
   const method = payment.method === "CASH" ? "Tunai" : payment.method === "BANK_TRANSFER" ? "Transfer bank" : "Lainnya";
-  const inferredPph23 = Math.min(Number(payment.invoice.discount || 0), Math.round(Number(payment.invoice.discount || 0) * payment.amount / Math.max(1, payment.invoice.total)));
-  const pph23Amount = Math.max(Number(payment.pph23Amount || 0), inferredPph23);
+  const pph23Amount = paymentPph23(payment.invoice, payment);
   const netReceived = Math.max(0, payment.amount - pph23Amount - payment.claimAmount - payment.adminFee);
   const deductions = [`Dibayar: ${money(payment.amount)}`, pph23Amount && `PPh 23: -${money(pph23Amount)}`, payment.claimAmount && `Klaim: -${money(payment.claimAmount)}`, payment.adminFee && `Biaya admin: -${money(payment.adminFee)}`].filter(Boolean).join(" · ");
   sendPrintable(res, cashVoucherHtml({ type: "IN", number: payment.number, date: payment.receivedAt, party: payment.invoice.customerName, amount: netReceived, purpose: `Pembayaran invoice ${payment.invoice.number}`, method, notes: [deductions, payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [payment.invoice.customerName, payment.createdBy?.name, payment.createdBy?.name, ""] }));
@@ -382,7 +398,7 @@ router.get("/cash-receipts/vouchers-print", async (req, res) => {
     ]);
     const methodLabel = method => method === "CASH" ? "Tunai" : method === "BANK_TRANSFER" ? "Transfer bank" : "Lainnya";
     const vouchers = [
-      ...customerPayments.map(payment => { const inferredPph = Math.min(Number(payment.invoice.discount || 0), Math.round(Number(payment.invoice.discount || 0) * payment.amount / Math.max(1, payment.invoice.total))); const pph = Math.max(Number(payment.pph23Amount || 0), inferredPph); const net = Math.max(0, payment.amount - pph - payment.claimAmount - payment.adminFee); const detail = [`Dibayar: ${money(payment.amount)}`, pph && `PPh 23: -${money(pph)}`, payment.claimAmount && `Klaim: -${money(payment.claimAmount)}`, payment.adminFee && `Biaya admin: -${money(payment.adminFee)}`].filter(Boolean).join(" · "); return { type: "IN", number: payment.number, date: payment.receivedAt, party: payment.invoice.customerName, amount: net, purpose: `Pembayaran invoice ${payment.invoice.number}`, method: methodLabel(payment.method), notes: [detail, payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [payment.invoice.customerName, payment.createdBy?.name, payment.createdBy?.name, ""] }; }),
+      ...customerPayments.map(payment => { const pph = paymentPph23(payment.invoice, payment); const net = Math.max(0, payment.amount - pph - payment.claimAmount - payment.adminFee); const detail = [`Dibayar: ${money(payment.amount)}`, pph && `PPh 23: -${money(pph)}`, payment.claimAmount && `Klaim: -${money(payment.claimAmount)}`, payment.adminFee && `Biaya admin: -${money(payment.adminFee)}`].filter(Boolean).join(" · "); return { type: "IN", number: payment.number, date: payment.receivedAt, party: payment.invoice.customerName, amount: net, purpose: `Pembayaran invoice ${payment.invoice.number}`, method: methodLabel(payment.method), notes: [detail, payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [payment.invoice.customerName, payment.createdBy?.name, payment.createdBy?.name, ""] }; }),
       ...employeePayments.map(payment => { const name = payment.employee?.name || payment.employee?.email || payment.employeeParty?.name || "-"; return { type: "IN", number: payment.number, date: payment.receivedAt, party: name, amount: payment.amount, purpose: "Pembayaran piutang karyawan", method: methodLabel(payment.method), notes: [payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [name, payment.createdBy?.name, payment.createdBy?.name, ""] }; }),
     ].sort((a, b) => new Date(a.date) - new Date(b.date));
     const period = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", month: "long", year: "numeric" }).format(start);
@@ -1023,14 +1039,13 @@ router.post("/payments/batch", async (req, res) => {
         if (paymentAmount > balance) throw new Error(`Pembayaran ${invoice.number} melebihi sisa piutang`);
         const claimAmount = amount(input.claimAmount || 0, `Klaim ${invoice.number}`);
         const adminFee = amount(input.adminFee || 0, `Biaya administrasi ${invoice.number}`);
-        const recordedPph23 = invoice.payments.reduce((sum, payment) => sum + Number(payment.pph23Amount || 0), 0);
-        const usedPph23 = Math.max(recordedPph23, Math.min(Number(invoice.discount || 0), Math.round(Number(invoice.discount || 0) * paid / Math.max(1, invoice.total))));
-        const remainingPph23 = Math.max(0, Number(invoice.discount || 0) - usedPph23);
-        const pph23Amount = paymentAmount === balance ? remainingPph23 : Math.min(remainingPph23, Math.round(Number(invoice.discount || 0) * paymentAmount / Math.max(1, invoice.total)));
+        const pph23Amount = input.pph23Amount == null || input.pph23Amount === ""
+          ? suggestedPph23(invoice, paymentAmount, balance)
+          : amount(input.pph23Amount, "PPh 23");
         const netReceived = paymentAmount - pph23Amount - claimAmount - adminFee;
         if (netReceived < 0) throw new Error(`Total potongan ${invoice.number} melebihi nilai pembayaran`);
         const number = await nextNumber(tx, "receivablePayment", "RCV");
-        const payment = await tx.receivablePayment.create({ data: { number, invoiceId: invoice.id, amount: paymentAmount, pph23Amount, claimAmount, adminFee, method, reference: req.body.reference?.trim() || null, notes: req.body.notes?.trim() || null, receivedAt, createdById: req.user.id } });
+        const payment = await tx.receivablePayment.create({ data: { number, invoiceId: invoice.id, amount: paymentAmount, pph23Amount, pph23Confirmed: true, claimAmount, adminFee, method, reference: req.body.reference?.trim() || null, notes: req.body.notes?.trim() || null, receivedAt, createdById: req.user.id } });
         const deductions = claimAmount + adminFee;
         await postJournal(tx, { date: payment.receivedAt, description: `Penerimaan gabungan ${payment.number}`, sourceType: "CUSTOMER_PAYMENT", sourceId: payment.id, createdById: req.user.id, lines: [
           { code: cashCode(payment.method), debit: netReceived },
@@ -1060,15 +1075,14 @@ router.post("/invoices/:id/payments", async (req, res) => {
       const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
       const balance = invoice.total - paid;
       if (paymentAmount > balance) throw new Error("Pembayaran melebihi sisa piutang");
-      const recordedPph23 = invoice.payments.reduce((sum, payment) => sum + Number(payment.pph23Amount || 0), 0);
-      const usedPph23 = Math.max(recordedPph23, Math.min(Number(invoice.discount || 0), Math.round(Number(invoice.discount || 0) * paid / Math.max(1, invoice.total))));
-      const remainingPph23 = Math.max(0, Number(invoice.discount || 0) - usedPph23);
-      const pph23Amount = paymentAmount === balance ? remainingPph23 : Math.min(remainingPph23, Math.round(Number(invoice.discount || 0) * paymentAmount / Math.max(1, invoice.total)));
+      const pph23Amount = req.body.pph23Amount == null || req.body.pph23Amount === ""
+        ? suggestedPph23(invoice, paymentAmount, balance)
+        : amount(req.body.pph23Amount, "PPh 23");
       const netReceived = paymentAmount - pph23Amount - claimAmount - adminFee;
       if (netReceived < 0) throw new Error("Total PPh 23, klaim, dan biaya administrasi tidak boleh melebihi pembayaran");
       const number = await nextNumber(tx, "receivablePayment", "RCV");
       const payment = await tx.receivablePayment.create({ data: {
-        number, invoiceId: invoice.id, amount: paymentAmount, pph23Amount, claimAmount, adminFee, method: req.body.method || "BANK_TRANSFER",
+        number, invoiceId: invoice.id, amount: paymentAmount, pph23Amount, pph23Confirmed: true, claimAmount, adminFee, method: req.body.method || "BANK_TRANSFER",
         reference: req.body.reference?.trim() || null, notes: req.body.notes?.trim() || null,
         receivedAt: req.body.receivedAt ? new Date(req.body.receivedAt) : new Date(), createdById: req.user.id,
       } });

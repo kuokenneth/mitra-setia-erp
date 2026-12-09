@@ -16,6 +16,7 @@ const inventoryRoutes = require("./routes/inventory");
 const maintenanceRoutes = require("./routes/maintenance");
 const ordersRoutes = require("./routes/orders");
 const expensesRoutes = require("./routes/expenses");
+const vehicleExpensesRoutes = require("./routes/vehicleExpenses");
 const uploadsRoutes = require("./routes/uploads"); // <-- keep for POST upload API
 const tripsRouter = require("./routes/trips");
 const dispatchRouter = require("./routes/dispatch");
@@ -125,6 +126,7 @@ app.use("/trucks", truckRoutes);
 app.use("/inventory", inventoryRoutes);
 app.use("/maintenance", maintenanceRoutes);
 app.use("/orders", ordersRoutes);
+app.use("/expenses/vehicle", vehicleExpensesRoutes);
 app.use("/expenses", expensesRoutes);
 app.use("/purchasing", purchasingRoutes);
 app.use("/price-analytics", require("./routes/priceAnalytics"));

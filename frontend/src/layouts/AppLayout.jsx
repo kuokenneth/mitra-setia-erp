@@ -19,7 +19,7 @@ function NavItem({ item, compact, onNavigate }) {
   const Icon = item.icon;
   return (
     <NavLink to={item.to} onClick={onNavigate} title={compact ? item.label : undefined} data-testid={testId(item.label)}
-      className={({ isActive }) => `erp-nav-link${isActive || isActivePath(location.pathname, item.to) ? " is-active" : ""}`}>
+      className={({ isActive }) => `erp-nav-link${item.child ? " erp-nav-link--child" : ""}${isActive || isActivePath(location.pathname, item.to) ? " is-active" : ""}`}>
       <Icon aria-hidden="true" />{compact ? <span className="ui-sr">{item.label}</span> : <span>{item.label}</span>}
     </NavLink>
   );

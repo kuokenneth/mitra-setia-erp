@@ -1,0 +1,63 @@
+.ve-page, .ve-page .ui-card, .ve-page .ui-card__body { min-width: 0; }
+.ve-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.ve-filters, .ve-stats, .ve-charts { display: grid; gap: .75rem; }
+.ve-filters { grid-template-columns: minmax(11rem, 1.4fr) repeat(2, minmax(6rem, .7fr)) repeat(3, minmax(9rem, 1fr)); }
+.ve-filters select, .ve-filters input { width: 100%; min-width: 0; }
+.ve-filters .ui-field { min-width: 0; }
+.ve-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ve-stats .ui-stat__value { overflow-wrap: anywhere; }
+.ve-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.ve-daily { grid-column: 1 / -1; }
+.ve-note, .ve-page small { color: var(--ms-muted-fg, #596b62); }
+.ve-note { margin: .75rem 0 0; }
+.ve-error { color: #9f2330; }
+.ve-identity { display: flex; gap: .75rem 2rem; flex-wrap: wrap; }
+.ve-identity strong { display: block; }
+.ve-picker { position: relative; min-width: 0; }
+.ve-picker summary { display: flex; align-items: center; justify-content: space-between; gap: .25rem; cursor: pointer; }
+.ve-picker summary svg { flex: none; }
+.ve-picker summary::-webkit-details-marker { display: none; }
+.ve-picker-menu { position: absolute; z-index: 10; inset: calc(100% + .25rem) 0 auto; padding: .5rem; border: 1px solid var(--ms-border, #d8e4dc); border-radius: .625rem; background: var(--ms-surface, white); box-shadow: 0 8px 24px #17251e22; }
+.ve-picker-options { max-height: 12rem; overflow-y: auto; margin-top: .25rem; }
+.ve-picker-options button { display: block; width: 100%; text-align: left; min-height: 2.75rem; padding: .4rem; color: inherit; border: 0; border-radius: .35rem; background: transparent; cursor: pointer; }
+.ve-picker-options button:hover, .ve-picker-options button[aria-pressed=true] { background: #eaf4ee; color: #164b2e; }
+.ve-picker-options small { display: block; }
+.ve-chart-scroll, .ve-table-scroll { overflow: auto; overscroll-behavior-inline: contain; }
+.ve-bars { display: flex; gap: .35rem; min-width: max-content; padding: 0; margin: 0; list-style: none; }
+.ve-bars li { flex: 1; min-width: 1.3rem; display: grid; gap: .3rem; text-align: center; }
+.ve-bar-track { height: 7rem; display: flex; flex-direction: column; justify-content: end; background: #edf3ef; border-radius: .3rem; }
+.ve-bar-track i { display: block; background: #127349; border-radius: .3rem; }
+.ve-bar-track.is-negative i { background: #a54658; }
+.ve-donut { display: grid; place-items: center; width: 8rem; aspect-ratio: 1; border-radius: 50%; margin: 0 auto 1rem; }
+.ve-donut::after { content: ""; width: 60%; aspect-ratio: 1; border-radius: 50%; background: var(--ms-surface, white); }
+.ve-legend { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .4rem; }
+.ve-legend li { display: grid; grid-template-columns: .6rem 1fr auto; align-items: baseline; gap: .5rem; }
+.ve-legend i { width: .6rem; aspect-ratio: 1; border-radius: 50%; }
+.ve-checkbox { display: flex; align-items: center; gap: .35rem; }
+.ve-table-scroll { max-height: min(65vh, 44rem); }
+.ve-table { width: 100%; min-width: 65rem; border-collapse: separate; border-spacing: 0; text-align: left; font-size: .875rem; }
+.ve-table th, .ve-table td { padding: .55rem .65rem; border-bottom: 1px solid var(--ms-border, #d8e4dc); }
+.ve-table td { overflow-wrap: anywhere; max-width: 17rem; }
+.ve-table thead th, .ve-table tfoot th, .ve-table tfoot td { position: sticky; z-index: 1; background: #eaf4ee; color: #164b2e; font-weight: 700; }
+.ve-table thead th { top: 0; }
+.ve-table tfoot th, .ve-table tfoot td { bottom: 0; }
+.ve-subtotal { background: var(--ms-muted, #f4f8f5); font-weight: 600; }
+.ve-money { white-space: nowrap; text-align: right; }
+.ve-detail { display: grid; gap: .65rem; overflow-wrap: anywhere; }
+.ve-detail dt { font-weight: 600; }
+.ve-detail dd { margin: .2rem 0 0; }
+.ve-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1200px) {
+  .ve-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ve-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+  .ve-filters, .ve-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ve-charts { grid-template-columns: minmax(0, 1fr); }
+  .ve-page .ui-page-header, .ve-page .ui-card__head { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .ve-filters { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ve-filter-panel > .ui-card__body { padding-top: 16px; }

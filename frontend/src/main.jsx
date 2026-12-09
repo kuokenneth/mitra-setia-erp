@@ -24,6 +24,7 @@ import Inventory from "./pages/Inventory";
 import Maintenance from "./pages/Maintenance";
 import Orders from "./pages/Orders";
 import Expenses from "./pages/Expenses";
+import VehicleExpenses from "./pages/VehicleExpenses";
 import DriverHome from "./pages/DriverHome";
 import EditProfile from "./pages/EditProfile";
 import CreateDriver from "./pages/CreateDriver";
@@ -88,6 +89,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/audit-trail" element={<AuditTrail />} />
             <Route path="/maintenance" element={<Maintenance />} />
             <Route path="/expenses" element={<Expenses />} />
+            <Route path="/expenses/vehicle" element={<VehicleExpenses />} />
             <Route path="/orders" element={<Orders />} />
             <Route path="/orders/new" element={<OrderCreate />} />
             <Route path="/orders/:id" element={<OrderDetail />} />
