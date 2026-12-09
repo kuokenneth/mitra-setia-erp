@@ -33,8 +33,21 @@ test("monthly summary includes empty days, signed adjustments, and unpriced tran
   assert.equal(summarize("2024-03", []).change, null);
 });
 
+test("submitted expenses appear on their transaction date without affecting cash totals", () => {
+  const result = summarize("2026-12", [
+    { date: "2026-11-15", status: "SUBMITTED", amount: 100, category: "FUEL" },
+    { date: "2026-12-09", status: "SUBMITTED", amount: 70, category: "FUEL" },
+    { date: "2026-12-09", status: "PAID", amount: 50, category: "FUEL" },
+  ]);
+  assert.equal(result.days[8].rows.length, 2);
+  assert.equal(result.days[8].total, 50);
+  assert.equal(result.previous, 0);
+  assert.equal(result.total, 50);
+  assert.deepEqual(result.categories, [{ category: "FUEL", total: 50 }]);
+});
+
 const databaseUrl = process.env.VEHICLE_EXPENSES_TEST_DATABASE_URL;
-test("PostgreSQL counts canonical supplier payments once and excludes unapproved or void expenses", { skip: !databaseUrl }, async () => {
+test("PostgreSQL includes direct vehicle expenses and counts paid expenses, excluding voids", { skip: !databaseUrl }, async () => {
   const { randomUUID } = require("node:crypto");
   const { PrismaClient } = require("@prisma/client");
   const { loadReport } = require("../src/services/vehicleExpenses");
@@ -73,15 +86,18 @@ test("PostgreSQL counts canonical supplier payments once and excludes unapproved
       await tx.expense.createMany({ data: [
         { ...expense, status: "APPROVED" },
         { ...expense, truckId: null, status: "APPROVED" },
-        { ...expense, status: "PAID" },
+        { ...expense, tripId: null, status: "PAID" },
+        { ...expense, tripId: null, status: "SUBMITTED", amount: 70 },
         mirror, mirror,
       ] });
       const filters = { truckId: truck.id, month: "2024-02", category: "", q: "" };
       const cash = await loadReport(tx, { ...filters, view: "cash" });
       const inventory = await loadReport(tx, { ...filters, view: "inventory" });
       assert.equal(cash.days.at(-1).date, "2024-02-29");
-      assert.equal(cash.count, 3);
-      assert.equal(cash.total, 200);
+      assert.equal(cash.count, 5);
+      assert.equal(cash.total, 250);
+      const direct = cash.days.at(-1).rows.filter(row => row.source === "Pengeluaran langsung kendaraan");
+      assert.deepEqual(direct.map(row => row.status).sort(), ["PAID", "SUBMITTED"]);
       assert.equal(inventory.count, 1);
       assert.equal(inventory.total, 100);
       throw rollback;

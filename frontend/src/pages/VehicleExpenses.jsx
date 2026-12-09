@@ -1,12 +1,13 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FiChevronDown, FiDownload, FiFileText, FiPrinter, FiTruck } from "react-icons/fi";
+import { FiDownload, FiFileText, FiPrinter, FiTruck } from "react-icons/fi";
 import { api, API_BASE, getAccessToken, openPrintDocument } from "../api";
 import { openProtectedFile } from "../components/ProtectedFile";
 import { Button, Card, Modal, SelectField, StatCard } from "../ui";
 import "./VehicleExpenses.css";
 
 const route = "/expenses/vehicle";
+const statusLabels = { SUBMITTED: "Diajukan", PAID: "Dibayar", APPROVED: "Disetujui" };
 const currency = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const number = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
 const months = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat("id-ID", { month: "long" }).format(new Date(2020, index, 1)));
@@ -22,51 +23,30 @@ function truckType(truck) {
 
 function TruckPicker({ trucks, value, onChange }) {
   const [search, setSearch] = useState("");
-  const detailsRef = useRef(null);
-  const searchRef = useRef(null);
-  useEffect(() => {
-    const closeOutside = event => {
-      const picker = detailsRef.current;
-      if (picker?.open && !picker.contains(event.target)) picker.open = false;
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, []);
-  const selected = trucks.find(truck => truck.id === value);
+  const term = search.trim().toLowerCase().replaceAll(/\s/g, "");
   const matches = trucks.filter(truck =>
-    `${truck.plateNumber} ${truckType(truck)}`.toLowerCase().includes(search.trim().toLowerCase())
+    `${truck.plateNumber} ${truckType(truck)}`.toLowerCase().replaceAll(/\s/g, "").includes(term)
   );
-  return (
-    <div className="ui-field">
-      <span className="ui-field__label" id="vehicle-expense-plate">Nomor Polisi (BK)</span>
-      <details className="ve-picker" ref={detailsRef} onToggle={event => {
-        if (event.currentTarget.open) searchRef.current?.focus();
-      }} onBlur={event => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-      }} onKeyDown={event => {
-        if (event.key === "Escape") {
-          detailsRef.current.open = false;
-          detailsRef.current.querySelector("summary").focus();
-        }
+  const selected = trucks.find(truck => truck.id === value);
+  const choices = selected && !matches.some(truck => truck.id === value) ? [selected, ...matches] : matches;
+
+  return <div className="ve-truck-filter">
+    <label className="ui-field">
+      <span className="ui-field__label">Nomor Polisi (BK)</span>
+      <SelectField value={value} disabled={!trucks.length} onChange={event => {
+        onChange(event.target.value);
+        setSearch("");
       }}>
-        <summary className="ui-input" aria-labelledby="vehicle-expense-plate vehicle-expense-selected">
-          <span id="vehicle-expense-selected">{selected?.plateNumber || "Pilih kendaraan"}</span><FiChevronDown aria-hidden="true" />
-        </summary>
-        <div className="ve-picker-menu">
-          <input ref={searchRef} className="ui-input" type="search" aria-label="Cari nomor polisi" placeholder="Cari nomor polisi…" value={search} onChange={event => setSearch(event.target.value)} />
-          <div className="ve-picker-options">
-            {matches.map(truck => <button type="button" key={truck.id} aria-pressed={truck.id === value} onClick={() => {
-              onChange(truck.id);
-              setSearch("");
-              detailsRef.current.open = false;
-              detailsRef.current.querySelector("summary").focus();
-            }}>{truck.plateNumber} <small>{truckType(truck)}</small></button>)}
-            {!matches.length && <p>Kendaraan tidak ditemukan.</p>}
-          </div>
-        </div>
-      </details>
-    </div>
-  );
+        {!trucks.length && <option value="">Belum ada kendaraan</option>}
+        {choices.map(truck => <option key={truck.id} value={truck.id}>
+          {[truck.plateNumber, truckType(truck)].filter(Boolean).join(" · ")}
+        </option>)}
+      </SelectField>
+    </label>
+    <input className="ui-input" type="search" aria-label="Cari nomor polisi" placeholder="Cari nomor polisi…" value={search}
+      disabled={!trucks.length} onChange={event => setSearch(event.target.value)} />
+    {term && !matches.length && <small role="status">Nomor polisi tidak ditemukan.</small>}
+  </div>;
 }
 
 function ReportSelect({ label, value, onChange, children }) {
@@ -119,21 +99,21 @@ function Transactions({ report, hideEmpty, setHideEmpty, label, showDetail, show
   }>
     <div className="ve-table-scroll" tabIndex={0} role="region" aria-label="Tabel pengeluaran bulanan">
       <table className="ve-table" data-keep-table>
-        <thead><tr>{["No.", "Tanggal", "Nomor transaksi", "Kategori", "Keterangan", "Jumlah (Rp)", "Sumber transaksi", "Bukti transaksi", "Aksi"].map(heading =>
+        <thead><tr>{["No.", "Tanggal", "Nomor transaksi", "Kategori", "Keterangan", "Jumlah (Rp)", "Sumber transaksi", "Status", "Bukti transaksi", "Aksi"].map(heading =>
           <th key={heading} scope="col">{heading}</th>)}</tr></thead>
         <tbody>
           {visible.map(day => <Fragment key={day.date}>
             {day.rows.length ? day.rows.map(row => <tr key={row.id}>
               <td>{++index}</td><td>{day.date}</td><td>{row.number}</td><td>{label(row.category)}</td>
-              <td>{row.description}</td><td className="ve-money">{rupiah(row.amount)}</td><td>{row.source}</td>
+              <td>{row.description}</td><td className="ve-money">{rupiah(row.amount)}</td><td>{row.source}</td><td>{statusLabels[row.status] || "—"}</td>
               <td>{row.proofUrl ? <Button size="sm" onClick={() => showProof(row)}>Buka bukti</Button> : "—"}</td>
               <td><Button size="sm" onClick={() => showDetail(row)}>Lihat detail</Button></td>
-            </tr>) : <tr><td>—</td><td>{day.date}</td><td colSpan={3}>Tidak ada pengeluaran</td><td className="ve-money">{rupiah(0)}</td><td colSpan={3}>—</td></tr>}
-            {day.rows.length > 0 && <tr className="ve-subtotal"><th scope="row" colSpan={5}>Subtotal {day.date}</th><td className="ve-money">{rupiah(day.total)}</td><td colSpan={3} /></tr>}
+            </tr>) : <tr><td>—</td><td>{day.date}</td><td colSpan={3}>Tidak ada pengeluaran</td><td className="ve-money">{rupiah(0)}</td><td colSpan={4}>—</td></tr>}
+            {day.rows.length > 0 && <tr className="ve-subtotal"><th scope="row" colSpan={5}>Subtotal {day.date}</th><td className="ve-money">{rupiah(day.total)}</td><td colSpan={4} /></tr>}
           </Fragment>)}
-          {!visible.length && <tr><td colSpan={9}>Tidak ada pengeluaran sesuai filter.</td></tr>}
+          {!visible.length && <tr><td colSpan={10}>Tidak ada pengeluaran sesuai filter.</td></tr>}
         </tbody>
-        <tfoot><tr><th scope="row" colSpan={5}>Grand total bulanan</th><td className="ve-money">{rupiah(report.total)}</td><td colSpan={3} /></tr></tfoot>
+        <tfoot><tr><th scope="row" colSpan={5}>Grand total bulanan</th><td className="ve-money">{rupiah(report.total)}</td><td colSpan={4} /></tr></tfoot>
       </table>
     </div>
   </Card>;
@@ -307,7 +287,7 @@ export default function VehicleExpenses() {
             ["Tanggal", detail.date], ["Kategori", label(detail.category)], ["Keterangan", detail.description],
             ["Jumlah", rupiah(detail.amount)], ["Sumber", detail.source], ["Catatan", detail.notes],
             ["Servis", detail.maintenance?.title],
-            ["Status", detail.status === "APPROVED" ? "Disetujui" : detail.status],
+            ["Status", statusLabels[detail.status] || detail.status],
           ].filter(([, value]) => value).map(([field, value]) => <div key={field}><dt>{field}</dt><dd>{value}</dd></div>)}
         </dl>
         <div className="ve-actions">

@@ -13,7 +13,7 @@ const STOCK_CATEGORIES = {
 };
 const EXTRA_CATEGORIES = ["ADVANCE_RETURN", "INVENTORY_USE", ...Object.values(STOCK_CATEGORIES), "INVENTORY_RETURN", "INVENTORY_REPAIR"];
 const VIEWS = {
-  cash: "Kas aktual disetujui",
+  cash: "Pengeluaran kas",
   advances: "Panjar, pinjaman perjalanan & retur",
   inventory: "Pemakaian persediaan",
 };
@@ -38,14 +38,15 @@ function summarize(month, rows) {
   let count = 0;
   let unpriced = 0;
   for (const row of rows) {
-    byMonth.get(row.date.slice(0, 7)).total += row.amount ?? 0;
+    const actualAmount = row.status === "SUBMITTED" ? 0 : row.amount;
+    byMonth.get(row.date.slice(0, 7)).total += actualAmount ?? 0;
     if (!row.date.startsWith(month)) continue;
     const day = days[Number(row.date.slice(-2)) - 1];
     day.rows.push(row);
-    day.total += row.amount ?? 0;
+    day.total += actualAmount ?? 0;
     count++;
-    if (row.amount == null) unpriced++;
-    else categories.set(row.category, (categories.get(row.category) || 0) + row.amount);
+    if (actualAmount == null) unpriced++;
+    else if (row.status !== "SUBMITTED") categories.set(row.category, (categories.get(row.category) || 0) + actualAmount);
   }
   const total = trend[5].total;
   const previous = trend[4].total;
@@ -139,7 +140,7 @@ async function cashRows(prisma, truckId, range, view, category, q) {
   const [expenses, returns, suppliers] = await Promise.all([
     includeExpenses ? prisma.expense.findMany({
       where: {
-        status: "APPROVED", currency: "IDR", expenseDate: range,
+        currency: "IDR", expenseDate: range,
         category: {
           ...(category && { equals: category }),
           ...(advance ? { in: ADVANCES } : { notIn: [...ADVANCES, "EMPLOYEE_RECEIVABLE", "FINANCE_DEBT_PAYMENT"] }),
@@ -176,7 +177,7 @@ async function cashRows(prisma, truckId, range, view, category, q) {
     if (q && !matches(q, reason, expense.notes, voucher, expense.trip?.tripNo)) return [];
     return [{
       ...expense, date, number: voucher, description: reason, journalSource: "EXPENSE_PAYMENT",
-      source: expense.trip ? "Pengeluaran perjalanan" : "Pengeluaran kas",
+      source: expense.trip ? "Pengeluaran perjalanan" : "Pengeluaran langsung kendaraan",
     }];
   }).concat(returns.map(row => ({
     id: row.id, date: jakartaDay(row.returnDate), number: row.id, category: "ADVANCE_RETURN",

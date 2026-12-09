@@ -25,8 +25,8 @@ const categoryOptions = {
   inventory: EXTRA_CATEGORIES.filter(value => value !== "ADVANCE_RETURN"),
 };
 const viewNotes = {
-  cash: "Transaksi IDR yang sudah disetujui, menurut tanggal pengeluaran. Pembayaran pemasok hanya masuk jika seluruh tagihan terhubung ke kendaraan ini.",
-  advances: "Panjar dan pinjaman yang disetujui ditampilkan bersama retur perjalanan berdasarkan tanggal transaksi. ERP mencatat retur per kendaraan. Saldo pertanggungjawaban per panjar belum tersedia.",
+  cash: "Transaksi IDR berdasarkan tanggal pengeluaran. Total hanya mencakup transaksi yang sudah dibayar atau disetujui. Pembayaran pemasok masuk jika seluruh tagihan terhubung ke kendaraan ini.",
+  advances: "Panjar, pinjaman, dan retur ditampilkan berdasarkan tanggal transaksi. Pengajuan yang belum dibayar tidak masuk total.",
   inventory: "Nilai pemasangan, pemakaian, perbaikan, dan retur stok mengikuti catatan persediaan. Pemakaian tanpa harga ditampilkan tanpa nominal.",
 };
 
@@ -42,7 +42,7 @@ router.get("/options", async (_req, res) => {
     prisma.$queryRaw`
       SELECT DISTINCT EXTRACT(YEAR FROM (date + INTERVAL '7 hours'))::int AS year
       FROM (
-        SELECT "expenseDate" AS date FROM "Expense" WHERE status = 'APPROVED' AND ("truckId" IS NOT NULL OR "tripId" IS NOT NULL)
+        SELECT "expenseDate" AS date FROM "Expense" WHERE "truckId" IS NOT NULL OR "tripId" IS NOT NULL
         UNION ALL SELECT COALESCE("paidAt", "approvedAt") FROM "PurchasePayment"
           WHERE status = 'PAID' AND "supplierBillId" IS NOT NULL AND COALESCE("paidAt", "approvedAt") IS NOT NULL
         UNION ALL SELECT "returnDate" FROM "ExpenseReturn"
@@ -78,20 +78,21 @@ async function report(req, res, next) {
 
 router.get("/", report, (_req, res) => res.json(res.locals.report));
 
-const headings = ["No.", "Tanggal", "Nomor transaksi", "Kategori", "Keterangan", "Jumlah (Rp)", "Sumber", "Bukti"];
+const headings = ["No.", "Tanggal", "Nomor transaksi", "Kategori", "Keterangan", "Jumlah (Rp)", "Sumber", "Status", "Bukti"];
+const statusLabels = { SUBMITTED: "Diajukan", PAID: "Dibayar", APPROVED: "Disetujui" };
 
 function exportRows(data, hideEmpty) {
   let number = 0;
   return data.days.flatMap(day => {
-    if (!day.rows.length) return hideEmpty ? [] : [{ values: ["", day.date, "", "", "Tidak ada pengeluaran", 0, "", ""] }];
+    if (!day.rows.length) return hideEmpty ? [] : [{ values: ["", day.date, "", "", "Tidak ada pengeluaran", 0, "", "", ""] }];
     return [
       ...day.rows.map(row => ({
         values: [++number, day.date, row.number, categories[row.category], row.description,
-          row.amount ?? "Harga belum tersedia", row.source, row.proofFileName || (row.proofUrl ? "Tersedia di ERP" : "")],
+          row.amount ?? "Harga belum tersedia", row.source, statusLabels[row.status] || "", row.proofFileName || (row.proofUrl ? "Tersedia di ERP" : "")],
       })),
-      { subtotal: true, values: ["", day.date, "", "", "Subtotal harian", day.total, "", ""] },
+      { subtotal: true, values: ["", day.date, "", "", "Subtotal harian", day.total, "", "", ""] },
     ];
-  }).concat({ subtotal: true, values: ["", "", "", "", "Grand total bulanan", data.total, "", ""] });
+  }).concat({ subtotal: true, values: ["", "", "", "", "Grand total bulanan", data.total, "", "", ""] });
 }
 
 function reportLabels(data) {
@@ -141,7 +142,7 @@ router.get("/excel", report, async (req, res) => {
   const sheet = workbook.addWorksheet("Pengeluaran per Mobil", {
     pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
-  sheet.columns = [7, 14, 28, 25, 48, 22, 24, 27].map(width => ({ width }));
+  sheet.columns = [7, 14, 28, 25, 48, 22, 24, 16, 27].map(width => ({ width }));
   for (const line of ["CV. Mitra Setia · Pengeluaran per Mobil", ...reportLabels(data), viewNotes[data.view]]) {
     const row = sheet.addRow([line]);
     sheet.mergeCells(row.number, 1, row.number, headings.length);

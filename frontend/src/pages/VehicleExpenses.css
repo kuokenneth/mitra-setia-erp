@@ -13,15 +13,7 @@
 .ve-error { color: #9f2330; }
 .ve-identity { display: flex; gap: .75rem 2rem; flex-wrap: wrap; }
 .ve-identity strong { display: block; }
-.ve-picker { position: relative; min-width: 0; }
-.ve-picker summary { display: flex; align-items: center; justify-content: space-between; gap: .25rem; cursor: pointer; }
-.ve-picker summary svg { flex: none; }
-.ve-picker summary::-webkit-details-marker { display: none; }
-.ve-picker-menu { position: absolute; z-index: 10; inset: calc(100% + .25rem) 0 auto; padding: .5rem; border: 1px solid var(--ms-border, #d8e4dc); border-radius: .625rem; background: var(--ms-surface, white); box-shadow: 0 8px 24px #17251e22; }
-.ve-picker-options { max-height: 12rem; overflow-y: auto; margin-top: .25rem; }
-.ve-picker-options button { display: block; width: 100%; text-align: left; min-height: 2.75rem; padding: .4rem; color: inherit; border: 0; border-radius: .35rem; background: transparent; cursor: pointer; }
-.ve-picker-options button:hover, .ve-picker-options button[aria-pressed=true] { background: #eaf4ee; color: #164b2e; }
-.ve-picker-options small { display: block; }
+.ve-truck-filter { display: grid; gap: .375rem; min-width: 0; }
 .ve-chart-scroll, .ve-table-scroll { overflow: auto; overscroll-behavior-inline: contain; }
 .ve-bars { display: flex; gap: .35rem; min-width: max-content; padding: 0; margin: 0; list-style: none; }
 .ve-bars li { flex: 1; min-width: 1.3rem; display: grid; gap: .3rem; text-align: center; }
