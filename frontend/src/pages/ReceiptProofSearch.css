@@ -1,0 +1,64 @@
+.receipt-proof-search {
+  display: grid;
+  gap: 16px;
+}
+
+.receipt-proof-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.receipt-proof-form label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 280px;
+  max-width: 480px;
+}
+
+.receipt-proof-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.receipt-proof-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+
+.receipt-proof-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #d8e1ea;
+  border-radius: 12px;
+}
+
+.receipt-proof-image {
+  background: #f1f5f9;
+}
+
+.receipt-proof-image button {
+  width: 100%;
+}
+
+.receipt-proof-details {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+
+.receipt-proof-details span {
+  font-size: .875rem;
+}
+
+.receipt-proof-error {
+  color: #b42318;
+}
+
+.receipt-proof-search > button {
+  justify-self: start;
+}

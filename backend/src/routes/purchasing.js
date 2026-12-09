@@ -136,6 +136,36 @@ async function syncSupplierPaymentExpense(tx, paymentId, approvedById) {
 
 router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF", "SPAREPART_ADMIN"));
 router.use(require("./purchaseReturns"));
+router.get("/receipts/proof-search", async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const offset = Number(req.query.offset ?? 0);
+  if (!query || query.length > 255 || !Number.isSafeInteger(offset) || offset < 0) {
+    return res.status(400).json({ error: "Masukkan nama file bukti yang valid (maksimal 255 karakter)." });
+  }
+
+  const pageSize = 12;
+  // Treat SQL LIKE wildcards in filenames as literal characters.
+  const fileName = query.replace(/[\\%_]/g, "\\$&");
+  const rows = await prisma.goodsReceipt.findMany({
+    where: {
+      deliveryNoteFileName: { contains: fileName, mode: "insensitive" },
+      deliveryNoteProofUrl: { not: null },
+    },
+    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+    skip: offset,
+    take: pageSize + 1,
+    select: {
+      id: true,
+      number: true,
+      receivedAt: true,
+      deliveryNoteFileName: true,
+      deliveryNoteProofUrl: true,
+      purchaseOrder: { select: { number: true, supplier: { select: { name: true } } } },
+    },
+  });
+  res.json({ items: rows.slice(0, pageSize), hasMore: rows.length > pageSize });
+});
+
 router.get("/overview", async (req, res) => {
   const [requests, orders, suppliers, locations, items, retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairs, nonSerializedRepairReceipts, directRetreadReceipts] = await Promise.all([
     prisma.purchaseRequest.findMany({ include: { maintenance: { include: { truck: true } }, damageProofs: true, items: { include: { item: true, tireRetread: { include: { stockUnit: true, fromItem: true, toItem: true } }, partRepair: { include: { stockUnit: true } } } }, createdBy: { select: { name: true } }, approvedBy: { select: { name: true } } }, orderBy: { createdAt: "desc" } }),

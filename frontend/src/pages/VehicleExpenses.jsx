@@ -24,6 +24,14 @@ function TruckPicker({ trucks, value, onChange }) {
   const [search, setSearch] = useState("");
   const detailsRef = useRef(null);
   const searchRef = useRef(null);
+  useEffect(() => {
+    const closeOutside = event => {
+      const picker = detailsRef.current;
+      if (picker?.open && !picker.contains(event.target)) picker.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
   const selected = trucks.find(truck => truck.id === value);
   const matches = trucks.filter(truck =>
     `${truck.plateNumber} ${truckType(truck)}`.toLowerCase().includes(search.trim().toLowerCase())
@@ -34,7 +42,7 @@ function TruckPicker({ trucks, value, onChange }) {
       <details className="ve-picker" ref={detailsRef} onToggle={event => {
         if (event.currentTarget.open) searchRef.current?.focus();
       }} onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }} onKeyDown={event => {
         if (event.key === "Escape") {
           detailsRef.current.open = false;
@@ -158,22 +166,33 @@ export default function VehicleExpenses() {
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState("");
   const [detail, setDetail] = useState(null);
+  const [optionsAttempt, retryOptions] = useState(0);
+  const [reportAttempt, retryReport] = useState(0);
   const activeView = options?.views.find(item => item.id === view);
   const label = categoryId => activeView?.categories.find(item => item.value === categoryId)?.label || categoryId;
   const [year, month] = period.split("-");
   const query = new URLSearchParams({ truckId, month: period, view, category, q: search }).toString();
   const report = result?.query === query ? result.data : null;
-  const loading = !!truckId && (result?.query !== query || q.trim() !== search);
+  const loading = Boolean(truckId && period && (result?.query !== query || q.trim() !== search));
+  const reportError = !loading && result?.query === query ? result.error : "";
 
   useEffect(() => {
     const control = new AbortController();
     api(`${route}/options`, { signal: control.signal }).then(data => {
       if (control.signal.aborted) return;
+      if (!Array.isArray(data.trucks) || !Array.isArray(data.years) ||
+          !Array.isArray(data.views) || !data.views.length ||
+          !data.views.every(item => Array.isArray(item.categories)) ||
+          !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(data.month)) {
+        throw new Error("Filter laporan belum tersedia dari server.");
+      }
       setOptions(data);
       setPeriod(data.month);
+      setTruckId(data.trucks[0]?.id || "");
+      setView(data.views.find(item => item.id === "cash")?.id ?? data.views[0].id);
     }).catch(err => { if (!control.signal.aborted) setError(err.message); });
     return () => control.abort();
-  }, []);
+  }, [optionsAttempt]);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(q.trim()), 300);
@@ -184,12 +203,16 @@ export default function VehicleExpenses() {
     if (!truckId || !period) return undefined;
     const control = new AbortController();
     api(`${route}?${query}`, { signal: control.signal }).then(data => {
-      if (!control.signal.aborted) setResult({ query, data });
+      if (control.signal.aborted) return;
+      if (!data.truck || !Array.isArray(data.days) || !Array.isArray(data.trend) || !Array.isArray(data.categories)) {
+        throw new Error("Data laporan belum tersedia dari server.");
+      }
+      setResult({ query, data });
     }).catch(err => {
       if (!control.signal.aborted) setResult({ query, error: err.message });
     });
     return () => control.abort();
-  }, [query, truckId, period]);
+  }, [query, truckId, period, reportAttempt]);
 
   function showProof(row) {
     openProtectedFile(row.proofUrl).catch(err => setError(err.message));
@@ -218,7 +241,11 @@ export default function VehicleExpenses() {
         <Button variant="primary" disabled={!report || loading || !!exporting} loading={exporting === "print"} icon={<FiPrinter />} onClick={() => exportReport("print")}>Print Laporan</Button>
       </div>
     </header>
-    {(error || (!loading && result?.query === query && result.error)) && <p role="alert" className="ve-error">{error || result.error}</p>}
+    {(error || reportError) && <div className="ve-error" role="alert">
+      <p>{error || reportError}</p>
+      {!options && <Button onClick={() => { setError(""); retryOptions(attempt => attempt + 1); }}>Muat ulang filter</Button>}
+      {reportError && <Button onClick={() => { setError(""); setResult(null); retryReport(attempt => attempt + 1); }}>Muat ulang laporan</Button>}
+    </div>}
     {options && <Card className="ve-filter-panel">
       <div className="ve-filters">
         <TruckPicker trucks={options.trucks} value={truckId} onChange={setTruckId} />
@@ -233,16 +260,16 @@ export default function VehicleExpenses() {
         </ReportSelect>
         <ReportSelect label="Kategori Pengeluaran" value={category} onChange={setCategory}>
           <option value="">Semua kategori</option>
-          {activeView.categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          {activeView?.categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
         </ReportSelect>
         <label className="ui-field"><span className="ui-field__label">Pencarian</span>
           <input type="search" className="ui-input" placeholder="Keterangan, nomor, atau barang" maxLength={160} value={q} onChange={event => setQ(event.target.value)} />
         </label>
       </div>
-      <p className="ve-note">{activeView.note}</p>
+      <p className="ve-note">{activeView?.note}</p>
     </Card>}
     {!options && !error && <p role="status">Memuat filter laporan…</p>}
-    {options && !truckId && <Card><p>Pilih nomor polisi untuk membuka laporan bulanan.</p></Card>}
+    {options && !options.trucks.length && <Card><p>Belum ada kendaraan yang bisa ditampilkan.</p></Card>}
     {loading && <p role="status">Memuat laporan…</p>}
     {!loading && report && <>
       <Card title={report.truck.plateNumber} action={<FiTruck aria-hidden="true" />}>

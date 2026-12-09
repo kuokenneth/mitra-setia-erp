@@ -1,7 +1,10 @@
 const { ExpenseCategory } = require("@prisma/client");
 
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" });
-const jakartaDay = date => dayFormat.format(date);
+function jakartaDay(date) {
+  const fields = Object.fromEntries(dayFormat.formatToParts(date).map(part => [part.type, part.value]));
+  return `${fields.year}-${fields.month}-${fields.day}`;
+}
 const currentMonth = () => jakartaDay(new Date()).slice(0, 7);
 const ADVANCES = ["PANJAR", "FUEL_LOAN", "LOADING_LOAN"];
 const SUPPLIER_MARKER = "AUTO_SUPPLIER_PAYMENT:";

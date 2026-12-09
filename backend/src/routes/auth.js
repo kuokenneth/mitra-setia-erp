@@ -154,6 +154,8 @@ router.post(
         name: user.name,
         email: user.email,
         role: user.role,
+        canViewFleetProfitability: user.canViewFleetProfitability,
+        canViewPriceAnalytics: user.canViewPriceAnalytics,
       },
     });
   } catch (e) {
@@ -181,6 +183,8 @@ router.get("/me", requireAuth, async (req, res) => {
       name: true,
       email: true,
       role: true,
+      canViewFleetProfitability: true,
+      canViewPriceAnalytics: true,
       isActive: true,
       createdAt: true,
     },

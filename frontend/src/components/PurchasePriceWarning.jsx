@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { FiAlertTriangle, FiCheckCircle, FiExternalLink, FiInfo, FiTrendingDown } from "react-icons/fi";
 import { api } from "../api";
+import { useAuth } from "../AuthContext";
 import "./PurchasePriceWarning.css";
 
 const money = (value) => (value == null ? "—" : new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: Number.isInteger(Number(value)) ? 0 : 2, maximumFractionDigits: 2 }).format(Number(value)).replace(/\s/g, ""));
@@ -12,11 +13,12 @@ const day = (value) => (value ? new Date(value).toLocaleDateString("id-ID", { ti
 const TITLE = { mild: "Perhatian", strong: "Perhatian", high: "Harga tinggi" };
 
 export default function PurchasePriceWarning({ itemId, unit, price, supplierId, excludeReceiptItemIds, referenceOnly = false }) {
+  const auth = useAuth();
   const [state, setState] = useState({ key: null, data: null, error: null });
   const numeric = Number(price);
   const hasPrice = Number.isFinite(numeric) && numeric > 0;
   const exclude = (excludeReceiptItemIds || []).join(",");
-  const active = Boolean(itemId) && (referenceOnly || hasPrice);
+  const active = auth?.user?.canViewPriceAnalytics !== false && Boolean(itemId) && (referenceOnly || hasPrice);
   const key = active ? [itemId, unit, referenceOnly ? "ref" : numeric, supplierId || "", exclude].join("|") : null;
 
   useEffect(() => {

@@ -13,12 +13,12 @@ async function authRequired(req, res, next) {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, name: true, email: true, role: true, isActive: true, status: true },
+      select: { id: true, name: true, email: true, role: true, isActive: true, status: true, canViewFleetProfitability: true, canViewPriceAnalytics: true },
     });
     if (!user || !user.isActive || user.status !== "ACTIVE") {
       return res.status(401).json({ message: "Account inactive or session revoked" });
     }
-    req.user = { id: user.id, name: user.name, email: user.email, role: user.role };
+    req.user = { id: user.id, name: user.name, email: user.email, role: user.role, canViewFleetProfitability: user.canViewFleetProfitability, canViewPriceAnalytics: user.canViewPriceAnalytics };
     return next();
   } catch (e) {
     return res.status(401).json({ message: "Invalid token" });

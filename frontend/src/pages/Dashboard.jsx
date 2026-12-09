@@ -87,6 +87,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canViewFinance = ["OWNER", "ADMIN", "STAFF"].includes(user?.role);
+  const canViewFleetProfit = canViewFinance && user?.canViewFleetProfitability !== false;
   const [period, setPeriod] = useState(7);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -121,7 +122,7 @@ export default function Dashboard() {
       ["purchasing", api("/purchasing/overview")],
       ["trips", api(`/trips?dateFrom=${start.toISOString()}&dateTo=${end.toISOString()}`)],
       ["orders", api("/orders?statuses=DRAFT,CONFIRMED,IN_PROGRESS")],
-      ["finance", canViewFinance ? api(`/fleet-profitability?month=${month}`) : Promise.resolve({ summary: {} })],
+      ["finance", canViewFleetProfit ? api(`/fleet-profitability?month=${month}`) : Promise.resolve({ summary: {} })],
       ["receivables", canViewFinance ? api("/receivables/overview") : Promise.resolve({ stats: {} })],
     ];
     Promise.allSettled(requests.map(([, request]) => request)).then((results) => {
@@ -140,7 +141,7 @@ export default function Dashboard() {
       setReferenceTime(Date.now());
     }).finally(() => { if (!cancelled) { setLoading(false); setRefreshing(false); } });
     return () => { cancelled = true; };
-  }, [canViewFinance, month, period, revision]);
+  }, [canViewFinance, canViewFleetProfit, month, period, revision]);
 
   const data = useMemo(() => {
     const now = referenceTime;
@@ -298,11 +299,11 @@ export default function Dashboard() {
           </ul>
         </Card>
 
-        {canViewFinance && <Card className="dash-o-finance" title={`Keuangan · ${month}`} action={<Button variant="link" size="sm" onClick={() => navigate("/fleet-profitability")}>Profit armada <FiArrowRight aria-hidden="true" /></Button>}>
-          <div className="dash-profit"><small>Laba bersih bulan berjalan</small><strong className={profit < 0 ? "is-loss" : ""}>{show(rupiah(profit))}</strong></div>
+        {canViewFinance && <Card className="dash-o-finance" title={`Keuangan · ${month}`} action={canViewFleetProfit && <Button variant="link" size="sm" onClick={() => navigate("/fleet-profitability")}>Profit armada <FiArrowRight aria-hidden="true" /></Button>}>
+          {canViewFleetProfit && <div className="dash-profit"><small>Laba bersih bulan berjalan</small><strong className={profit < 0 ? "is-loss" : ""}>{show(rupiah(profit))}</strong></div>}
           <MetricList items={[
-            { label: "Pendapatan", value: rupiah(finance.summary?.revenue, true) },
-            { label: "Margin", value: `${number(finance.summary?.margin).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%` },
+            ...(canViewFleetProfit ? [{ label: "Pendapatan", value: rupiah(finance.summary?.revenue, true) },
+            { label: "Margin", value: `${number(finance.summary?.margin).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%` }] : []),
             { label: "Piutang berjalan", value: rupiah(outstanding, true) },
             { label: "Lewat tempo", value: rupiah(overdue, true), attention: overdue },
           ]} />

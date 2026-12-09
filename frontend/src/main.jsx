@@ -33,6 +33,7 @@ import OrderDetail from "./pages/OrderDetail";
 import TripDetail from "./pages/TripDetail";
 import Trips from "./pages/Trips";
 import Purchasing from "./pages/Purchasing";
+import ReceiptProofSearch from "./pages/ReceiptProofSearch";
 import PriceAnalytics from "./pages/PriceAnalytics";
 import Receivables from "./pages/Receivables";
 import Accounting from "./pages/Accounting";
@@ -82,14 +83,15 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/material-stock" element={<MaterialStock />} />
             <Route path="/inventory" element={<Inventory />} />
             <Route path="/purchasing" element={<Purchasing />} />
-            <Route path="/price-analytics" element={<PageErrorBoundary><PriceAnalytics /></PageErrorBoundary>} />
+            <Route path="/receipt-proof-search" element={<ReceiptProofSearch />} />
+            <Route path="/price-analytics" element={<ProtectedRoute reportAccess="canViewPriceAnalytics"><PageErrorBoundary><PriceAnalytics /></PageErrorBoundary></ProtectedRoute>} />
             <Route path="/receivables" element={<Receivables />} />
             <Route path="/accounting" element={<Accounting />} />
-            <Route path="/fleet-profitability" element={<FleetProfitability />} />
+            <Route path="/fleet-profitability" element={<ProtectedRoute reportAccess="canViewFleetProfitability"><FleetProfitability /></ProtectedRoute>} />
             <Route path="/audit-trail" element={<AuditTrail />} />
             <Route path="/maintenance" element={<Maintenance />} />
             <Route path="/expenses" element={<Expenses />} />
-            <Route path="/expenses/vehicle" element={<VehicleExpenses />} />
+            <Route path="/expenses/vehicle" element={<PageErrorBoundary><VehicleExpenses /></PageErrorBoundary>} />
             <Route path="/orders" element={<Orders />} />
             <Route path="/orders/new" element={<OrderCreate />} />
             <Route path="/orders/:id" element={<OrderDetail />} />

@@ -12,7 +12,10 @@ const DAY = 86400000;
 
 function createPriceAnalyticsRouter(db = prisma) {
   const router = express.Router();
-  router.use(authRequired, requireRole(...ACCESS_ROLES));
+  router.use(authRequired, requireRole(...ACCESS_ROLES), (req, res, next) => {
+    if (req.user.canViewPriceAnalytics === false) return res.status(403).json({ error: "Anda tidak memiliki akses ke laporan ini" });
+    next();
+  });
 
   const handle = (fn) => async (req, res, next) => {
     try {

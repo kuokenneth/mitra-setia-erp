@@ -25,7 +25,8 @@ router.get("/", authRequired, async (req, res) => {
         ? [
             {
               OR: [
-                { name: { contains: q } },
+                { name: { contains: q, mode: "insensitive" } },
+                { email: { contains: q, mode: "insensitive" } },
               ],
             },
           ]
@@ -48,12 +49,32 @@ router.get("/", authRequired, async (req, res) => {
         isActive: true,
         status: true,
         createdAt: true,
+        canViewFleetProfitability: true,
+        canViewPriceAnalytics: true,
       },
     }),
     prisma.user.count({ where }),
   ]);
 
   res.json({ items, total, skip, take });
+});
+
+router.patch("/:id/report-access", authRequired, async (req, res) => {
+  if (!["OWNER", "ADMIN"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
+
+  const { canViewFleetProfitability, canViewPriceAnalytics } = req.body ?? {};
+  const data = { canViewFleetProfitability, canViewPriceAnalytics };
+  const entries = Object.entries(data).filter(([, value]) => value !== undefined);
+  if (!entries.length || entries.some(([, value]) => typeof value !== "boolean")) {
+    return res.status(400).json({ error: "Pilihan akses laporan tidak valid" });
+  }
+
+  const updated = await prisma.user.updateMany({
+    where: { id: req.params.id, role: "STAFF" },
+    data: Object.fromEntries(entries),
+  });
+  if (!updated.count) return res.status(404).json({ error: "Akun staf tidak ditemukan" });
+  res.json({ id: req.params.id, ...Object.fromEntries(entries) });
 });
 
 // Get my profile

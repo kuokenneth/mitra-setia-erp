@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FiCheck, FiChevronLeft, FiChevronRight, FiFileText, FiPackage, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiShoppingCart, FiUploadCloud, FiXCircle } from "react-icons/fi";
+import { FiCheck, FiChevronDown, FiChevronLeft, FiChevronRight, FiFileText, FiPackage, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiShoppingCart, FiUploadCloud, FiXCircle } from "react-icons/fi";
 import { api, openPrintDocument, uploadFiles } from "../api";
 import { useAuth } from "../AuthContext";
 import { useLiveRefresh } from "../liveUpdates";
@@ -927,11 +927,14 @@ export default function Purchasing() {
       <div className="p-status-filters" role="group" aria-label="Filter status proses">{[["PROCESSING","Proses"],["COMPLETED","Selesai"]].map(([value,text])=><button type="button" key={value} className={activeStatus===value?"active":""} onClick={()=>{setListStatuses(current=>({...current,[activeListKey]:value}));setListPages(current=>({...current,[activeListKey]:1}))}}>{text}<i>{statusCounts[value]||0}</i></button>)}</div>
       <div className="p-list-tools"><label><FiSearch/><input value={listFilters[activeListKey]||""} onChange={e=>{setListFilters(current=>({...current,[activeListKey]:e.target.value}));setListPages(current=>({...current,[activeListKey]:1}))}} placeholder={searchPlaceholder}/></label><span>Maksimal 10 data per halaman</span></div>
       {activeListKey === "receipts" && <div className="receipt-list-filters" role="group" aria-label="Filter penerimaan PO">
-        <label>Supplier
-          <select value={receiptSupplierId} onChange={event => updateReceiptFilters({ supplierId: event.target.value })}>
-            <option value="">Semua supplier</option>
-            {receiptSuppliers.map(([id, supplier]) => <option key={id} value={id}>{supplier.name}</option>)}
-          </select>
+        <label className="receipt-list-supplier">Supplier
+          <span className="receipt-list-select">
+            <select value={receiptSupplierId} onChange={event => updateReceiptFilters({ supplierId: event.target.value })}>
+              <option value="">Semua supplier</option>
+              {receiptSuppliers.map(([id, supplier]) => <option key={id} value={id}>{supplier.name}</option>)}
+            </select>
+            <FiChevronDown aria-hidden="true" />
+          </span>
         </label>
         <label>Tanggal terima dari
           <input type="date" value={receiptFrom} onChange={event => updateReceiptFilters({ from: event.target.value })} aria-invalid={invalidReceiptRange} />

@@ -218,30 +218,82 @@
 }
 
 .receipt-list-filters {
-  display: flex;
-  flex-wrap: wrap;
+  --receipt-filter-height: max(42px, var(--ms-control, 42px));
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) repeat(2, minmax(145px, 164px)) max-content;
   align-items: end;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 0 18px 16px;
 }
+
 .receipt-list-filters label {
   display: grid;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   color: #42556d;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.35;
 }
-.receipt-list-filters label:first-child { flex: 0 1 240px; }
-.receipt-list-filters input,
-.receipt-list-filters select {
+
+.receipt-list-select {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.receipt-list-select svg {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: #52647d;
+  pointer-events: none;
+}
+
+.receipt-list-filters :is(input, select, button) {
+  box-sizing: border-box;
+  height: var(--receipt-filter-height);
+}
+
+.receipt-list-filters :is(input, select) {
+  display: block;
+  min-width: 0;
   width: 100%;
-  min-height: 38px;
-  padding: 6px 10px;
+  padding: 0 11px;
   border: 1px solid #d0d9e4;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #fff;
   color: #17253b;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
 }
-.receipt-list-filters button { min-height: 38px; }
-.receipt-list-filters .form-error { flex-basis: 100%; }
+
+.receipt-list-filters select {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+}
+
+.receipt-list-filters input[type="date"] {
+  appearance: none;
+}
+
+.receipt-list-filters .form-error {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 860px) {
+  .receipt-list-filters {
+    --receipt-filter-height: max(44px, var(--ms-touch, 44px));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .receipt-list-filters .receipt-list-supplier { grid-column: 1 / -1; }
+  .receipt-list-filters button { justify-self: start; }
+}
+
+@media (max-width: 360px) {
+  .receipt-list-filters { grid-template-columns: minmax(0, 1fr); }
+}

@@ -65,6 +65,19 @@ export default function Users() {
     }
   }
 
+  async function updateReportAccess(userId, field, value) {
+    setErr("");
+    try {
+      const updated = await api(`/users/${userId}/report-access`, {
+        method: "PATCH",
+        body: JSON.stringify({ [field]: value }),
+      });
+      setItems(previous => previous.map(account => account.id === userId ? { ...account, ...updated } : account));
+    } catch (error) {
+      setErr(error.message || "Gagal memperbarui akses laporan");
+    }
+  }
+
   function matchesQuery(u, query) {
     if (!query) return true;
     const qn = query.trim().toLowerCase();
@@ -208,11 +221,12 @@ export default function Users() {
                 <th style={s.th}>Peran</th>
                 <th style={s.th}>Telepon</th>
                 <th style={s.th}>Status</th>
+                <th style={s.th}>Akses laporan</th>
                 <th style={s.th}>Dibuat</th>
               </tr>
             </thead>
             <tbody>
-              {loading && items.length === 0 && <tr><td colSpan={6} style={{ padding: 14 }}><LoadingState compact label="Memuat pengguna" note="Menyiapkan akun, peran, dan status akses…" rows={3} /></td></tr>}
+              {loading && items.length === 0 && <tr><td colSpan={7} style={{ padding: 14 }}><LoadingState compact label="Memuat pengguna" note="Menyiapkan akun, peran, dan status akses…" rows={3} /></td></tr>}
               {items.map((u) => (
                 <tr key={u.id} style={s.tr}>
                   <td style={s.td}>
@@ -249,6 +263,18 @@ export default function Users() {
                     </select>
                   </td>
                   <td style={s.td}>
+                    {u.role === "STAFF" ? <div style={{ display: "grid", gap: 6 }}>
+                      {[
+                        ["canViewFleetProfitability", "Profit Armada"],
+                        ["canViewPriceAnalytics", "Analitik Harga Sparepart"],
+                      ].map(([field, label]) => <label key={field} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <input type="checkbox" aria-label={`${label} untuk ${u.name || u.email}`} checked={u[field] !== false}
+                          onChange={event => updateReportAccess(u.id, field, event.target.checked)} />
+                        {label}
+                      </label>)}
+                    </div> : "—"}
+                  </td>
+                  <td style={s.td}>
                     {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-"}
                   </td>
                 </tr>
@@ -256,7 +282,7 @@ export default function Users() {
 
               {!loading && items.length === 0 && (
                 <tr>
-                  <td style={s.empty} colSpan={6}>
+                  <td style={s.empty} colSpan={7}>
                     Tidak ada users ditemukan.
                   </td>
                 </tr>

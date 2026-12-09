@@ -5,7 +5,10 @@ const { requireRole } = require("../middleware/requireRole");
 const { esc, money, documentHtml, sendPrintable } = require("../utils/printDocument");
 
 const router = express.Router();
-router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF"));
+router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF"), (req, res, next) => {
+  if (req.user.canViewFleetProfitability === false) return res.status(403).json({ error: "Anda tidak memiliki akses ke laporan ini" });
+  next();
+});
 
 const jakartaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" });
 const COST_FIELDS = ["depreciation", "insurance", "taxPermit", "driverSalary", "lease", "overhead"];

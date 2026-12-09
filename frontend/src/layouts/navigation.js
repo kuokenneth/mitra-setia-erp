@@ -1,11 +1,11 @@
-import { FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
+import { FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiImage, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
 
 /**
  * Role-aware navigation. The visibility rules are identical to the previous
  * AppLayout (OWNER/ADMIN, STAFF, SPAREPART_ADMIN, DRIVER) — only labels and
  * grouping are presented in the new design.
  */
-export function buildNavigation(role) {
+export function buildNavigation(role, access) {
   const isOwnerAdmin = role === "OWNER" || role === "ADMIN";
   const isStaff = role === "STAFF";
   const canManageDrivers = isOwnerAdmin || isStaff;
@@ -13,7 +13,8 @@ export function buildNavigation(role) {
     { to: "/inventory", label: "Persediaan", icon: FiBox },
     { to: "/maintenance", label: "Servis", icon: FiTool },
     { to: "/purchasing", label: "Pembelian", icon: FiShoppingCart },
-    { to: "/price-analytics", label: "Analitik Harga Sparepart", icon: FiTrendingUp },
+    { to: "/receipt-proof-search", label: "Cari Foto Bukti", icon: FiImage },
+    ...(access?.canViewPriceAnalytics === false ? [] : [{ to: "/price-analytics", label: "Analitik Harga Sparepart", icon: FiTrendingUp }]),
   ];
   if (role === "DRIVER") return [{ label: "Pengemudi", icon: FiClipboard, items: [{ to: "/driver/jobs", label: "Tugas Saya", icon: FiClipboard }] }];
   if (role === "SPAREPART_ADMIN") return [{ label: "Bengkel & Pembelian", icon: FiTool, items: workshop }];
@@ -32,7 +33,7 @@ export function buildNavigation(role) {
       { to: "/expenses", label: "Pengeluaran", icon: FiDollarSign },
       ...(isOwnerAdmin || isStaff ? [{ to: "/expenses/vehicle", label: "Pengeluaran per Mobil", icon: FiTruck, child: true }] : []),
       { to: "/receivables", label: "Piutang", icon: FiCreditCard },
-      ...(isOwnerAdmin || isStaff ? [{ to: "/fleet-profitability", label: "Profit Armada", icon: FiPieChart }] : []),
+      ...((isOwnerAdmin || isStaff) && access?.canViewFleetProfitability !== false ? [{ to: "/fleet-profitability", label: "Profit Armada", icon: FiPieChart }] : []),
       ...(isOwnerAdmin ? [{ to: "/accounting", label: "Akuntansi", icon: FiBookOpen }] : []),
     ] },
     { label: "Administrasi", icon: FiShield, items: [
@@ -44,8 +45,8 @@ export function buildNavigation(role) {
 }
 
 /** Up to four destinations for the iPhone tab bar (the fifth slot is "Menu"). */
-export function buildBottomNav(role) {
-  const flat = buildNavigation(role).flatMap((group) => group.items || [group]);
+export function buildBottomNav(role, access) {
+  const flat = buildNavigation(role, access).flatMap((group) => group.items || [group]);
   const preferred = role === "DRIVER" ? ["/driver/jobs"] : role === "SPAREPART_ADMIN" ? ["/inventory", "/maintenance", "/purchasing", "/price-analytics"] : ["/dashboard", "/trips", "/trucks", "/inventory"];
   const short = { "/dashboard": "Dashboard", "/trips": "Perjalanan", "/trucks": "Armada", "/inventory": "Persediaan", "/maintenance": "Servis", "/purchasing": "Pembelian", "/price-analytics": "Harga", "/driver/jobs": "Tugas" };
   const icons = { "/dashboard": FiGrid };

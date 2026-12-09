@@ -82,8 +82,8 @@ export default function AppLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const role = user?.role || "UNKNOWN";
   const roleLabel = role.replaceAll("_", " ");
-  const groups = useMemo(() => buildNavigation(role), [role]);
-  const bottomNav = useMemo(() => buildBottomNav(role), [role]);
+  const groups = useMemo(() => buildNavigation(role, user), [role, user]);
+  const bottomNav = useMemo(() => buildBottomNav(role, user), [role, user]);
   const crumbs = useMemo(() => breadcrumbsFor(location.pathname, groups), [location.pathname, groups]);
   const pageLabel = crumbs.length ? crumbs[crumbs.length - 1].label : "Mitra Setia ERP";
   const bottomActive = bottomNav.some((item) => isActivePath(location.pathname, item.to));

@@ -235,6 +235,8 @@ model User {
   isActive  Boolean    @default(true)
   status    UserStatus @default(ACTIVE)
   createdAt DateTime   @default(now())
+  canViewFleetProfitability Boolean @default(true)
+  canViewPriceAnalytics     Boolean @default(true)
 
   driver         Driver?
   stockMovements StockMovement[] @relation("StockMovementByUser")
