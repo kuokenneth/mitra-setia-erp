@@ -220,7 +220,7 @@ function billingWeight(plannedKg, actualKg, tolerancePercent) {
   return { planned, actual, loss, tolerance, toleranceWeight, claimableLoss, withinTolerance, billable: Math.max(0, planned - claimableLoss) };
 }
 
-function summarizeEmployeeReceivables(expenses, payments) {
+function summarizeEmployeeReceivables(expenses, payments, includeSettled = false) {
   const groups = new Map();
   for (const expense of expenses) {
     const employee = expense.employee
@@ -242,9 +242,63 @@ function summarizeEmployeeReceivables(expenses, payments) {
   }
   return [...groups.values()]
     .map(group => ({ ...group, balance: Math.max(0, group.total - group.paid) }))
-    .filter(group => group.balance > 0)
+    .filter(group => includeSettled || group.balance > 0)
     .sort((a, b) => (a.employee?.name || a.employee?.email || "").localeCompare(b.employee?.name || b.employee?.email || "", "id"));
 }
+
+function employeeReceivableQueries(debtor) {
+  const where = debtor ?? { OR: [{ employeeId: { not: null } }, { employeePartyId: { not: null } }] };
+  const people = {
+    employee: { select: { id: true, name: true, email: true } },
+    employeeParty: { select: { id: true, name: true, phone: true } },
+  };
+  return [
+    prisma.expense.findMany({ where: { category: "EMPLOYEE_RECEIVABLE", ...where }, include: people, orderBy: { expenseDate: "desc" } }),
+    prisma.employeeReceivablePayment.findMany({ where, include: { ...people, createdBy: { select: { name: true } } }, orderBy: { receivedAt: "desc" } }),
+  ];
+}
+
+router.get("/employee-debtors/print", async (req, res) => {
+  const [expenses, payments] = await Promise.all(employeeReceivableQueries());
+  const query = String(req.query.q || "").trim().toLocaleLowerCase("id-ID");
+  const groups = summarizeEmployeeReceivables(expenses, payments).filter(({ employee, expenses }) =>
+    [employee.name, employee.email, employee.phone, ...expenses.map(expense => expense.reason)]
+      .filter(Boolean).join(" ").toLocaleLowerCase("id-ID").includes(query));
+  const totals = { total: 0, paid: 0, balance: 0 };
+  const rows = groups.map(({ employee, expenses, total, paid, balance }, index) => {
+    totals.total += total;
+    totals.paid += paid;
+    totals.balance += balance;
+    return `<tr><td>${index + 1}</td><td>${esc(employee.name || employee.email || "Tanpa nama")}</td><td class="right">${expenses.length}</td><td class="right">${money(total)}</td><td class="right">${money(paid)}</td><td class="right">${money(balance)}</td></tr>`;
+  }).join("");
+  sendPrintable(res, documentHtml({
+    title: "LAPORAN PIUTANG KARYAWAN",
+    subtitle: query ? `Pencarian: ${String(req.query.q).trim()}` : "Saldo piutang per karyawan",
+    meta: `${groups.length} karyawan`,
+    body: `<table><thead><tr><th>No</th><th>Karyawan / Orang</th><th class="right">Transaksi</th><th class="right">Total Piutang</th><th class="right">Sudah Dibayar</th><th class="right">Sisa Piutang</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Tidak ada piutang karyawan yang sesuai.</td></tr>'}</tbody><tfoot><tr><th colspan="3">Total</th>${Object.values(totals).map(value => `<td class="right"><strong>${money(value)}</strong></td>`).join("")}</tr></tfoot></table>`,
+  }));
+});
+
+router.get("/employee-debtors/:kind/:id/print", async (req, res) => {
+  const { id } = req.params;
+  const kind = req.params.kind.toUpperCase();
+  if (!["USER", "PARTY"].includes(kind)) return res.status(400).json({ error: "Jenis karyawan tidak valid" });
+  const debtor = kind === "PARTY" ? { employeePartyId: id } : { employeeId: id };
+  const [expenses, payments] = await Promise.all(employeeReceivableQueries(debtor));
+  const group = summarizeEmployeeReceivables(expenses, payments, true)
+    .find(row => row.employee.kind === kind && row.employee.id === id);
+  if (!group) return res.status(404).json({ error: "Piutang karyawan tidak ditemukan" });
+
+  const expenseRows = group.expenses.map(expense => `<tr><td>${date(expense.expenseDate)}</td><td>${esc(expense.reason || "-")}${expense.notes ? `<br><span class="muted">${esc(expense.notes)}</span>` : ""}</td><td class="right">${money(expense.amount)}</td></tr>`).join("");
+  const paymentRows = group.payments.map(payment => `<tr><td>${date(payment.receivedAt)}</td><td>${esc([payment.number, payment.reference, payment.notes].filter(Boolean).join(" · ") || "-")}</td><td class="right">${money(payment.amount)}</td></tr>`).join("");
+  sendPrintable(res, documentHtml({
+    title: "RINCIAN PIUTANG KARYAWAN",
+    subtitle: group.employee.name || group.employee.email || "Tanpa nama",
+    body: `<div class="summary"><div class="box">Total Piutang<b>${money(group.total)}</b></div><div class="box">Sudah Dibayar<b>${money(group.paid)}</b></div><div class="box">Sisa Piutang<b>${money(group.balance)}</b></div></div>
+      <h3>Riwayat piutang</h3><table><thead><tr><th>Tanggal</th><th>Keterangan</th><th class="right">Nominal</th></tr></thead><tbody>${expenseRows}</tbody></table>
+      <h3>Riwayat pembayaran</h3><table><thead><tr><th>Tanggal</th><th>Nomor / Referensi</th><th class="right">Nominal</th></tr></thead><tbody>${paymentRows || '<tr><td colspan="3">Belum ada pembayaran.</td></tr>'}</tbody></table>`,
+  }));
+});
 
 router.get("/overview", async (_req, res) => {
   try {
@@ -259,8 +313,7 @@ router.get("/overview", async (_req, res) => {
       }),
       prisma.materialInvoice.findMany({ where: { billedInvoiceId: null, destinationCompletedAt: { not: null } }, include: { lines: { include: { stockAllocations: { include: { receipt: { include: { customer: true, location: true } } } } } }, trip: { include: { truck: true } }, destinationLocation: true }, orderBy: { issuedAt: "asc" } }),
       prisma.trip.findMany({ where: { purpose: "SINGLE_TRIP", status: "COMPLETED", cargoCategorySnap: { in: ["FERTILIZER", "CANGKANG"] }, billingCustomerName: { not: null }, invoiceLines: { none: {} }, singleInvoice: null }, include: { truck: true, billingCustomer: true }, orderBy: { completedAt: "asc" } }),
-      prisma.expense.findMany({ where: { category: "EMPLOYEE_RECEIVABLE", OR: [{ employeeId: { not: null } }, { employeePartyId: { not: null } }] }, include: { employee: { select: { id: true, name: true, email: true } }, employeeParty: { select: { id: true, name: true, phone: true } } }, orderBy: { expenseDate: "desc" } }),
-      prisma.employeeReceivablePayment.findMany({ include: { employee: { select: { id: true, name: true, email: true } }, employeeParty: { select: { id: true, name: true, phone: true } }, createdBy: { select: { name: true } } }, orderBy: { receivedAt: "desc" } }),
+      ...employeeReceivableQueries(),
     ]);
     const rows = invoices.map(summarize);
     const stats = rows.reduce((acc, invoice) => {
