@@ -588,6 +588,16 @@ export default function Purchasing() {
   function toggleAllReceiptOrders() {
     setReceiptPoIds(current => receiptOrderOptions.length > 0 && receiptOrderOptions.every(po => current.includes(po.id)) ? [] : receiptOrderOptions.map(po => po.id));
   }
+  function printReceipt(entries, showPpn) {
+    setFormError("");
+    const query = new URLSearchParams({
+      ids: entries.map(({ gr }) => gr.id).join(","),
+      ppn: showPpn ? "shown" : "hidden",
+    });
+    return openPrintDocument(`/purchasing/receipts/group/print?${query}`)
+      .catch(error => setFormError(error.message));
+  }
+
   async function createReceipt(e) {
     e.preventDefault(); setBusy(true); setFormError("");
     try {
@@ -967,7 +977,14 @@ export default function Purchasing() {
         <div className="receipt-card-body"><section className="receipt-goods"><header><span>Barang diterima</span><b>{allItems.length} barang · {activeEntries.length} GR</b></header><div className="receipt-goods-table"><div className="receipt-goods-heading"><span>Nama barang / Penerimaan</span><span>Harga satuan</span><span>Jumlah</span></div>{allItems.map(({item,gr,po})=><div className={`receipt-goods-row${Number(item.returnedQty||0)>=Number(item.qty)?" is-returned":""}`} key={item.id}><span><strong>{Number(item.returnedQty||0)>=Number(item.qty)?<s title="Barang sudah diretur seluruhnya">{item.purchaseOrderItem?.item?.name}</s>:item.purchaseOrderItem?.item?.name}</strong><small>{item.purchaseOrderItem?.item?.sku||"Tanpa SKU"} · {gr.number} · {po.number}</small></span><span className="receipt-unit-price">{receiptUnitPrice(item) != null ? money(receiptUnitPrice(item)) : "Harga belum tersedia"}</span><b className="receipt-goods-quantity">{item.returnedQty>0?<><s aria-label={`Jumlah awal ${item.qty}, diretur ${item.returnedQty}`}>{item.qty} {item.purchaseOrderItem?.item?.unit}</s>{Number(item.returnedQty)<Number(item.qty)&&<span className="receipt-remaining-quantity">Sisa {Number(item.qty)-Number(item.returnedQty)} {item.purchaseOrderItem?.item?.unit}</span>}</>:<>{item.qty} {item.purchaseOrderItem?.item?.unit}</>}</b></div>)}</div></section>
           <aside className="receipt-summary"><div className="receipt-summary-row"><span><small>Status tagihan</small><strong>{allBilled?`${invoiceCount} invoice · lengkap`:someBilled?`${invoiceCount} invoice · sebagian`:"Belum ditagihkan"}</strong></span><FiFileText/></div><div className="receipt-summary-row"><span><small>Nilai penerimaan</small><strong>{totalValue>0?money(totalValue):"Harga belum tersedia"}</strong></span></div>{first.gr.deliveryNoteProofUrl&&<div className="receipt-proof"><div className="receipt-proof-preview"><ProtectedFilePreview url={first.gr.deliveryNoteProofUrl} mimeType={first.gr.deliveryNoteMimeType} fileName={first.gr.deliveryNoteFileName||"Bukti surat penerimaan"} imageStyle={{width:"100%",height:126,objectFit:"cover"}} onError={e=>setFormError(e.message)}/></div><span><small>Bukti penerimaan</small><strong title={first.gr.deliveryNoteFileName||"Foto tersimpan"}>{first.gr.deliveryNoteFileName||"Foto tersimpan"}</strong></span></div>}</aside>
         </div>
-        <footer className="receipt-card-foot">{!fullyReturned&&<button type="button" onClick={()=>{setFormError("");setReturnEntries(activeEntries);}}><FiRefreshCw/> Retur Barang</button>}<span>GR: <b>{activeEntries.map(({gr})=>gr.number).join(", ")}</b>{activeEntries.some(({gr})=>gr.notes)&&<em>· {activeEntries.map(({gr})=>gr.notes).filter(Boolean).join(" · ")}</em>}</span><button type="button" onClick={()=>openPrintDocument(`/purchasing/receipts/group/print?ids=${encodeURIComponent(activeEntries.map(({gr})=>gr.id).join(","))}`).catch(err=>setFormError(err.message))}><FiPrinter/> Cetak penerimaan</button></footer>
+        <footer className="receipt-card-foot">
+          {!fullyReturned && <button type="button" onClick={() => { setFormError(""); setReturnEntries(activeEntries); }}><FiRefreshCw /> Retur Barang</button>}
+          <span>GR: <b>{activeEntries.map(({ gr }) => gr.number).join(", ")}</b>{activeEntries.some(({ gr }) => gr.notes) && <em>· {activeEntries.map(({ gr }) => gr.notes).filter(Boolean).join(" · ")}</em>}</span>
+          <div className="receipt-print-actions" role="group" aria-label="Cetak penerimaan">
+            <button type="button" onClick={() => printReceipt(activeEntries, true)}><FiPrinter aria-hidden="true" /> Cetak dengan PPN</button>
+            <button type="button" onClick={() => printReceipt(activeEntries, false)}><FiPrinter aria-hidden="true" /> Cetak tanpa PPN</button>
+          </div>
+        </footer>
       {returns.length>0&&<div className="purchase-return-history">{returns.map(record=><div key={record.id}><span><strong>{record.number}</strong><small>{new Date(record.returnDate).toLocaleDateString("id-ID")} · {record.reason}</small>{record.creditAmount>0&&<small>Kredit supplier {money(record.creditAmount)} · belum diterima tunai</small>}</span>{record.proofUrl&&<ProtectedFilePreview url={record.proofUrl} mimeType={record.proofMimeType} fileName={record.proofFileName||"Bukti retur"} imageStyle={{width:64,height:44,objectFit:"cover",borderRadius:6}} onError={error=>setFormError(error.message)}/>}</div>)}</div>}</article>})}{!invalidReceiptRange&&!filteredReceipts.length&&<Empty icon={<FiPackage/>} text={(normalizedQuery||hasReceiptFilters)?"Penerimaan tidak ditemukan":"Belum ada penerimaan barang"}/>}</div>}
       {tab==="receipts" && receiptTab==="repairs" && <div className="repair-receiving-content">
         {!!(data.directRetreadReceipts||[]).length&&<section className="serialized-repair-orders"><header><span><strong>Riwayat penerimaan ban masak langsung</strong><small>Ban sudah diterima ke Inventory dan tersedia untuk dicocokkan dengan tagihan supplier.</small></span><b>{(data.directRetreadReceipts||[]).length} unit diterima</b></header><div>{(data.directRetreadReceipts||[]).map(row=><article key={row.id}><span><b>{row.item?.name} · Serial {row.retreadSerialNumber||"-"}</b><small>{row.repairVendor} · {row.toLocation?.name||"Inventory"} · {new Date(row.createdAt).toLocaleString("id-ID")}</small></span><span className={`status ${row.supplierBillRepairItem?"PAID":"OPEN"}`}>{row.supplierBillRepairItem?`Masuk tagihan ${row.supplierBillRepairItem.bill?.invoiceNumber||"supplier"}`:"Belum ditagihkan"}</span><b>{money(row.totalCost)}</b></article>)}</div></section>}

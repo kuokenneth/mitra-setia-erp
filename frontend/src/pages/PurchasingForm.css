@@ -1245,3 +1245,5 @@
 .receipt-price-summary { display: grid; gap: 6px; width: min(100%, 360px); margin-left: auto; }
 .receipt-price-summary > div { display: flex; justify-content: space-between; gap: 12px; }
 .receipt-price-summary > div:last-child { border-top: 1px solid #e2e8ef; padding-top: 6px; font-weight: 700; }
+
+.receipt-print-actions { display: flex; flex-wrap: wrap; gap: 8px; }

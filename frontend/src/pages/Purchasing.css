@@ -296,7 +296,26 @@
 }
 
 .receipt-list-filters input[type="date"] {
+  display: flex;
+  align-items: center;
   appearance: none;
+  text-align: center;
+  line-height: calc(var(--receipt-filter-height) - 2px);
+}
+
+.receipt-list-filters input[type="date"]::-webkit-date-and-time-value {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  line-height: inherit;
+}
+
+.receipt-list-filters input[type="date"]::-webkit-datetime-edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
 }
 
 .receipt-list-filters .form-error {

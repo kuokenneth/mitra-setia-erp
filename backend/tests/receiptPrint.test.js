@@ -11,9 +11,9 @@ prisma.goodsReceipt.findMany = async args => {
 };
 const route = require('../src/routes/purchasing').stack.find(layer => layer.route?.path === '/receipts/group/print').route.stack.at(-1).handle;
 const receipt = (id, supplierId = 'supplier') => ({ id, number: `GR-${id}`, purchaseOrderId: `po-${id}`, purchaseOrder: { number: `PO-${id}`, supplierId, supplier: { name: 'SINAR BINTANG' } }, receivedAt: new Date('2026-11-18T02:00:00Z'), location: { name: 'Gudang sparepart' }, createdBy: { name: 'Staff' }, deliveryNote: 'SB1628', items: [{ qty: 6, condition: 'GOOD', purchaseOrderItem: { item: { sku: 'RMH_BUSHING_NO_MRK', name: 'RUMAH BUSHING (GK ADA MEREK)', unit: 'PCS' } } }] });
-async function print(ids) {
+async function print(ids, ppn) {
   const result = { status: 200 };
-  await route({ query: { ids } }, { status(code) { result.status = code; return this; }, json(body) { result.body = body; return this; }, type(type) { result.type = type; return this; }, send(body) { result.body = body; return this; } });
+  await route({ query: { ids, ppn } }, { status(code) { result.status = code; return this; }, json(body) { result.body = body; return this; }, type(type) { result.type = type; return this; }, send(body) { result.body = body; return this; } });
   return result;
 }
 test('single receipt from the group print action renders using valid Prisma sorting', async () => {
@@ -62,6 +62,19 @@ test('non-taxable receipts omit PPN, and mixed receipts only extract it from tax
   const mixedPrint = (await print('non-taxable,taxable')).body;
   assert.match(mixedPrint, />PPN<\/th><td class="right">Rp\s*11\.000<\/td>/);
   assert.match(mixedPrint, />Total akhir<\/th><td class="right">Rp\s*236\.000<\/td>/);
+});
+test('print choice hides PPN without changing the saved receipt or its total', async () => {
+  const taxed = receipt('taxed');
+  Object.assign(taxed.items[0], { originalAmount: 111_000, includesPpn: true });
+  records = [taxed];
+  const withPpn = (await print('taxed', 'shown')).body;
+  const withoutPpn = (await print('taxed', 'hidden')).body;
+  assert.match(withPpn, />PPN<\/th><td class="right">Rp\s*11\.000<\/td>/);
+  assert.doesNotMatch(withoutPpn, /PPN/);
+  for (const body of [withPpn, withoutPpn]) {
+    assert.match(body, />Total akhir<\/th><td class="right">Rp\s*111\.000<\/td>/);
+  }
+  assert.equal(taxed.items[0].includesPpn, true);
 });
 test('batch receipt saves per-item PPN and discounts and rejects additional discounts', async t => {
   const router = require('../src/routes/purchasing');
