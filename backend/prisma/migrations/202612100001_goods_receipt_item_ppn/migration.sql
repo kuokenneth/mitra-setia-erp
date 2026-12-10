@@ -1,0 +1,1 @@
+ALTER TABLE "GoodsReceiptItem" ADD COLUMN "includesPpn" BOOLEAN NOT NULL DEFAULT true;

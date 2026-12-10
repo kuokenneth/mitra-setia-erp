@@ -574,6 +574,7 @@ model GoodsReceiptItem {
   originalUnitPrice   Float?
   originalAmount      Int?
   discountBps         Int               @default(0)
+  includesPpn         Boolean           @default(true)
   purchaseUnit        String?
   priceSource         String?
   currency            String            @default("IDR")

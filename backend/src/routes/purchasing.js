@@ -457,26 +457,40 @@ router.get("/receipts/monthly/print", async (req, res) => {
 function receiptPriceTable(receipts) {
   let subtotal = 0;
   let itemDiscounts = 0;
-  const items = receipts.flatMap(receipt => receipt.items);
-  const rows = items.map((row, index) => {
-    const item = row.purchaseOrderItem.item;
-    const price = row.originalUnitPrice ?? row.purchaseOrderItem.unitPrice;
-    const amount = row.originalAmount ?? Math.round(row.qty * (price ?? 0));
-    const discountBps = row.discountBps ?? 0;
-    const itemDiscount = Math.round(amount * discountBps / 10000);
-    subtotal += amount;
-    itemDiscounts += itemDiscount;
-    return `<tr><td class="center">${index + 1}</td><td>${esc(item.sku)}</td><td>${esc(item.name)}</td><td class="right">${fmtNum(row.qty)}</td><td>${esc(row.purchaseUnit || item.unit)}</td><td class="right">${money(price ?? 0)}</td><td class="right">${fmtNum(discountBps / 100)}%</td><td class="right">${money(amount - itemDiscount)}</td></tr>`;
+  let taxableTotal = 0;
+  let hasPpn = false;
+  let legacyDiscount = 0;
+  let index = 0;
+  const rows = receipts.flatMap(receipt => {
+    let receiptTaxable = 0;
+    let receiptNet = 0;
+    const lines = receipt.items.map(row => {
+      const item = row.purchaseOrderItem.item;
+      const price = row.originalUnitPrice ?? row.purchaseOrderItem.unitPrice;
+      const amount = row.originalAmount ?? Math.round(row.qty * (price ?? 0));
+      const discountBps = row.discountBps ?? 0;
+      const itemDiscount = Math.round(amount * discountBps / 10000);
+      const net = amount - itemDiscount;
+      subtotal += amount;
+      itemDiscounts += itemDiscount;
+      receiptNet += net;
+      if (row.includesPpn !== false) {
+        hasPpn = true;
+        receiptTaxable += net;
+      }
+      return `<tr><td class="center">${++index}</td><td>${esc(item.sku)}</td><td>${esc(item.name)}</td><td class="right">${fmtNum(row.qty)}</td><td>${esc(row.purchaseUnit || item.unit)}</td><td class="right">${money(price ?? 0)}</td><td class="right">${fmtNum(discountBps / 100)}%</td><td class="right">${money(net)}</td></tr>`;
+    });
+    const savedDiscount = receipt.discount ?? 0;
+    legacyDiscount += savedDiscount;
+    taxableTotal += receiptTaxable - (receiptNet > 0 ? Math.round(savedDiscount * (receiptTaxable / receiptNet)) : 0);
+    return lines;
   }).join("");
-  const discount = receipts.reduce((sum, receipt) => sum + (receipt.discount ?? 0), 0);
-  const total = subtotal - itemDiscounts - discount;
-  const ppn = Math.round(total * 11 / 111);
+  const total = subtotal - itemDiscounts - legacyDiscount;
+  const ppn = Math.round(taxableTotal * 11 / 111);
   const summary = [
     ["Subtotal", subtotal],
-    ["Diskon barang", -itemDiscounts],
-    ["Diskon tambahan", -discount],
-    ["Harga sebelum PPN", total - ppn],
-    ["PPN", ppn],
+    [legacyDiscount ? "Diskon" : "Diskon barang", -(itemDiscounts + legacyDiscount)],
+    ...(hasPpn ? [["Harga sebelum PPN", total - ppn], ["PPN", ppn]] : []),
     ["Total akhir", total],
   ].map(([label, value]) => `<tr><th colspan="7" scope="row" class="right">${label}</th><td class="right">${money(value || 0)}</td></tr>`).join("");
   return `<table><thead><tr><th>No</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th class="right">Harga/Unit</th><th class="right">Diskon</th><th class="right">Total</th></tr></thead><tbody>${rows}</tbody><tfoot>${summary}</tfoot></table>`;
@@ -973,7 +987,6 @@ async function createGoodsReceipt(tx, payload, userId) {
     if (invoiceDate && Number.isNaN(invoiceDate.getTime())) throw new Error("Tanggal invoice supplier tidak valid");
     const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
     let receiptSubtotal = 0;
-    let documentSubtotal = 0;
     for (const row of items) {
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);
@@ -988,10 +1001,11 @@ async function createGoodsReceipt(tx, payload, userId) {
       if (!Number.isInteger(discountBps) || discountBps < 0 || discountBps > 10000) {
         throw new Error(`${poi.item.name}: diskon barang harus antara 0% dan 100%, maksimal dua angka desimal`);
       }
-      documentSubtotal += lineAmount - Math.round(lineAmount * discountBps / 10000);
+      const includesPpn = row.includesPpn === undefined ? true : row.includesPpn;
+      if (typeof includesPpn !== "boolean") throw new Error(`${poi.item.name}: pilihan PPN tidak valid`);
       receiptSubtotal += totalAmount ?? qty * unitPrice;
       poi.unitPrice = unitPrice;
-      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
+      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
       const batch = await tx.inventoryBatch.create({ data: { itemId: poi.itemId, locationId, goodsReceiptId: rec.id, goodsReceiptItemId: receiptItem.id, purchaseOrderItemId: poi.id, receivedQty: qty, remainingQty: qty, unitPrice: poi.unitPrice, receivedAt: rec.receivedAt } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, create: { itemId: poi.itemId, locationId, qty }, update: { qty: { increment: qty } } });
       await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: lineAmount, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
@@ -1086,44 +1100,17 @@ async function createGoodsReceipt(tx, payload, userId) {
     const receiptValue = receiptSubtotal + (fullyReceived ? Number(po.tax) + Number(po.shippingCost) - Number(po.discount) : 0);
     if (receiptValue > 0) await postJournal(tx, { date: rec.receivedAt, description: `${directToTruck ? "Pembelian langsung armada" : "Penerimaan barang"} ${rec.number}`, sourceType: "GOODS_RECEIPT", sourceId: rec.id, createdById: userId, lines: [{ code: directToTruck ? SYSTEM_ACCOUNTS.EXPENSE : SYSTEM_ACCOUNTS.INVENTORY, debit: receiptValue }, { code: SYSTEM_ACCOUNTS.AP, credit: receiptValue }] });
     await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } });
-    return { receipt: rec, subtotal: documentSubtotal };
+    return rec;
 }
 
-async function saveReceiptDiscount(tx, entries, discount) {
-  const receipts = entries.map(entry => entry.receipt);
-  if (discount === 0) return receipts;
-  const subtotal = entries.reduce((sum, entry) => sum + entry.subtotal, 0);
-  if (discount > subtotal) throw new Error("Diskon tambahan tidak boleh melebihi subtotal setelah diskon barang");
-
-  // Allocate differences between cumulative shares so rounding preserves the full discount.
-  let runningSubtotal = 0;
-  let allocated = 0;
-  for (const [index, entry] of entries.entries()) {
-    runningSubtotal += entry.subtotal;
-    const share = Math.round(discount * (runningSubtotal / subtotal));
-    const amount = share - allocated;
-    allocated = share;
-    if (amount > 0) {
-      receipts[index] = await tx.goodsReceipt.update({ where: { id: entry.receipt.id }, data: { discount: amount } });
-    }
-  }
-  return receipts;
-}
-
-function parseReceiptDiscount(value = 0) {
-  if (!Number.isInteger(value) || value < 0 || value > 2147483647) {
-    throw new Error("Diskon harus berupa nominal rupiah bulat antara Rp0 dan Rp2.147.483.647");
-  }
-  return value;
+function rejectReceiptDiscount(value) {
+  if (value != null && value !== 0) throw new Error("Gunakan diskon per barang saat menyimpan penerimaan");
 }
 
 router.post("/receipts", async (req, res) => {
   try {
-    const discount = parseReceiptDiscount(req.body.discount);
-    const [receipt] = await prisma.$transaction(async tx => {
-      const entry = await createGoodsReceipt(tx, req.body, req.user.id);
-      return saveReceiptDiscount(tx, [entry], discount);
-    }, { timeout: 30000 });
+    rejectReceiptDiscount(req.body.discount);
+    const receipt = await prisma.$transaction(tx => createGoodsReceipt(tx, req.body, req.user.id), { timeout: 30000 });
     res.json({ ok: true, receipt });
   } catch (e) {
     res.status(400).json({ error: e.message || "Gagal menerima barang" });
@@ -1132,7 +1119,7 @@ router.post("/receipts", async (req, res) => {
 
 router.post("/receipts/batch", async (req, res) => {
   try {
-    const discount = parseReceiptDiscount(req.body.discount);
+    rejectReceiptDiscount(req.body.discount);
     const entries = Array.isArray(req.body.receipts) ? req.body.receipts : [];
     if (!entries.length) throw new Error("Pilih minimal satu Purchase Order untuk diterima");
     const ids = [...new Set(entries.map(entry => String(entry.purchaseOrderId || "")).filter(Boolean))];
@@ -1145,7 +1132,7 @@ router.post("/receipts/batch", async (req, res) => {
       for (const entry of entries) {
         created.push(await createGoodsReceipt(tx, { ...req.body, purchaseOrderId: entry.purchaseOrderId, items: entry.items, receipts: undefined }, req.user.id));
       }
-      return saveReceiptDiscount(tx, created, discount);
+      return created;
     }, { timeout: 30000 });
     res.json({ ok: true, receipts });
   } catch (e) {
