@@ -496,6 +496,26 @@ function receiptPriceTable(receipts, showPpn = true) {
   return `<table><thead><tr><th>No</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th class="right">Harga/Unit</th><th class="right">Diskon</th><th class="right">Total</th></tr></thead><tbody>${rows}</tbody><tfoot>${summary}</tfoot></table>`;
 }
 
+const receiptHalfPageStyles = `
+  header { gap: 12px; padding-bottom: 6px; margin-bottom: 8px; }
+  .brand { font-size: 15px; }
+  .title { font-size: 16px; margin-top: 2px; }
+  .meta { line-height: 1.35; }
+  .summary { gap: 6px; margin: 7px 0; }
+  .box { padding: 5px 7px; overflow-wrap: anywhere; }
+  .box b { font-size: 12px; margin-top: 2px; }
+  table { margin-top: 6px; }
+  th, td { padding: 3px 5px; overflow-wrap: anywhere; }
+  .receipt-handwritten-note td { height: 10mm; }
+  .signatures { margin-top: 12px; gap: 18px; break-inside: avoid; }
+  .signatures div:after { margin: 27px 8px 0; }
+  @media print {
+    thead { display: table-header-group; }
+    tfoot { display: table-row-group; }
+    tr { break-inside: avoid; }
+  }
+`;
+
 router.get("/receipts/group/print", async (req, res) => {
   const ids = [...new Set(String(req.query.ids || "").split(",").map(id => id.trim()).filter(Boolean))];
   if (!ids.length) return res.status(400).json({ error: "Penerimaan barang wajib dipilih" });
@@ -509,9 +529,11 @@ router.get("/receipts/group/print", async (req, res) => {
   const first = receipts[0];
   sendPrintable(res, documentHtml({
     title: "BUKTI PENERIMAAN BARANG",
+    halfPage: true,
+    styles: receiptHalfPageStyles,
     subtitle: `Surat jalan ${esc(first.deliveryNote || "-")}`,
     meta: `Tanggal terima: ${fmtDate(first.receivedAt, true)}<br>${receipts.length} penerimaan · ${new Set(receipts.map(receipt => receipt.purchaseOrderId)).size} PO`,
-    body: `<div class="summary"><div class="box">Supplier<b>${esc(first.purchaseOrder.supplier.name)}</b></div><div class="box">Surat jalan<b>${esc(first.deliveryNote || "-")}</b></div><div class="box">Bukti penerimaan<b>${esc(first.deliveryNoteFileName || "Foto tersimpan")}</b></div></div>${receiptPriceTable(receipts, req.query.ppn !== "hidden")}<table><tbody><tr><th style="width:28%">Catatan</th><td>${esc(receipts.map(receipt => receipt.notes).filter(Boolean).join(" · ") || "-")}</td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
+    body: `<div class="summary"><div class="box">Supplier<b>${esc(first.purchaseOrder.supplier.name)}</b></div><div class="box">Surat jalan<b>${esc(first.deliveryNote || "-")}</b></div><div class="box">Bukti penerimaan<b>${esc(first.deliveryNoteFileName || "Foto tersimpan")}</b></div></div>${receiptPriceTable(receipts, req.query.ppn !== "hidden")}<table><tbody><tr class="receipt-handwritten-note"><th style="width:28%">Catatan</th><td></td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
   }));
 });
 router.get("/receipts/:id/print", async (req, res) => {
@@ -522,9 +544,11 @@ router.get("/receipts/:id/print", async (req, res) => {
   if (!receipt) return res.status(404).json({ error: "Penerimaan barang tidak ditemukan" });
   sendPrintable(res, documentHtml({
     title: "BUKTI PENERIMAAN BARANG",
+    halfPage: true,
+    styles: receiptHalfPageStyles,
     subtitle: receipt.number,
     meta: `Tanggal terima: ${fmtDate(receipt.receivedAt, true)}<br>PO: ${esc(receipt.purchaseOrder.number)}`,
-    body: `<div class="summary"><div class="box">Supplier<b>${esc(receipt.purchaseOrder.supplier.name)}</b></div><div class="box">Lokasi penerimaan<b>${esc(receipt.location.name)}</b></div><div class="box">Penerima<b>${esc(receipt.createdBy?.name || "-")}</b></div></div>${receiptPriceTable([receipt], req.query.ppn !== "hidden")}<table><tbody><tr><th style="width:28%">Surat jalan supplier</th><td>${esc(receipt.deliveryNote || "-")}</td></tr><tr><th>Bukti surat penerimaan</th><td>${receipt.deliveryNoteProofUrl ? esc(receipt.deliveryNoteFileName || "Foto bukti tersimpan") : "-"}</td></tr><tr><th>Catatan</th><td>${esc(receipt.notes || "-")}</td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
+    body: `<div class="summary"><div class="box">Supplier<b>${esc(receipt.purchaseOrder.supplier.name)}</b></div><div class="box">Lokasi penerimaan<b>${esc(receipt.location.name)}</b></div><div class="box">Penerima<b>${esc(receipt.createdBy?.name || "-")}</b></div></div>${receiptPriceTable([receipt], req.query.ppn !== "hidden")}<table><tbody><tr><th style="width:28%">Surat jalan supplier</th><td>${esc(receipt.deliveryNote || "-")}</td></tr><tr><th>Bukti surat penerimaan</th><td>${receipt.deliveryNoteProofUrl ? esc(receipt.deliveryNoteFileName || "Foto bukti tersimpan") : "-"}</td></tr><tr class="receipt-handwritten-note"><th>Catatan</th><td></td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
   }));
 });
 router.get("/bills/:id/receipt-print", async (req, res) => {

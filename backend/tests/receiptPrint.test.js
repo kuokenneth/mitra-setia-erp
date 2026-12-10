@@ -18,9 +18,15 @@ async function print(ids, ppn) {
 }
 test('single receipt from the group print action renders using valid Prisma sorting', async () => {
   records = [receipt('one')]; const result = await print('one');
+  records[0].notes = 'Catatan tersimpan';
   assert.equal(result.status, 200); assert.equal(result.type, 'html');
   assert.match(result.body, /BUKTI PENERIMAAN BARANG/); assert.match(result.body, /SB1628/); assert.match(result.body, /RUMAH BUSHING/);
   assert.deepEqual(query.orderBy, [{ receivedAt: 'asc' }, { id: 'asc' }]);
+  const halfPage = (await print('one')).body;
+  assert.match(halfPage, /Cetak bagian atas/);
+  assert.match(halfPage, /Cetak bagian bawah/);
+  assert.match(halfPage, /Catatan<\/th><td><\/td>/);
+  assert.doesNotMatch(halfPage, /Catatan tersimpan|Dokumen dibuat otomatis/);
 });
 test('multiple POs print together while missing receipts and mixed suppliers are rejected', async () => {
   records = [receipt('one'), receipt('two')];
