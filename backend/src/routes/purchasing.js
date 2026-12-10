@@ -208,7 +208,7 @@ router.get("/overview", async (req, res) => {
     }),
     prisma.stockMovement.findMany({
       where: { type: "IN", stockUnitId: null, note: { startsWith: "REPAIR_SECOND_OF:" } },
-      select: { id: true, qty: true, unitPrice: true, totalCost: true, note: true, createdAt: true, item: true, toLocation: true, createdBy: { select: { name: true } }, supplierBillRepairItem: { include: { bill: true } } },
+      select: { id: true, qty: true, unitPrice: true, totalCost: true, note: true, createdAt: true, item: true, toLocation: true, createdBy: { select: { name: true } }, repairReceiptProof: { select: repairReceiptProofFields }, supplierBillRepairItem: { include: { bill: true } } },
       orderBy: { createdAt: "desc" },
     }),
     prisma.stockMovement.findMany({
@@ -274,7 +274,18 @@ router.get("/overview", async (req, res) => {
   res.json({ ok: true, requests, orders, suppliers, locations, items, retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
 });
 
-async function receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, locationId, notes, userId }) {
+const repairReceiptProofFields = { id: true, fileName: true, mimeType: true };
+const repairPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+async function findRepairReceiptProof(tx, proofId) {
+  if (proofId == null || proofId === "") return null;
+  if (typeof proofId !== "string" || proofId.length > 100) throw new Error("Foto bukti penerimaan tidak valid");
+  const proof = await tx.storedFile.findUnique({ where: { id: proofId }, select: repairReceiptProofFields });
+  if (!proof || !repairPhotoTypes.has(proof.mimeType)) throw new Error("Foto bukti penerimaan tidak ditemukan atau formatnya tidak didukung");
+  return proof.id;
+}
+
+async function receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, locationId, notes, userId, repairReceiptProofId }) {
   const repair = await tx.stockMovement.findFirst({ where: { id: movementId, type: "ADJUST", stockUnitId: null, note: { startsWith: "NON_SERIAL_REPAIR_OF:" } }, include: { item: true, maintenance: true } });
   if (!repair) throw new Error("Data perbaikan non-serial tidak ditemukan");
   const priorReceipts = await tx.stockMovement.aggregate({ where: { type: "IN", stockUnitId: null, note: { startsWith: `REPAIR_SECOND_OF:${repair.id}` } }, _sum: { qty: true } });
@@ -287,7 +298,7 @@ async function receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, loca
       data: {
         type: "IN", itemId: repair.itemId, qty, unitPrice, totalCost,
         note: `REPAIR_SECOND_OF:${repair.id} · MANUAL_REPAIR_COMPLETED · Pekerjaan ${repair.item.name} selesai${notes ? ` · ${notes}` : ""}`,
-        createdById: userId, toLocationId: locationId, maintenanceId: repair.maintenanceId,
+        createdById: userId, toLocationId: locationId, maintenanceId: repair.maintenanceId, repairReceiptProofId,
       },
     });
   }
@@ -297,7 +308,7 @@ async function receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, loca
   if (secondItem.isSerialized) throw new Error(`Item ${secondSku} harus berupa barang non-serial`);
   await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: secondItem.id, locationId } }, create: { itemId: secondItem.id, locationId, qty }, update: { qty: { increment: qty } } });
   await tx.inventoryBatch.create({ data: { itemId: secondItem.id, locationId, receivedQty: qty, remainingQty: qty, unitPrice, receivedAt: new Date() } });
-  return tx.stockMovement.create({ data: { type: "IN", itemId: secondItem.id, qty, unitPrice, totalCost, note: `REPAIR_SECOND_OF:${repair.id} · Hasil perbaikan ${repair.item.sku} menjadi ${secondSku}${notes ? ` · ${notes}` : ""}`, createdById: userId, toLocationId: locationId, maintenanceId: repair.maintenanceId } });
+  return tx.stockMovement.create({ data: { type: "IN", itemId: secondItem.id, qty, unitPrice, totalCost, note: `REPAIR_SECOND_OF:${repair.id} · Hasil perbaikan ${repair.item.sku} menjadi ${secondSku}${notes ? ` · ${notes}` : ""}`, createdById: userId, toLocationId: locationId, maintenanceId: repair.maintenanceId, repairReceiptProofId } });
 }
 
 router.post("/repairs/non-serialized/receive-batch", async (req, res) => {
@@ -316,8 +327,9 @@ router.post("/repairs/non-serialized/receive-batch", async (req, res) => {
       if (repairs.length !== prepared.length) throw new Error("Sebagian data perbaikan tidak ditemukan");
       const vendors = new Set(repairs.map(repair => String(repair.note || "").match(/REPAIR_SUPPLIER_ID:([^ ·]+)/)?.[1] || String(repair.note || "").match(/REPAIR_VENDOR:([^ ·]+)/)?.[1] || "LEGACY"));
       if (vendors.size !== 1) throw new Error("Checklist hanya boleh berisi barang dari tempat perbaikan yang sama");
+      const repairReceiptProofId = await findRepairReceiptProof(tx, req.body?.repairReceiptProofId);
       const created = [];
-      for (const row of prepared) created.push(await receiveNonSerializedRepair(tx, { ...row, locationId, notes, userId: req.user.id }));
+      for (const row of prepared) created.push(await receiveNonSerializedRepair(tx, { ...row, locationId, notes, userId: req.user.id, repairReceiptProofId }));
       return created;
     }, { timeout: 30000 });
     res.status(201).json({ ok: true, receipts });
@@ -338,13 +350,43 @@ router.post("/repairs/non-serialized/:movementId/receive", async (req, res) => {
     const receipt = await prisma.$transaction(async (tx) => {
       const location = await tx.inventoryLocation.findUnique({ where: { id: locationId }, select: { id: true } });
       if (!location) throw new Error("Lokasi Inventory tidak ditemukan");
-      return receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, locationId, notes, userId: req.user.id });
+      const repairReceiptProofId = await findRepairReceiptProof(tx, req.body?.repairReceiptProofId);
+      return receiveNonSerializedRepair(tx, { movementId, qty, unitPrice, locationId, notes, userId: req.user.id, repairReceiptProofId });
     });
     res.status(201).json({ ok: true, receipt });
   } catch (error) {
     res.status(400).json({ error: error.message || "Gagal menerima hasil perbaikan" });
   }
 });
+router.get("/repairs/non-serialized/receipts/:id/print", async (req, res) => {
+  const receipt = await prisma.stockMovement.findFirst({
+    where: { id: req.params.id, type: "IN", stockUnitId: null, note: { startsWith: "REPAIR_SECOND_OF:" } },
+    include: { item: true, toLocation: true, createdBy: { select: { name: true } },
+      maintenance: { include: { truck: true } }, repairReceiptProof: { select: repairReceiptProofFields } },
+  });
+  const sourceId = receipt?.note.match(/^REPAIR_SECOND_OF:([^ ·]+)/)?.[1];
+  if (!sourceId) return res.status(404).json({ error: "Penerimaan jasa perbaikan tidak ditemukan" });
+  const repair = await prisma.stockMovement.findFirst({
+    where: { id: sourceId, type: "ADJUST", note: { startsWith: "NON_SERIAL_REPAIR_OF:" } },
+    include: { item: true, fromTruck: true },
+  });
+  const encodedVendor = repair?.note.match(/REPAIR_VENDOR:([^ ·]+)/)?.[1];
+  let vendor = encodedVendor || "—";
+  try { vendor = decodeURIComponent(vendor); } catch { /* Legacy notes can contain unescaped percent signs. */ }
+  const supplierId = repair?.note.match(/REPAIR_SUPPLIER_ID:([^ ·]+)/)?.[1];
+  const supplier = supplierId ? await prisma.supplier.findUnique({ where: { id: supplierId }, select: { name: true } }) : null;
+  const unit = repair?.item.unit || receipt.item.unit;
+  sendPrintable(res, documentHtml({
+    title: "BUKTI PENERIMAAN JASA PERBAIKAN",
+    subtitle: receipt.maintenance?.number || "",
+    meta: `Tanggal terima: ${fmtDate(receipt.createdAt, true)}`,
+    body: `<div class="summary"><div class="box">Tempat perbaikan<b>${esc(supplier?.name || vendor)}</b></div><div class="box">Armada<b>${esc(receipt.maintenance?.truck?.plateNumber || repair?.fromTruck?.plateNumber || "—")}</b></div><div class="box">Lokasi penerimaan<b>${esc(receipt.toLocation?.name || "—")}</b></div></div>
+    <table><thead><tr><th>Pekerjaan / Barang</th><th class="right">Diterima</th><th class="right">Harga/Unit</th><th class="right">Total</th></tr></thead><tbody><tr><td>${esc(repair?.item.name || receipt.item.name)}</td><td class="right">${fmtNum(receipt.qty)} ${esc(unit)}</td><td class="right">${receipt.unitPrice == null ? "—" : money(receipt.unitPrice)}</td><td class="right">${receipt.totalCost == null ? "—" : money(receipt.totalCost)}</td></tr></tbody></table>
+    ${receipt.repairReceiptProof ? `<p>Bukti foto: ${esc(receipt.repairReceiptProof.fileName)}</p>` : ""}
+    <div class="signatures"><div>Tempat perbaikan</div><div>Penerima${receipt.createdBy?.name ? ` · ${esc(receipt.createdBy.name)}` : ""}</div><div>Diperiksa oleh</div></div>`,
+  }));
+});
+
 router.get("/orders/:id/print", async (req, res) => {
   const po = await prisma.purchaseOrder.findUnique({ where: { id: req.params.id }, include: includePO });
   if (!po) return res.status(404).json({ error: "Purchase Order tidak ditemukan" });

@@ -249,3 +249,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+.maintenance-movements-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+.maintenance-movements-scroll .maintenance-movements-table {
+  min-width: 1120px;
+}
+.maintenance-movements-table :is(th, td):is(:nth-child(1), :nth-child(2), .maintenance-movement-source) {
+  white-space: nowrap;
+}
+.maintenance-movements-table .maintenance-movement-source {
+  min-width: 170px;
+}

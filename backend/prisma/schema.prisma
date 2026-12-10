@@ -1622,6 +1622,8 @@ model StockMovement {
   item                   Item                           @relation(fields: [itemId], references: [id])
   batchAllocations       StockMovementBatchAllocation[]
   supplierBillRepairItem SupplierBillRepairItem?
+  repairReceiptProofId   String?
+  repairReceiptProof     StoredFile? @relation("RepairReceiptProof", fields: [repairReceiptProofId], references: [id], onDelete: SetNull)
 
   @@index([stockUnitId])
   @@index([itemId])
@@ -1829,6 +1831,8 @@ model StoredFile {
   storageProvider String   @default("DATABASE")
   storageKey      String?  @unique
   createdAt       DateTime @default(now())
+
+  repairReceiptMovements StockMovement[] @relation("RepairReceiptProof")
 
   @@index([createdAt])
   @@index([storageProvider])

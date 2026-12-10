@@ -644,7 +644,7 @@ export default function Trucks() {
             className="ms-dialog fleet-movement-modal"
             onClick={(e) => e.stopPropagation()}
           >
-          <div style={{ ...s.movHeader, padding: "20px 22px", borderBottom: `1px solid ${BRAND.border}` }} className="fleet-modal-hero">
+          <div style={{ ...s.movHeader, padding: "20px 22px", borderBottom: `1px solid ${BRAND.border}` }} className="ms-dialog-head fleet-modal-hero">
             <div>
               <h2 style={s.cardTitle}>
                 Pergerakan Suku Cadang — <strong>{selectedTruck.plateNumber}</strong>
@@ -695,8 +695,8 @@ export default function Trucks() {
 
           {movErr && <div style={s.alertErr}>{movErr}</div>}
 
-          <div className="fleet-movement-table-wrap">
-            <table className="fleet-movement-table">
+          <div className="fleet-movement-table-wrap" role="region" aria-label="Riwayat pergerakan suku cadang" tabIndex={0}>
+            <table className="fleet-movement-table" data-keep-table>
               <colgroup>
                 <col className="fleet-movement-col-date" />
                 <col className="fleet-movement-col-date" />

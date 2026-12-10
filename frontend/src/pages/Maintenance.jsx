@@ -2412,8 +2412,8 @@ export default function Maintenance() {
                 <div style={{ fontSize: 13, fontWeight: 600, color: BRAND.textMuted, marginBottom: 8 }}>
                   Stok non-serial yang digunakan
                 </div>
-                <div style={{ overflow: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+                <div className="maintenance-movements-scroll" role="region" aria-label="Riwayat stok non-serial" tabIndex={0}>
+                  <table className="maintenance-movements-table" data-keep-table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
                     <thead>
                       <tr style={{ textAlign: "left", fontSize: 12, color: BRAND.textMuted, borderBottom: `1px solid ${BRAND.border}` }}>
                         <th style={{ padding: "10px 8px", fontWeight: 600 }}>Waktu</th>
@@ -2422,7 +2422,7 @@ export default function Maintenance() {
                         <th style={{ padding: "10px 8px", fontWeight: 600 }}>Jumlah bersih</th>
                         <th style={{ padding: "10px 8px", fontWeight: 600, whiteSpace: "nowrap" }}>Harga/Unit</th>
                         <th style={{ padding: "10px 8px", fontWeight: 600, whiteSpace: "nowrap" }}>Total Biaya</th>
-                        <th style={{ padding: "10px 8px", fontWeight: 600 }}>Dari</th>
+                        <th className="maintenance-movement-source" style={{ padding: "10px 8px", fontWeight: 600 }}>Dari</th>
                         <th style={{ padding: "10px 8px", fontWeight: 600 }}>Catatan</th>
                         <th style={{ padding: "10px 8px", fontWeight: 600 }}>Tindakan</th>
                       </tr>
@@ -2444,7 +2444,7 @@ export default function Maintenance() {
                           </td>
                           <td style={{ padding: "12px 8px", color: BRAND.textLight, whiteSpace: "nowrap" }}>{m.unitPrice == null ? "—" : fmtMoney(m.unitPrice)}</td>
                           <td style={{ padding: "12px 8px", fontWeight: 600, color: BRAND.primary, whiteSpace: "nowrap" }}>{m.totalCost == null ? "—" : `${m.type === "IN" ? "−" : ""}${fmtMoney(m.totalCost)}`}</td>
-                          <td style={{ padding: "12px 8px", color: BRAND.textLight }}>{m.type === "IN" ? `${activeJob.truck?.plateNumber || "Armada"} → ${m.toLocation?.name || "Inventory"}` : m.fromTruck?.plateNumber ? `${m.fromTruck.plateNumber} → ${m.toTruck?.plateNumber || activeJob.truck?.plateNumber}` : m.fromLocation?.name || "—"}</td>
+                          <td className="maintenance-movement-source" style={{ padding: "12px 8px", color: BRAND.textLight }}>{m.type === "IN" ? `${activeJob.truck?.plateNumber || "Armada"} → ${m.toLocation?.name || "Inventory"}` : m.fromTruck?.plateNumber ? `${m.fromTruck.plateNumber} → ${m.toTruck?.plateNumber || activeJob.truck?.plateNumber}` : m.fromLocation?.name || "—"}</td>
                           <td style={{ padding: "12px 8px", color: BRAND.textMuted }}>{m.displayNote || "—"}</td>
                           <td className="maintenance-history-action-cell" style={{ padding: "12px 8px" }}>{returnableQty>0&&activeJob.status==="OPEN"?<div className="maintenance-history-actions">{!isOil && <button type="button" className="maintenance-history-action-button repair" onClick={()=>openReturnStock(m,"REPAIR_SECOND")} disabled={usingStock} title="Kirim barang untuk diperbaiki" aria-label={`Perbaiki ${m.item?.name||"barang"}`}><FiTool/><span>Perbaiki</span></button>}<button type="button" className="maintenance-history-action-button return" onClick={()=>openReturnStock(m,"RETURN")} disabled={usingStock} title="Kembalikan barang ke gudang" aria-label={`Kembalikan ${m.item?.name||"barang"}`}><FiRefreshCw/><span>Kembalikan</span></button></div>:returnedQty>0?<span className="maintenance-history-action-status"><FiCheck/> Diproses {returnedQty}</span>:<span className="maintenance-history-action-empty">—</span>}</td>
                         </tr>})}

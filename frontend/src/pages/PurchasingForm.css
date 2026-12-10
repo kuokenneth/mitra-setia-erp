@@ -1247,3 +1247,7 @@
 .receipt-price-summary > div:last-child { border-top: 1px solid #e2e8ef; padding-top: 6px; font-weight: 700; }
 
 .receipt-print-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.repair-receipt-result { display: grid; gap: 6px; }
+.repair-receipt-result + .repair-receipt-result { margin-top: 10px; }
+.repair-receipt-document-actions { display: flex; flex-wrap: wrap; gap: 6px; }
