@@ -1,6 +1,7 @@
 const { parseJakartaDate, supplierPaymentDate } = require("../utils/supplierPaymentDate");
 const { roundUnitPrice } = require("../utils/unitPrice");
 const express = require("express");
+const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
 const { requireRole } = require("../middleware/requireRole");
@@ -385,6 +386,77 @@ router.get("/repairs/non-serialized/receipts/:id/print", async (req, res) => {
     ${receipt.repairReceiptProof ? `<p>Bukti foto: ${esc(receipt.repairReceiptProof.fileName)}</p>` : ""}
     <div class="signatures"><div>Tempat perbaikan</div><div>Penerima${receipt.createdBy?.name ? ` · ${esc(receipt.createdBy.name)}` : ""}</div><div>Diperiksa oleh</div></div>`,
   }));
+});
+
+router.post("/orders/export", async (req, res) => {
+  const { ids } = req.body || {};
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim())) {
+    return res.status(400).json({ error: "Pilih pesanan untuk diekspor" });
+  }
+  const orderIds = [...new Set(ids)];
+  try {
+    const orders = await prisma.purchaseOrder.findMany({
+      where: { id: { in: orderIds } },
+      include: {
+        supplier: { select: { name: true } },
+        request: { select: { number: true } },
+        requestLinks: { include: { request: { select: { number: true } } } },
+        items: { include: { item: { select: { sku: true, name: true, unit: true } } } },
+      },
+    });
+    if (orders.length !== orderIds.length) return res.status(404).json({ error: "Sebagian pesanan tidak ditemukan. Muat ulang daftar lalu coba lagi." });
+
+    const workbook = new ExcelJS.Workbook();
+    const summary = workbook.addWorksheet("Pesanan");
+    const details = workbook.addWorksheet("Rincian Barang");
+    summary.columns = [
+      { header: "No. PO", width: 25 }, { header: "Tanggal PO", width: 16 },
+      { header: "Supplier", width: 35 }, { header: "No. Permintaan", width: 38 },
+      { header: "Status", width: 24 }, { header: "Subtotal", width: 18 },
+      { header: "Pajak", width: 16 }, { header: "Ongkir", width: 16 },
+      { header: "Diskon", width: 16 }, { header: "Total PO", width: 18 },
+    ];
+    details.columns = [
+      { header: "No. PO", width: 25 }, { header: "SKU", width: 25 },
+      { header: "Barang", width: 42 }, { header: "Satuan", width: 12 },
+      { header: "Dipesan", width: 14 }, { header: "Diterima", width: 14 },
+      { header: "Sisa", width: 14 }, { header: "Harga Satuan", width: 18 },
+      { header: "Total Baris", width: 18 },
+    ];
+    const statusLabels = {
+      DRAFT: "Draft", APPROVED: "Disetujui", REJECTED: "Ditolak", CANCELLED: "Dibatalkan",
+      SENT_TO_SUPPLIER: "Dikirim ke supplier", PARTIALLY_RECEIVED: "Diterima sebagian", FULLY_RECEIVED: "Diterima penuh",
+    };
+    const orderById = new Map(orders.map(order => [order.id, order]));
+    for (const id of orderIds) {
+      const order = orderById.get(id);
+      const requests = order.requestLinks.length ? order.requestLinks.map(link => link.request.number) : [order.request.number];
+      const subtotal = order.items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
+      const date = new Date(order.createdAt.getTime() + 7 * 60 * 60 * 1000);
+      date.setUTCHours(0, 0, 0, 0);
+      summary.addRow([order.number, date, order.supplier.name, requests.join(", "), statusLabels[order.status] || order.status,
+        subtotal, order.tax, order.shippingCost, order.discount, subtotal + order.tax + order.shippingCost - order.discount]);
+      for (const line of order.items) {
+        details.addRow([order.number, line.item.sku, line.item.name, line.item.unit, line.qty, line.receivedQty,
+          Math.max(0, line.qty - line.receivedQty), line.unitPrice, line.qty * line.unitPrice]);
+      }
+    }
+    summary.getColumn(2).numFmt = "dd/mm/yyyy";
+    for (const column of [6, 7, 8, 9, 10]) summary.getColumn(column).numFmt = '"Rp" #,##0.##';
+    for (const column of [8, 9]) details.getColumn(column).numFmt = '"Rp" #,##0.##';
+    for (const sheet of [summary, details]) {
+      sheet.views = [{ state: "frozen", ySplit: 1 }];
+      sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: sheet.rowCount, column: sheet.columnCount } };
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF4EE" } };
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return res.attachment("pesanan-pembelian.xlsx").send(Buffer.from(buffer));
+  } catch (error) {
+    console.error("Gagal mengekspor pesanan pembelian", error);
+    return res.status(500).json({ error: "Gagal mengekspor pesanan pembelian" });
+  }
 });
 
 router.get("/orders/:id/print", async (req, res) => {

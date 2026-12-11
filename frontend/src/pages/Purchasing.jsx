@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FiCheck, FiChevronDown, FiChevronLeft, FiChevronRight, FiFileText, FiPackage, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiShoppingCart, FiUploadCloud, FiXCircle } from "react-icons/fi";
-import { api, openPrintDocument, uploadFiles } from "../api";
+import { FiCheck, FiChevronDown, FiChevronLeft, FiChevronRight, FiDownload, FiFileText, FiPackage, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiShoppingCart, FiUploadCloud, FiXCircle } from "react-icons/fi";
+import { API_BASE, api, getAccessToken, openPrintDocument, uploadFiles } from "../api";
 import { useAuth } from "../AuthContext";
 import { useLiveRefresh } from "../liveUpdates";
 import "./Purchasing.css";
@@ -201,6 +201,7 @@ export default function Purchasing() {
   const [billForm, setBillForm] = useState({ supplierId: "", invoiceNumber: "", invoiceDate: "", dueDate: "", notes: "", receiptIds: [], itemIds: [], itemPrices: {}, itemQuantities: {}, repairMovementIds: [] });
   const [receiptPrintSupplierId, setReceiptPrintSupplierId] = useState("");
   const [receiptPrintMonth, setReceiptPrintMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
+  const [orderExportBusy, setOrderExportBusy] = useState(false);
   const [receiptPrintBusy, setReceiptPrintBusy] = useState(false);
   const [billReceiptPeriod, setBillReceiptPeriod] = useState({ from: "", to: "" });
   const [billQuantityDraft, setBillQuantityDraft] = useState(null);
@@ -597,6 +598,37 @@ export default function Purchasing() {
   function toggleAllReceiptOrders() {
     setReceiptPoIds(current => receiptOrderOptions.length > 0 && receiptOrderOptions.every(po => current.includes(po.id)) ? [] : receiptOrderOptions.map(po => po.id));
   }
+  async function exportOrders(orders) {
+    setOrderExportBusy(true);
+    setFormError("");
+    try {
+      const token = getAccessToken();
+      const response = await fetch(`${API_BASE}/purchasing/orders/export`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ ids: orders.map(order => order.id) }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error || "Gagal mengekspor pesanan pembelian");
+      }
+      if (!response.headers.get("content-type")?.includes("spreadsheetml.sheet")) throw new Error("File Excel yang diterima tidak valid");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "pesanan-pembelian.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setOrderExportBusy(false);
+    }
+  }
+
   function printSupplierBill(billId, ppnMode) {
     setFormError("");
     const query = new URLSearchParams({ ppn: ppnMode });
@@ -989,7 +1021,9 @@ export default function Purchasing() {
         </label>
         <button type="button" className="secondary-btn" disabled={!hasReceiptFilters} onClick={() => updateReceiptFilters(emptyReceiptFilters)}>Reset filter</button>
         {invalidReceiptRange && <div className="form-error" role="alert">Tanggal akhir harus sama dengan atau setelah tanggal awal.</div>}
-      </div> : <div className="p-list-tools">{listSearch}<span>Maksimal 10 data per halaman</span></div>}
+      </div> : <div className="p-list-tools">{listSearch}{activeListKey === "orders"
+        ? <button type="button" className="secondary-btn" disabled={orderExportBusy || !filteredOrders.length} onClick={() => exportOrders(filteredOrders)}><FiDownload aria-hidden="true" /> {orderExportBusy ? "Menyiapkan…" : "Export Excel"}</button>
+        : <span>Maksimal 10 data per halaman</span>}</div>}
       {busy && !data.requests.length && !data.orders.length && <LoadingState label="Memuat pembelian" note="Menyiapkan permintaan, PO, penerimaan, dan pembayaran…" rows={5} />}
       {!modal&&formError&&<div className="form-error" role="alert">{formError}</div>}
       {tab==="requests" && <div className="table-wrap purchase-request-table-wrap"><table className="request-table purchase-request-table"><colgroup><col className="request-number-col"/><col className="request-needs-col"/><col className="request-photo-col"/><col className="request-target-col"/><col className="request-urgency-col"/><col className="request-status-col"/><col className="request-action-col"/></colgroup><thead><tr><th>Nomor</th><th>Kebutuhan</th><th>Bukti foto</th><th>Untuk</th><th>Urgensi</th><th>Status proses</th><th>Aksi</th></tr></thead><tbody>{pagedRequests.map(r=>{const progress=requestProgress(r,data.orders);const hasPo=activeOrdersForRequest(r.id,data.orders).length>0;const requestTruck=data.trucks.find(truck=>truck.id===r.truckId);const damageProofs=r.damageProofs?.length?r.damageProofs:r.damageProofUrl?[{id:"legacy",url:r.damageProofUrl,mimeType:r.damageProofMimeType,fileName:r.damageProofFileName}]:[];return <tr key={r.id} className={r.maintenance?"direct-maintenance-row":""}><td><b>{r.number}</b><small>{new Date(r.createdAt).toLocaleDateString("id-ID")}</small>{r.maintenance&&<span className="direct-use-badge">Untuk servis</span>}{r.approvalNotes?.startsWith("Pembelian langsung")&&<span className="direct-use-badge">PO langsung</span>}</td><td>{r.items.map(i=><div key={i.id}>{i.item.name} · {r.purpose==="STOCK"&&!i.tireRetreadId&&!i.partRepairId&&Number(i.originalQty)<=0?"Jumlah saat PO":`${i.approvedQty??i.originalQty} ${i.item.unit}`}</div>)}<small>{r.reason}</small></td><td>{damageProofs.length?<div className="request-row-proofs"><div>{damageProofs.map((proof,index)=><ProtectedFilePreview key={proof.id||`${proof.url}-${index}`} url={proof.url} mimeType={proof.mimeType} fileName={proof.fileName||`Bukti kerusakan ${index+1}`} imageStyle={{width:48,height:38,objectFit:"cover",borderRadius:7}} onError={error=>setFormError(error.message)}/>)}</div><small>{damageProofs.length} foto bukti</small></div>:<span className="request-proof-empty">Tidak ada bukti</span>}</td><td>{r.maintenance?<><b>Servis {r.maintenance?.truck?.plateNumber||"kendaraan"}</b><small>{r.maintenance?.title}</small></>:r.purpose==="TRUCK"?<><b>Truk {requestTruck?.plateNumber||"tertentu"}</b>{requestTruck&&<small>{[requestTruck.brand,requestTruck.model].filter(Boolean).join(" ")}</small>}</>:"Persediaan umum"}</td><td><span className={`urg ${r.urgency}`}>{r.urgency}</span></td><td><span className={`status ${progress.className}`}>{progress.text}</span>{progress.orderNumber&&<small className="request-progress-order">{progress.orderNumber}</small>}{r.status==="APPROVED"&&r.approvedBy?.name&&<small className="approval-person">Disetujui oleh {r.approvedBy.name}</small>}</td><td className="request-action-cell">{owner&&r.status==="WAITING_APPROVAL"&&<div className="actions request-decision-actions"><button type="button" className="approve" onClick={()=>approve(r,true)}><FiCheck/> Setujui</button><button type="button" className="reject" onClick={()=>approve(r,false)}>Tolak</button></div>}{r.status==="APPROVED"&&!hasPo&&<button type="button" className="create-po-btn" onClick={()=>openPoForm(r)}><FiShoppingCart/> Buat PO</button>}{hasPo&&<button type="button" className="view-po-btn" onClick={()=>setTab("orders")}>Lihat PO <FiChevronRight/></button>}</td></tr>})}</tbody></table>{!filteredRequests.length&&<Empty text={normalizedQuery?"Permintaan tidak ditemukan":"Belum ada permintaan pembelian"}/>}</div>}
