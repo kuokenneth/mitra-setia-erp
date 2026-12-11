@@ -72,7 +72,7 @@ export async function api(path, options = {}) {
   return data;
 }
 
-export async function openPrintDocument(path, existingPopup = null) {
+export async function openPrintDocument(path, existingPopup = null, { writeToPopup = false } = {}) {
   const popup = existingPopup || window.open("", "_blank");
   try {
     if (!popup) throw new Error("Popup diblokir browser");
@@ -98,6 +98,12 @@ export async function openPrintDocument(path, existingPopup = null) {
       throw new Error(message);
     }
     if (!html.trim()) throw new Error("Dokumen cetak kosong");
+    if (writeToPopup) {
+      popup.document.open();
+      popup.document.write(html);
+      popup.document.close();
+      return;
+    }
     const documentUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
     popup.location.replace(documentUrl);
     window.setTimeout(() => URL.revokeObjectURL(documentUrl), 60000);

@@ -22,7 +22,7 @@
 .supplier-bill-values{display:grid;grid-template-columns:1.25fr 1fr 1fr;margin:0 18px;padding:14px 0;border-block:1px solid #eaeef4}.supplier-bill-values>div{min-width:0;padding:0 12px;border-left:1px solid #eaeef4}.supplier-bill-values>div:first-child{padding-left:0;border-left:0}.supplier-bill-values small{display:block;margin-bottom:5px;color:#77869c;font-size:9px}.supplier-bill-values strong{display:block;overflow:hidden;color:#19233c;font-size:15px;letter-spacing:-.02em;text-overflow:ellipsis;white-space:nowrap}.supplier-bill-values .has-balance strong{color:#a2640c}.supplier-bill-values .is-settled strong{color:#107948}
 .supplier-bill-meta{display:flex;flex-wrap:wrap;gap:8px;padding:13px 18px}.supplier-bill-meta span{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:7px;background:#f0f4f8;color:#546c8d;font-size:10px}.supplier-bill-meta svg{color:#16a160}.supplier-bill-meta b{color:#2d394a}
 .supplier-bill-approvals{display:grid;gap:4px;margin:0 18px 13px;padding:9px 11px;border-radius:8px;background:#f0f3f7;color:#495d79;font-size:9px}.supplier-bill-approvals span{display:flex;align-items:center;gap:5px}.supplier-bill-approvals svg{flex:none;color:#12844f}
-.supplier-bill-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:auto;padding:13px 18px;border-top:1px solid #eaeef4;background:#fbfcfd}.supplier-bill-actions>button,.supplier-bill-actions .payment-approval-proof>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:7px 11px;border:1px solid #c1e5d4;border-radius:8px;background:#fff;color:#107646;font-size:10px;font-weight:800}.supplier-bill-actions .bill-pay{border-color:#107948;background:#107948;color:#fff}.supplier-bill-actions .payment-approval-proof{display:flex;align-items:center;gap:8px}
+.supplier-bill-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:auto;padding:13px 18px;border-top:1px solid #eaeef4;background:#fbfcfd}.supplier-bill-actions>button,.supplier-bill-actions .payment-approval-proof>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:7px 11px;border:1px solid #c1e5d4;border-radius:8px;background:#fff;color:#107646;font-size:10px;font-weight:800}.supplier-bill-actions .bill-pay{border-color:#107948;background:#107948;color:#fff}.supplier-bill-actions .payment-approval-proof{display:flex;align-items:center;gap:8px}
 @media(max-width:900px){.supplier-bill-list{grid-template-columns:1fr}}
 @media(max-width:560px){.supplier-bill-list{padding:11px}.supplier-bill-head{padding:15px}.supplier-bill-values{grid-template-columns:1fr 1fr;margin:0 15px}.supplier-bill-values>div{padding:0 9px}.supplier-bill-values>div:nth-child(3){grid-column:1/-1;margin-top:12px;padding:12px 0 0;border-top:1px solid #eaeef4;border-left:0}.supplier-bill-actions{align-items:stretch;flex-direction:column;padding:12px 15px}.supplier-bill-actions>button,.supplier-bill-actions .payment-approval-proof,.supplier-bill-actions .payment-approval-proof>button{width:100%}}
 .bill-receipt-picker{display:grid;gap:8px;max-height:260px;overflow:auto;padding:4px}
@@ -186,35 +186,71 @@
 @media(max-width:680px){.repair-batch-line{grid-template-columns:1fr}.repair-batch-modal{width:calc(100vw - 14px)!important}}
 
 .supplier-receipt-report {
-  display: flex;
-  flex-wrap: wrap;
+  --report-control-height: max(42px, var(--ms-control, 42px));
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 190px) max-content;
   align-items: end;
   gap: 12px;
-  padding: 14px 22px;
+  padding: 16px 22px;
   border-bottom: 1px solid #e3e8ef;
 }
 
 .supplier-receipt-report label {
   display: grid;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   color: #43556f;
   font-size: 12px;
   font-weight: 600;
-}
-
-.supplier-receipt-report label:first-child {
-  flex: 0 1 280px;
+  line-height: 1.35;
 }
 
 .supplier-receipt-report :is(select, input, button) {
-  min-height: 38px;
+  box-sizing: border-box;
+  height: var(--report-control-height);
+}
+
+.supplier-receipt-report :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid #cbd6e4;
+  border-radius: 8px;
+  background: #fff;
+  color: #17243a;
+  font-size: 14px;
+}
+
+.supplier-receipt-report select {
+  appearance: none;
+  padding-right: 36px;
+  text-overflow: ellipsis;
 }
 
 .supplier-receipt-report button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
+  margin: 0;
+}
+
+@media (max-width: 700px) {
+  .supplier-receipt-report {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-inline: 16px;
+  }
+
+  .supplier-receipt-report button {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 430px) {
+  .supplier-receipt-report {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .receipt-list-filters {
