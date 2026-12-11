@@ -1,3 +1,4 @@
+import { stockMovementNote } from "./stockMovementNote";
 // src/pages/Maintenance.jsx - Corporate Minimalist Design
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, apiAssetUrl, getAccessToken, uploadFiles } from "../api";
@@ -1503,9 +1504,7 @@ export default function Maintenance() {
           returnedQty,
           displayQty: movement.type === "OUT" ? Math.max(0, Number(movement.qty || 0) - returnedQty) : Number(movement.qty || 0),
           historyType: movement.type === "IN" ? "DIKEMBALIKAN" : movement.type === "ADJUST" ? "PERBAIKAN" : "OUT",
-          displayNote: movement.type === "IN"
-            ? String(movement.note || "").replace(/^RETURN_OF:[^·]+\s*·\s*/, "")
-            : movement.note,
+          displayNote: stockMovementNote(movement.note),
         };
       });
   }, [activeJob]);

@@ -133,6 +133,31 @@ function expenseMonthRange(month) {
   };
 }
 
+function expensePlateFilters(query) {
+  const plate = query.match(/^([a-z]{1,2})\s*(\d{1,4})\s*([a-z]{0,3})$/i);
+  const variants = new Set([query]);
+  if (plate) {
+    const [, prefix, number, suffix] = plate;
+    variants.add(`${prefix}${number}${suffix}`);
+    variants.add(`${prefix} ${number}${suffix}`);
+    if (suffix) {
+      variants.add(`${prefix} ${number} ${suffix}`);
+      variants.add(`${prefix}${number} ${suffix}`);
+    }
+  }
+
+  return [...variants].flatMap(value => {
+    const match = { contains: value, mode: "insensitive" };
+    return [
+      { truck: { plateNumber: match } },
+      { trip: { truck: { plateNumber: match } } },
+      { trip: { plateNumberSnap: match } },
+      { financeDebt: { truck: { plateNumber: match } } },
+      ...(value === query ? [] : [{ reason: match }]),
+    ];
+  });
+}
+
 function expenseFilterWhere({ q, paymentMethod, status, month } = {}) {
   const monthRange = expenseMonthRange(month);
   return {
@@ -148,6 +173,7 @@ function expenseFilterWhere({ q, paymentMethod, status, month } = {}) {
         { accountNumber: { contains: q, mode: "insensitive" } },
         { employee: { name: { contains: q, mode: "insensitive" } } },
         { employeeParty: { name: { contains: q, mode: "insensitive" } } },
+        ...expensePlateFilters(q),
       ] }] : []),
     ],
   };

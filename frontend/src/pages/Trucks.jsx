@@ -1,3 +1,4 @@
+import { stockMovementNote } from "./stockMovementNote";
 // src/pages/Trucks.jsx - Corporate Minimalist Design
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
@@ -742,7 +743,7 @@ export default function Trucks() {
                         </span>
                       </td>
                       <td style={s.td}>
-                        <div>{a.note || "-"}</div>
+                        <div>{stockMovementNote(a.note) || "—"}</div>
                         <div style={s.smallMuted}>{a.maintenance?.title ? `Servis: ${a.maintenance.title}` : "—"}</div>
                       </td>
                     </tr>
@@ -750,8 +751,8 @@ export default function Trucks() {
                 )}
               </tbody>
             </table>
-            {!asgLoading && filteredAssignments.length > 0 && <div className="fleet-movement-pagination"><span>Menampilkan {(movPage-1)*movementPageSize+1}–{Math.min(movPage*movementPageSize,filteredAssignments.length)} dari {filteredAssignments.length} data</span><div><button type="button" disabled={movPage<=1} onClick={()=>setMovPage((page)=>Math.max(1,page-1))}>← Sebelumnya</button><b>Halaman {movPage} / {movementTotalPages}</b><button type="button" disabled={movPage>=movementTotalPages} onClick={()=>setMovPage((page)=>Math.min(movementTotalPages,page+1))}>Berikutnya →</button></div></div>}
           </div>
+          {!asgLoading && filteredAssignments.length > 0 && <div className="fleet-movement-pagination"><span>Menampilkan {(movPage-1)*movementPageSize+1}–{Math.min(movPage*movementPageSize,filteredAssignments.length)} dari {filteredAssignments.length} data</span><div><button type="button" disabled={movPage<=1} onClick={()=>setMovPage((page)=>Math.max(1,page-1))}>← Sebelumnya</button><b>Halaman {movPage} / {movementTotalPages}</b><button type="button" disabled={movPage>=movementTotalPages} onClick={()=>setMovPage((page)=>Math.min(movementTotalPages,page+1))}>Berikutnya →</button></div></div>}
           </div>
         </div>
       )}

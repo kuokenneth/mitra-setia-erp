@@ -830,7 +830,7 @@ export default function Expenses() {
         </div>
         {/* Filters */}
         <div style={s.filtersRow} className="expense-filters">
-          <div className="expense-search-wrap"><FiSearch /><input style={s.searchInput} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari keperluan, referensi, atau bank..." /></div>
+          <div className="expense-search-wrap"><FiSearch /><input style={s.searchInput} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari pengeluaran" placeholder="Cari nomor polisi (BK), keperluan, referensi, atau bank..." /></div>
           <select
             value={methodFilter}
             onChange={(e) => setMethodFilter(e.target.value)}

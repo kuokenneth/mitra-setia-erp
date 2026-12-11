@@ -476,15 +476,14 @@ router.get("/report", async (req, res) => {
     const invoices = await prisma.invoice.findMany({
       where: outstandingOnly ? { status: { notIn: ["PAID", "VOID"] } } : { issuedAt: { gte: start, lt: end } },
       include: invoiceInclude,
-      orderBy: outstandingOnly ? [{ dueAt: "asc" }, { issuedAt: "asc" }, { number: "asc" }] : [{ issuedAt: "asc" }, { number: "asc" }],
+      orderBy: [{ issuedAt: "asc" }, { number: "asc" }],
     });
     const items = invoices.map(summarize).filter(item => !outstandingOnly || Number(item.balance || 0) > 0);
     const active = items.filter(item => item.status !== "VOID");
     const invoiced = active.reduce((sum, item) => sum + Number(item.total || 0), 0);
     const received = active.reduce((sum, item) => sum + Number(item.paid || 0), 0);
     const outstanding = active.reduce((sum, item) => sum + Number(item.balance || 0), 0);
-    const overdue = active.filter(item => item.displayStatus === "OVERDUE").reduce((sum, item) => sum + Number(item.balance || 0), 0);
-    const labels = { DRAFT: "Draft", SENT: "Terkirim", PARTIALLY_PAID: "Dibayar sebagian", PAID: "Lunas", OVERDUE: "Jatuh tempo", VOID: "Dibatalkan" };
+    const labels = { DRAFT: "Draft", SENT: "Belum lunas", PARTIALLY_PAID: "Dibayar sebagian", PAID: "Lunas", VOID: "Dibatalkan" };
     const sourceText = item => String(item.manualData?.receipt || "").trim() || item.order?.orderNo || (item.singleTripLines?.length ? `${item.singleTripLines.length} trip tunggal` : "") || item.singleTrip?.tripNo || (item.materialInvoices?.length ? `${item.materialInvoices.length} faktur muatan` : "") || (item.sourceType?.startsWith("MANUAL_") ? "Kwitansi belum dicatat" : "-");
     const tripDetails = item => {
       if (item.manualLines?.length) return item.manualLines.map(line => {
@@ -516,13 +515,13 @@ router.get("/report", async (req, res) => {
       const showAmount = details.some(row => row.amount != null);
       const detailRows = details.map((detail, detailIndex) => `<tr><td class="center">${detailIndex + 1}</td><td>${esc(date(detail.date))}</td><td>${esc(detail.plate || "-")}</td><td>${esc(detail.route || "-")}</td><td>${esc(detail.cargo || "-")}</td><td class="right">${esc(num(detail.qty))} ${esc(detail.unit || "")}</td>${showAmount ? `<td class="right">${detail.amount == null ? "-" : money(detail.amount)}</td>` : ""}</tr>`).join("");
       const detail = details.length ? `<tr style="break-inside:avoid"><td colspan="10" style="padding:7px 12px 11px;background:#f7faf8"><b style="color:#176b40">Rincian trip (${details.length})</b><table style="margin-top:5px;font-size:9px"><thead><tr><th class="center">No</th><th>Tanggal</th><th>Armada</th><th>Rute / Tujuan</th><th>Muatan</th><th class="right">Jumlah</th>${showAmount ? `<th class="right">Nilai</th>` : ""}</tr></thead><tbody>${detailRows}</tbody></table></td></tr>` : "";
-      return `<tr style="break-after:avoid"><td class="center">${index + 1}</td><td>${esc(date(item.issuedAt))}</td><td><b>${esc(item.number)}</b></td><td>${esc(item.customerName)}</td><td>${esc(sourceText(item))}</td><td>${esc(date(item.dueAt))}</td><td>${esc(labels[item.displayStatus] || item.displayStatus)}</td><td class="right">${money(item.total)}</td><td class="right">${money(item.paid)}</td><td class="right"><b>${money(item.balance)}</b></td></tr>${detail}`;
+      return `<tr style="break-after:avoid"><td class="center">${index + 1}</td><td>${esc(date(item.issuedAt))}</td><td><b>${esc(item.number)}</b></td><td>${esc(item.customerName)}</td><td>${esc(sourceText(item))}</td><td>${esc(date(item.dueAt))}</td><td>${esc(labels[item.status] || item.status)}</td><td class="right">${money(item.total)}</td><td class="right">${money(item.paid)}</td><td class="right"><b>${money(item.balance)}</b></td></tr>${detail}`;
     }).join("");
     const periodLabel = outstandingOnly ? "Semua periode · Belum bayar" : new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(start);
     sendPrintable(res, documentHtml({
       title: "LAPORAN PIUTANG PELANGGAN", subtitle: periodLabel, landscape: true,
       meta: `${outstandingOnly ? "Cakupan" : "Periode invoice"}: ${esc(periodLabel)}<br>Jumlah tagihan: ${items.length}`,
-      body: `<div class="summary"><div class="box">Total ditagih<b>${money(invoiced)}</b><span>${active.length} invoice aktif</span></div><div class="box">Sudah diterima<b>${money(received)}</b><span>Pembayaran tercatat</span></div><div class="box">Sisa piutang<b>${money(outstanding)}</b><span>Jatuh tempo: ${money(overdue)}</span></div></div><table><thead><tr><th class="center">No</th><th>Tanggal</th><th>Invoice</th><th>Pelanggan</th><th>Kwitansi / Sumber</th><th>Jatuh Tempo</th><th>Status</th><th class="right">Total</th><th class="right">Dibayar</th><th class="right">Sisa</th></tr></thead><tbody>${rows || `<tr><td colspan="10" class="center">Belum ada tagihan pada periode ini.</td></tr>`}</tbody><tfoot><tr><td colspan="7" class="right"><b>TOTAL</b></td><td class="right"><b>${money(invoiced)}</b></td><td class="right"><b>${money(received)}</b></td><td class="right"><b>${money(outstanding)}</b></td></tr></tfoot></table><div class="signatures"><div>Dibuat oleh</div><div>Diperiksa oleh</div><div>Disetujui oleh</div></div>`,
+      body: `<div class="summary"><div class="box">Total ditagih<b>${money(invoiced)}</b><span>${active.length} invoice aktif</span></div><div class="box">Sudah diterima<b>${money(received)}</b><span>Pembayaran tercatat</span></div><div class="box">Sisa piutang<b>${money(outstanding)}</b></div></div><table><thead><tr><th class="center">No</th><th>Tanggal</th><th>Invoice</th><th>Pelanggan</th><th>Kwitansi / Sumber</th><th>Jatuh Tempo</th><th>Status</th><th class="right">Total</th><th class="right">Dibayar</th><th class="right">Sisa</th></tr></thead><tbody>${rows || `<tr><td colspan="10" class="center">Belum ada tagihan pada periode ini.</td></tr>`}</tbody><tfoot><tr><td colspan="7" class="right"><b>TOTAL</b></td><td class="right"><b>${money(invoiced)}</b></td><td class="right"><b>${money(received)}</b></td><td class="right"><b>${money(outstanding)}</b></td></tr></tfoot></table><div class="signatures"><div>Dibuat oleh</div><div>Diperiksa oleh</div><div>Disetujui oleh</div></div>`,
     }));
   } catch (error) { res.status(400).send(error.message || "Gagal membuat laporan piutang"); }
 });
@@ -565,7 +564,7 @@ router.get("/export", async (req, res) => {
       paymentCount: group.payments.length,
       balance: Number(group.balance || 0),
     }));
-    const labels = { DRAFT: "Belum lunas - Draft", SENT: "Belum lunas", PARTIALLY_PAID: "Belum lunas - Sebagian", PAID: "Lunas", OVERDUE: "Belum lunas - Jatuh tempo" };
+    const labels = { DRAFT: "Belum lunas - Draft", SENT: "Belum lunas", PARTIALLY_PAID: "Belum lunas - Sebagian", PAID: "Lunas" };
     const normalizeCustomerName = name => String(name || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("id-ID");
     const customerIdsByName = new Map();
     for (const item of items) {
@@ -587,7 +586,7 @@ router.get("/export", async (req, res) => {
         issuedAt: excelDate(item.issuedAt),
         dueAt: excelDate(item.dueAt),
         customer: item.customerName,
-        status: labels[item.displayStatus] || labels[item.status] || item.displayStatus,
+        status: labels[item.status] || item.status,
         isPaid: item.status === "PAID",
         total: Number(item.total || 0),
         paid: Number(item.paid || 0),
@@ -1039,7 +1038,7 @@ function tripDetail(trip) {
 }
 
 function statusLabelForPrint(status) {
-  return ({ DRAFT: "Draft", SENT: "Terkirim", PARTIALLY_PAID: "Dibayar sebagian", PAID: "Lunas", VOID: "Dibatalkan" })[status] || status;
+  return ({ DRAFT: "Draft", SENT: "Belum lunas", PARTIALLY_PAID: "Dibayar sebagian", PAID: "Lunas", VOID: "Dibatalkan" })[status] || status;
 }
 
 router.patch("/invoices/:id/send", async (req, res) => {
