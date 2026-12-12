@@ -1,10 +1,10 @@
 // src/pages/Orders.jsx - Corporate Minimalist Design
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, uploadFiles } from "../api";
+import { API_BASE, api, getAccessToken, uploadFiles } from "../api";
 import { useAuth } from "../AuthContext";
 import { useLiveRefresh } from "../liveUpdates";
 import { useNavigate } from "react-router-dom";
-import { FiArrowRight, FiCalendar, FiFileText, FiMapPin, FiPackage, FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiUploadCloud, FiX } from "react-icons/fi";
+import { FiArrowRight, FiCalendar, FiDownload, FiFileText, FiMapPin, FiPackage, FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiUploadCloud, FiX } from "react-icons/fi";
 import { openProtectedFile, ProtectedImage } from "../components/ProtectedFile";
 import LoadingState, { LoadingMini } from "../components/LoadingState";
 import { Pagination } from "../ui/primitives";
@@ -301,6 +301,7 @@ export default function Orders() {
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [customerSaving, setCustomerSaving] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: "", phone: "", address: "", cargoLossTolerancePercent: "0" });
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
@@ -354,6 +355,34 @@ export default function Orders() {
     }
     const qs = params.toString();
     return qs ? `?${qs}` : "";
+  }
+
+  async function exportOrders() {
+    setExporting(true);
+    setErr("");
+    try {
+      const token = getAccessToken();
+      const response = await fetch(`${API_BASE}/orders/export${buildQuery()}`, {
+        credentials: "include",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!response.ok || !response.headers.get("content-type")?.includes("spreadsheetml.sheet")) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error || "Gagal mengekspor pesanan angkut");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "pesanan-angkut.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setErr(error.message);
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function load() {
@@ -492,7 +521,7 @@ export default function Orders() {
     <div className="orders-v3-page" data-testid="orders-page">
       <header className="orders-v3-head">
         <div><span>Order control</span><h1 data-testid="orders-title">Pesanan</h1><p>Kelola permintaan angkutan, pembagian trip, dan surat jalan dari satu tempat.</p></div>
-        {allowed ? <div className="orders-v3-head-actions"><button className="orders-v3-customer-create" onClick={() => { setCreateErr(""); setNewCustomer({ name: "", phone: "", address: "" }); setShowCustomerForm(true); }}><FiPlus /> Customer</button><button className="orders-v3-create" onClick={() => { resetCreate(); setShowCreate(true); }} data-testid="new-order-btn"><FiPlus /> Pesanan Baru</button></div> : <span className="orders-v3-readonly">Akses hanya-baca</span>}
+        {allowed ? <div className="orders-v3-head-actions"><button type="button" className="orders-v3-customer-create" disabled={exporting || loading || !visibleItems.length} onClick={exportOrders}><FiDownload /> {exporting ? "Menyiapkan…" : "Export Excel"}</button><button className="orders-v3-customer-create" onClick={() => { setCreateErr(""); setNewCustomer({ name: "", phone: "", address: "" }); setShowCustomerForm(true); }}><FiPlus /> Customer</button><button className="orders-v3-create" onClick={() => { resetCreate(); setShowCreate(true); }} data-testid="new-order-btn"><FiPlus /> Pesanan Baru</button></div> : <span className="orders-v3-readonly">Akses hanya-baca</span>}
       </header>
 
       <section className="orders-v3-summary">

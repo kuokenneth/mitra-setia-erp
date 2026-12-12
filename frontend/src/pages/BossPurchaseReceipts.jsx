@@ -120,12 +120,12 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
   return <>
     <button type="button" className="p-direct-order" onClick={show}><FiPackage /> Pesanan Bos{pending > 0 && ` (${pending})`}</button>
     {open && <div className="ms-dialog-overlay overlay boss-purchase-overlay" onMouseDown={() => !busy && setOpen(false)}>
-      <div className="ms-dialog modal purchase-request-modal transaction-modal boss-purchase-modal" role="dialog" aria-modal="true" aria-label="Pesanan Bos" onMouseDown={event => event.stopPropagation()}>
+      <form className="ms-dialog modal purchase-request-modal transaction-modal boss-purchase-modal" onSubmit={editing ? submit : event => event.preventDefault()} role="dialog" aria-modal="true" aria-label="Pesanan Bos" onMouseDown={event => event.stopPropagation()}>
         <header className="ms-dialog-head modal-heading">
           <h2>{editing ? "Catat Pesanan Bos" : "Pesanan Bos"}</h2>
           <button type="button" aria-label="Tutup" disabled={busy} onClick={() => setOpen(false)}><FiX /></button>
         </header>
-        {editing ? <form onSubmit={submit}>
+        {editing ? <>
           <div className="po-form-body">
             <p>Stok bertambah setelah owner menyetujui pengajuan.</p>
             {error && <div className="form-error" role="alert">{error}</div>}
@@ -170,7 +170,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
             <label>Catatan<textarea value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
           </div>
           <footer className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setEditing(false)}>Kembali</button><button type="submit" className="primary" disabled={busy}>{busy ? "Mengirim…" : "Ajukan ke Owner"}</button></footer>
-        </form> : <>
+        </> : <>
           <div className="po-form-body">
             {error && <div className="form-error" role="alert">{error}</div>}
             {feedback && <p role="status">{feedback}</p>}
@@ -192,7 +192,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
           </div>
           <footer className="ms-dialog-foot modal-actions"><button type="button" className="primary" disabled={busy} onClick={start}><FiPlus /> Catat pesanan</button></footer>
         </>}
-      </div>
+      </form>
     </div>}
   </>;
 }

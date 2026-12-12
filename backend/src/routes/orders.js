@@ -1,5 +1,6 @@
 // backend/src/routes/orders.js
 const express = require("express");
+const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
 const { esc, num: fmtNum, money, date: fmtDate, documentHtml, sendPrintable } = require("../utils/printDocument");
@@ -58,7 +59,7 @@ async function nextOrderNo(tx) {
  *  - q (orderNo / toText / fromText / cargoName / customerName)
  *  - type (OUTBOUND/RETURN)
  */
-router.get("/", authRequired, async (req, res) => {
+router.get(["/", "/export"], authRequired, async (req, res) => {
   try {
     const status = str(req.query.status);
     const allowedStatuses = new Set(["DRAFT", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]);
@@ -117,7 +118,6 @@ router.get("/", authRequired, async (req, res) => {
       }
     }
 
-    // inside router.get("/", authRequired, async (req, res) => {
     const orders = await prisma.order.findMany({
       where,
       orderBy: [{ plannedAt: "desc" }, { createdAt: "desc" }],
@@ -193,6 +193,37 @@ router.get("/", authRequired, async (req, res) => {
         fullyBilled,
       };
     });
+
+    if (req.path === "/export") {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Pesanan Angkut");
+      sheet.columns = [
+        { header: "No. Pesanan", width: 25 }, { header: "No. DO", width: 24 }, { header: "No. SPK", width: 24 },
+        { header: "Customer", width: 36 }, { header: "Asal", width: 30 }, { header: "Tujuan", width: 30 },
+        { header: "Muatan", width: 24 }, { header: "Tanggal Rencana", width: 19 }, { header: "Status", width: 18 },
+        { header: "Jumlah", width: 16 }, { header: "Satuan", width: 11 },
+        { header: "Jumlah Tiba", width: 16 }, { header: "Belum Dibuat Trip", width: 20 }, { header: "Jumlah Trip", width: 14 },
+      ];
+      const statuses = { DRAFT: "Draft", CONFIRMED: "Dikonfirmasi", IN_PROGRESS: "Dalam proses", COMPLETED: "Selesai", CANCELLED: "Dibatalkan" };
+      const visibleItems = items.filter(order => !order.fullyBilled)
+        .sort((a, b) => Number(b.status === "IN_PROGRESS") - Number(a.status === "IN_PROGRESS"));
+      for (const order of visibleItems) {
+        const plannedDate = order.plannedAt ? new Date(order.plannedAt.getTime() + 7 * 60 * 60 * 1000) : null;
+        plannedDate?.setUTCHours(0, 0, 0, 0);
+        sheet.addRow([
+          order.orderNo, order.deliveryOrderNo, order.spkNo, order.customer?.name || order.customerName,
+          order.fromText || order.pickupLocation?.name, order.toText || order.destinationLocation?.name,
+          order.cargoName, plannedDate, statuses[order.status] || order.status,
+          order.qty, order.unit, order.qtyDelivered, order.qtyRemaining, order._count.trips,
+        ]);
+      }
+      sheet.getColumn(8).numFmt = "dd/mm/yyyy";
+      sheet.views = [{ state: "frozen", ySplit: 1 }];
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF4EE" } };
+      sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: sheet.rowCount, column: sheet.columnCount } };
+      return res.attachment("pesanan-angkut.xlsx").send(Buffer.from(await workbook.xlsx.writeBuffer()));
+    }
 
     res.json({ items });
 

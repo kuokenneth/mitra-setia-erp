@@ -422,10 +422,20 @@
   gap: 8px;
 }
 
-.boss-purchase-modal > form {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+html.erp-app .purchasing .boss-purchase-modal.ms-dialog {
+  display: grid !important;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden !important;
+}
+
+html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
   min-height: 0;
+  min-width: 0;
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .boss-purchase-modal .modal-heading {
