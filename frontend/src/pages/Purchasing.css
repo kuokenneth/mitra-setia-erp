@@ -451,3 +451,68 @@
 }
 
 .boss-purchase-proof-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.purchasing .boss-purchase-modal .boss-purchase-proof input[hidden] {
+  display: none !important;
+}
+
+.purchasing .boss-purchase-modal button {
+  min-height: 44px;
+  height: auto;
+}
+
+.boss-purchase-modal .modal-heading button {
+  min-width: 44px;
+  flex: 0 0 auto;
+}
+
+.boss-purchase-modal .boss-purchase-line {
+  overflow-wrap: anywhere;
+}
+
+.boss-purchase-proof-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (max-width: 600px) {
+  .purchasing .boss-purchase-overlay {
+    padding: 8px;
+  }
+
+  .purchasing .transaction-modal.boss-purchase-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 16px);
+  }
+
+  .purchasing .boss-purchase-modal .modal-heading,
+  .purchasing .boss-purchase-modal .po-form-body,
+  .purchasing .boss-purchase-modal .modal-actions {
+    padding: 12px 14px;
+  }
+
+  .purchasing .boss-purchase-modal .modal-actions {
+    margin-top: 0;
+    flex-wrap: wrap;
+  }
+
+  .purchasing .boss-purchase-modal .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .purchasing .boss-purchase-modal .po-form-body :is(input, select, textarea):not([hidden]) {
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  .boss-purchase-proof-actions > button,
+  .boss-purchase-line-foot > button {
+    flex: 1 1 auto;
+  }
+}

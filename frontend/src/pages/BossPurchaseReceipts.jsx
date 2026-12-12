@@ -16,7 +16,6 @@ const lineTotal = (qty, price, discountBps) => {
 export default function BossPurchaseReceipts({ user, data, onApproved }) {
   const owner = user?.role === "OWNER";
   const allowed = owner || ["ADMIN", "SPAREPART_ADMIN"].includes(user?.role);
-  const cameraInput = useRef(null);
   const fileInput = useRef(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -58,6 +57,14 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
 
   function changeLine(key, patch) {
     setForm(current => ({ ...current, items: current.items.map(item => item.key === key ? { ...item, ...patch } : item) }));
+  }
+
+  function openPhotoPicker(useCamera) {
+    const input = fileInput.current;
+    if (!input) return;
+    if (useCamera) input.setAttribute("capture", "environment");
+    else input.removeAttribute("capture");
+    input.click();
   }
 
   function selectPhoto(event) {
@@ -112,7 +119,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
   const pending = entries.filter(entry => !entry.receiptId && !entry.rejectedAt).length;
   return <>
     <button type="button" className="p-direct-order" onClick={show}><FiPackage /> Pesanan Bos{pending > 0 && ` (${pending})`}</button>
-    {open && <div className="ms-dialog-overlay overlay" onMouseDown={() => !busy && setOpen(false)}>
+    {open && <div className="ms-dialog-overlay overlay boss-purchase-overlay" onMouseDown={() => !busy && setOpen(false)}>
       <div className="ms-dialog modal purchase-request-modal transaction-modal boss-purchase-modal" role="dialog" aria-modal="true" aria-label="Pesanan Bos" onMouseDown={event => event.stopPropagation()}>
         <header className="ms-dialog-head modal-heading">
           <h2>{editing ? "Catat Pesanan Bos" : "Pesanan Bos"}</h2>
@@ -132,20 +139,19 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
               <label>Tanggal terima<input required type="date" max={today()} value={form.receivedDate} onChange={event => setForm({ ...form, receivedDate: event.target.value })} /></label>
               <label>Nomor surat jalan / surat terima<input required value={form.deliveryNote} onChange={event => setForm({ ...form, deliveryNote: event.target.value })} /></label>
             </div>
-            <fieldset className="boss-purchase-proof">
-              <legend>Bukti foto surat terima</legend>
-              <input hidden ref={cameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={selectPhoto} />
+            <section className="boss-purchase-proof" aria-label="Bukti foto surat terima">
+              <strong>Bukti foto surat terima</strong>
               <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectPhoto} />
               <div className="boss-purchase-proof-actions">
-                <button type="button" className="secondary-btn" disabled={busy} onClick={() => cameraInput.current?.click()}><FiCamera aria-hidden="true" /> Ambil Foto</button>
-                <button type="button" className="secondary-btn" disabled={busy} onClick={() => fileInput.current?.click()}><FiUploadCloud aria-hidden="true" /> Pilih File</button>
+                <button type="button" className="secondary-btn" disabled={busy} onClick={() => openPhotoPicker(true)}><FiCamera aria-hidden="true" /> Ambil Foto</button>
+                <button type="button" className="secondary-btn" disabled={busy} onClick={() => openPhotoPicker(false)}><FiUploadCloud aria-hidden="true" /> Pilih File</button>
               </div>
               <small aria-live="polite">{form.photo ? `Foto dipilih: ${form.photo.name}` : "Lampirkan foto JPG, PNG, atau WEBP sebelum mengajukan ke owner."}</small>
-            </fieldset>
+            </section>
             {form.items.map((line, index) => {
               const item = data.items.find(row => row.id === line.itemId);
-              return <fieldset key={line.key} className="boss-purchase-line">
-                <legend>Barang {index + 1}</legend>
+              return <section key={line.key} className="boss-purchase-line" aria-label={`Barang ${index + 1}`}>
+                <strong>Barang {index + 1}</strong>
                 <label>Barang<select required value={line.itemId} onChange={event => changeLine(line.key, { itemId: event.target.value, serials: "" })}>
                   <option value="">Pilih barang</option>{data.items.filter(row => row.id === line.itemId || !form.items.some(selected => selected.itemId === row.id)).map(row => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}
                 </select></label>
@@ -158,7 +164,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
                 <div className="boss-purchase-line-foot"><strong>{money(lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)))}</strong>
                   {form.items.length > 1 && <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus barang</button>}
                 </div>
-              </fieldset>;
+              </section>;
             })}
             <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine()] })}><FiPlus /> Tambah barang</button>
             <label>Catatan<textarea value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
