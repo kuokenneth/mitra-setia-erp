@@ -10,6 +10,7 @@ const { esc, num: fmtNum, money, date: fmtDate, documentHtml, sendPrintable } = 
 const { notifyOwnerSafely } = require("../services/emailNotifications");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const router = express.Router();
+const isRepairService = item => item?.unit === "JASA" && !item.isSerialized && item.sku?.startsWith("JASA_REPAIR_");
 const PERSAUDARAAN_RETREAD_PRICE = 900000;
 const isPersaudaraan = supplier => String(supplier?.name || "").trim().toLocaleUpperCase("id-ID") === "PERSAUDARAAN";
 const billPricePermissionError = "Hanya Kenneth dan Wenny yang dapat mengubah harga satuan tagihan.";
@@ -272,7 +273,7 @@ router.get("/overview", async (req, res) => {
       isDirectRetread: true,
     };
   }).filter(receipt => receipt.repairSupplierId);
-  res.json({ ok: true, requests, orders, suppliers, locations, items, retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
+  res.json({ ok: true, requests, orders, suppliers, locations, items: items.filter(item => !isRepairService(item)), retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
 });
 
 const repairReceiptProofFields = { id: true, fileName: true, mimeType: true };
@@ -848,7 +849,14 @@ router.post("/requests", async (req, res) => {
   }
   const preparedItems = [];
   for (const row of items) {
-    if (row.retreadUnitId) {
+    if (row.repairService !== undefined) {
+      const name = typeof row.repairService === "string" ? row.repairService.trim() : "";
+      const qty = Number(row.qty);
+      if (items.length !== 1 || purpose !== "TRUCK" || !name || name.length > 150 || !Number.isSafeInteger(qty) || qty < 1) {
+        return res.status(400).json({ error: "Isi nama jasa, armada, dan jumlah pekerjaan berupa bilangan bulat positif" });
+      }
+      preparedItems.push({ name, originalQty: qty });
+    } else if (row.retreadUnitId) {
       const unit = await prisma.stockUnit.findUnique({
         where: { id: String(row.retreadUnitId) },
         include: { tireRetreads: { where: { status: "SENT" }, orderBy: { sentAt: "desc" }, take: 1 } },
@@ -874,7 +882,19 @@ router.post("/requests", async (req, res) => {
       preparedItems.push({ itemId: row.itemId, originalQty: requestedQty, notes: row.notes });
     }
   }
-  const request = await prisma.$transaction(async tx => tx.purchaseRequest.create({ data: { number: await nextDailyNumber(tx, "purchaseRequest", "PR"), urgency, purpose, truckId, reason, notes, damageProofUrl: primaryProof?.url || null, damageProofFileName: primaryProof?.fileName || null, damageProofMimeType: primaryProof?.mimeType || null, damageProofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, status: submit ? "WAITING_APPROVAL" : "DRAFT", createdById: req.user.id, items: { create: preparedItems }, ...(damageProofs.length ? { damageProofs: { create: damageProofs.map(proof => ({ url: proof.url, fileName: proof.fileName || null, mimeType: proof.mimeType || null, size: Number.isFinite(Number(proof.size)) ? Number(proof.size) : null })) } } : {}) }, include: { items: { include: { item: true } }, damageProofs: true } }));
+  const request = await prisma.$transaction(async tx => {
+    for (const line of preparedItems) {
+      if (!line.name) continue;
+      const item = await tx.item.upsert({
+        where: { name: line.name }, update: {},
+        create: { name: line.name, sku: "JASA_REPAIR_" + require("node:crypto").randomUUID(), unit: "JASA", category: "OTHER", isSerialized: false },
+      });
+      if (!isRepairService(item)) throw new Error("Nama sudah digunakan barang lain. Gunakan nama jasa yang lebih spesifik.");
+      line.itemId = item.id;
+      delete line.name;
+    }
+    return tx.purchaseRequest.create({ data: { number: await nextDailyNumber(tx, "purchaseRequest", "PR"), urgency, purpose, truckId, reason, notes, damageProofUrl: primaryProof?.url || null, damageProofFileName: primaryProof?.fileName || null, damageProofMimeType: primaryProof?.mimeType || null, damageProofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, status: submit ? "WAITING_APPROVAL" : "DRAFT", createdById: req.user.id, items: { create: preparedItems }, ...(damageProofs.length ? { damageProofs: { create: damageProofs.map(proof => ({ url: proof.url, fileName: proof.fileName || null, mimeType: proof.mimeType || null, size: Number.isFinite(Number(proof.size)) ? Number(proof.size) : null })) } } : {}) }, include: { items: { include: { item: true } }, damageProofs: true } });
+  });
   if (request.status === "WAITING_APPROVAL") {
     await notifyOwnerSafely({
       event: "Permintaan pembelian baru",
@@ -1172,6 +1192,11 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
       receiptSubtotal += costAfterDiscount ? stockCost : (totalAmount ?? qty * unitPrice);
       poi.unitPrice = stockUnitPrice;
       const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: costAfterDiscount ? "BOSS_PURCHASE" : "RECEIPT_SNAPSHOT" } });
+      if (isRepairService(poi.item)) {
+        if (!directTruck) throw new Error("Jasa perbaikan harus ditujukan ke armada");
+        await tx.purchaseOrderItem.update({ where: { id: poi.id }, data: { receivedQty: { increment: qty }, unitPrice: stockUnitPrice } });
+        continue;
+      }
       const batch = await tx.inventoryBatch.create({ data: { itemId: poi.itemId, locationId, goodsReceiptId: rec.id, goodsReceiptItemId: receiptItem.id, purchaseOrderItemId: poi.id, receivedQty: qty, remainingQty: qty, unitPrice: poi.unitPrice, receivedAt: rec.receivedAt } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, create: { itemId: poi.itemId, locationId, qty }, update: { qty: { increment: qty } } });
       await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: stockCost, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
@@ -1484,7 +1509,16 @@ router.post("/bills", async (req, res) => {
         }
         await tx.stockMovement.updateMany({ where: { note: `Penerimaan ${line.receipt.number}`, itemId: line.item.purchaseOrderItem.itemId }, data: { unitPrice: line.unitPrice, totalCost: Math.round(Number(line.item.qty) * line.unitPrice) } });
       }
-      const difference = goodsTotal - previousValue;
+      const services = lines.filter(line => isRepairService(line.item.purchaseOrderItem.item));
+      const serviceDifference = services.reduce((sum, line) => sum + line.amount - Math.round(line.qty * line.item.purchaseOrderItem.unitPrice), 0);
+      const difference = goodsTotal - previousValue - serviceDifference;
+      if (serviceDifference) {
+        const amount = Math.abs(serviceDifference);
+        const accounts = [SYSTEM_ACCOUNTS.EXPENSE, SYSTEM_ACCOUNTS.AP];
+        if (serviceDifference < 0) accounts.reverse();
+        await postJournal(tx, { date: new Date(invoiceDate), description: `Selisih jasa perbaikan ${invoiceNumber}`, sourceType: "SUPPLIER_BILL_SERVICE", sourceId: created.id, createdById: req.user.id,
+          lines: [{ code: accounts[0], debit: amount }, { code: accounts[1], credit: amount }] });
+      }
       if (difference !== 0) await postJournal(tx, { date: new Date(invoiceDate), description: `Tagihan supplier ${invoiceNumber}`, sourceType: "SUPPLIER_BILL", sourceId: created.id, createdById: req.user.id, lines: difference > 0 ? [{ code: SYSTEM_ACCOUNTS.INVENTORY, debit: difference }, { code: SYSTEM_ACCOUNTS.AP, credit: difference }] : [{ code: SYSTEM_ACCOUNTS.AP, debit: Math.abs(difference) }, { code: SYSTEM_ACCOUNTS.INVENTORY, credit: Math.abs(difference) }] });
       if (repairTotal > 0) await postJournal(tx, { date: new Date(invoiceDate), description: `Jasa perbaikan supplier ${invoiceNumber}`, sourceType: "SUPPLIER_BILL_REPAIR", sourceId: created.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.EXPENSE, debit: repairTotal }, { code: SYSTEM_ACCOUNTS.AP, credit: repairTotal }] });
       return tx.supplierBill.findUnique({ where: { id: created.id }, include: { supplier: true, receipts: { include: { receipt: { include: { purchaseOrder: true } } } }, items: true, repairItems: true, attachments: true, payments: true } });
