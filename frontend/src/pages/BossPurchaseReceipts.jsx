@@ -99,6 +99,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
     setError("");
     try {
       if (!["image/jpeg", "image/png", "image/webp"].includes(form.photo?.type)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
+      if (form.items.some(line => !line.itemId)) throw new Error("Pilih barang di setiap baris.");
       const items = form.items.map(({ itemId, qty, unitPrice, discount, serials }) => ({
         itemId, qty: Number(qty), unitPrice: Number(unitPrice), discountBps: Math.round(Number(discount) * 100),
         serials: serials.split("\n").map(value => value.trim()).filter(Boolean),
@@ -188,7 +189,6 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
               const item = data.items.find(row => row.id === line.itemId);
               const terms = line.itemQuery.trim().toLocaleLowerCase("id-ID").split(/\s+/).filter(Boolean);
               const matches = data.items.filter(row => {
-                if (row.id === line.itemId) return false;
                 if (form.items.some(selected => selected.itemId === row.id)) return false;
                 const text = `${row.name || ""} ${row.sku || ""}`.toLocaleLowerCase("id-ID");
                 return terms.every(term => text.includes(term));
@@ -196,15 +196,27 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
               return <section key={line.key} className="boss-purchase-line" aria-label={`Barang ${index + 1}`}>
                 <strong>Barang {index + 1}</strong>
                 <label>Cari barang
-                  <input type="search" placeholder="Ketik nama barang atau SKU" value={line.itemQuery}
-                    onChange={event => changeLine(line.key, { itemQuery: event.target.value })} />
+                  <input type="search" placeholder={item ? "Ketik untuk mencari barang pengganti" : "Ketik nama barang atau SKU"} value={line.itemQuery}
+                    onChange={event => changeLine(line.key, { itemQuery: event.target.value })}
+                    onKeyDown={event => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      if (terms.length && matches.length === 1) changeLine(line.key, { itemId: matches[0].id, itemQuery: "", serials: "" });
+                    }} />
                 </label>
-                <label>Barang<select required value={line.itemId} onChange={event => changeLine(line.key, { itemId: event.target.value, itemQuery: "", serials: "" })}>
-                  <option value="">Pilih barang</option>
-                  {item && <option value={item.id}>{item.sku} · {item.name}</option>}
-                  {matches.map(row => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}
-                </select></label>
-                {terms.length > 0 && matches.length === 0 && <small role="status">Tidak ada barang lain yang cocok.</small>}
+                {terms.length > 0 && (matches.length ? <>
+                  <ul className="boss-item-results" aria-label="Hasil pencarian barang">
+                    {matches.slice(0, 12).map(row => <li key={row.id}>
+                      <button type="button" onClick={() => changeLine(line.key, { itemId: row.id, itemQuery: "", serials: "" })}>
+                        <strong>{row.name}</strong><small>{row.sku} · {row.unit}</small>
+                      </button>
+                    </li>)}
+                  </ul>
+                  {matches.length > 12 && <small>12 dari {matches.length} hasil. Ketik lebih spesifik untuk mempersempit pilihan.</small>}
+                </> : <small role="status">Barang tidak ditemukan.</small>)}
+                {item && <div className="boss-item-choice" aria-live="polite">
+                  <span><small>Barang dipilih</small><strong>{item.name}</strong><small>{item.sku} · {item.unit}</small></span>
+                </div>}
                 <div className="grid2">
                   <label>Jumlah {item?.unit}<input required type="number" step={item?.isSerialized ? 1 : 0.01} min={item?.isSerialized ? 1 : 0.01} value={line.qty} onChange={event => changeLine(line.key, { qty: event.target.value })} /></label>
                   <label>Harga satuan<input required type="number" step="0.01" min="0.01" value={line.unitPrice} onChange={event => changeLine(line.key, { unitPrice: event.target.value })} /></label>

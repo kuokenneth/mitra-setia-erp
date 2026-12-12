@@ -536,3 +536,36 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
 .boss-pending-order h3 {
   overflow-wrap: anywhere;
 }
+
+.boss-purchase-line .boss-item-results {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+}
+
+.boss-item-results button,
+.boss-item-choice {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+}
+
+.boss-item-results button {
+  display: grid;
+  gap: 3px;
+  color: inherit;
+}
+
+.boss-item-results button:hover,
+.boss-item-results button:focus-visible {
+  border-color: #14834f;
+  background: #eef8f2;
+}
+
+.boss-item-choice span {
+  display: grid;
+}
