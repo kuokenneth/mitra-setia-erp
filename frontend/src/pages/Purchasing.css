@@ -399,3 +399,49 @@
     flex-basis: auto;
   }
 }
+
+.boss-purchase-line {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 9px;
+}
+
+.boss-purchase-line ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.boss-purchase-line-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.boss-purchase-modal > form {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.boss-purchase-modal .modal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.boss-purchase-proof {
+  padding: 12px;
+  border: 1px dashed #b9c9d9;
+  border-radius: 9px;
+  background: #f6f8fb;
+}
+
+.boss-purchase-proof small {
+  color: #526780;
+  overflow-wrap: anywhere;
+}

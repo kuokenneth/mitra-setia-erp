@@ -1,4 +1,4 @@
-const { parseJakartaDate, supplierPaymentDate } = require("../utils/supplierPaymentDate");
+const { parseJakartaDate, supplierPaymentDate, statementDateKey } = require("../utils/supplierPaymentDate");
 const { roundUnitPrice } = require("../utils/unitPrice");
 const express = require("express");
 const ExcelJS = require("exceljs");
@@ -1127,7 +1127,7 @@ router.patch("/orders/:id/cancel", requireRole("OWNER", "ADMIN"), async (req, re
     res.status(400).json({ error: error.message || "Gagal membatalkan Purchase Order" });
   }
 });
-async function createGoodsReceipt(tx, payload, userId) {
+async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDiscount = false } = {}) {
     if (typeof payload.deliveryNoteProofUrl !== "string" || !payload.deliveryNoteProofUrl.trim()) throw new Error("Foto bukti penerimaan barang wajib dilampirkan");
     if (!["image/jpeg", "image/png", "image/webp"].includes(payload.deliveryNoteMimeType)) throw new Error("Bukti penerimaan harus berupa foto JPG, PNG, atau WEBP");
     const { purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName, deliveryNoteMimeType, deliveryNoteSize, notes, supplierInvoiceNumber, supplierInvoiceDate, supplierInvoiceAmount, supplierInvoiceProofUrl, supplierInvoiceFileName, supplierInvoiceMimeType, supplierInvoiceSize, items = [] } = payload;
@@ -1149,7 +1149,7 @@ async function createGoodsReceipt(tx, payload, userId) {
     if (invoiceAmount != null && (!Number.isFinite(invoiceAmount) || invoiceAmount < 0)) throw new Error("Nilai invoice supplier tidak valid");
     const invoiceDate = supplierInvoiceDate ? new Date(supplierInvoiceDate) : null;
     if (invoiceDate && Number.isNaN(invoiceDate.getTime())) throw new Error("Tanggal invoice supplier tidak valid");
-    const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
+    const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), receivedAt, purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
     let receiptSubtotal = 0;
     for (const row of items) {
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
@@ -1167,12 +1167,14 @@ async function createGoodsReceipt(tx, payload, userId) {
       }
       const includesPpn = row.includesPpn === undefined ? true : row.includesPpn;
       if (typeof includesPpn !== "boolean") throw new Error(`${poi.item.name}: pilihan PPN tidak valid`);
-      receiptSubtotal += totalAmount ?? qty * unitPrice;
-      poi.unitPrice = unitPrice;
-      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: "RECEIPT_SNAPSHOT" } });
+      const stockCost = costAfterDiscount ? lineAmount - Math.round(lineAmount * discountBps / 10000) : lineAmount;
+      const stockUnitPrice = costAfterDiscount ? stockCost / qty : unitPrice;
+      receiptSubtotal += costAfterDiscount ? stockCost : (totalAmount ?? qty * unitPrice);
+      poi.unitPrice = stockUnitPrice;
+      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: costAfterDiscount ? "BOSS_PURCHASE" : "RECEIPT_SNAPSHOT" } });
       const batch = await tx.inventoryBatch.create({ data: { itemId: poi.itemId, locationId, goodsReceiptId: rec.id, goodsReceiptItemId: receiptItem.id, purchaseOrderItemId: poi.id, receivedQty: qty, remainingQty: qty, unitPrice: poi.unitPrice, receivedAt: rec.receivedAt } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, create: { itemId: poi.itemId, locationId, qty }, update: { qty: { increment: qty } } });
-      await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: lineAmount, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
+      await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: stockCost, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
       if (poi.item.isSerialized) {
         const units = poi.tireRetreadId
           ? [{ retreadUnitId: poi.tireRetread.stockUnitId }]
@@ -1244,7 +1246,7 @@ async function createGoodsReceipt(tx, payload, userId) {
           }
         }
       }
-      await tx.purchaseOrderItem.update({ where: { id: poi.id }, data: { receivedQty: { increment: qty }, unitPrice } });
+      await tx.purchaseOrderItem.update({ where: { id: poi.id }, data: { receivedQty: { increment: qty }, unitPrice: stockUnitPrice } });
       if (directToTruck) {
         await tx.inventoryStock.update({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, data: { qty: { decrement: qty } } });
         await tx.inventoryBatch.update({ where: { id: batch.id }, data: { remainingQty: { decrement: qty } } });
@@ -1266,6 +1268,102 @@ async function createGoodsReceipt(tx, payload, userId) {
     await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } });
     return rec;
 }
+
+router.get("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"), async (req, res) => {
+  const owner = req.user.role === "OWNER";
+  const entries = await prisma.bossPurchaseReceipt.findMany({
+    where: owner ? {} : { createdById: req.user.id },
+    include: { receipt: { select: { id: true, number: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  res.json({ entries });
+});
+
+router.post("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"), async (req, res) => {
+  try {
+    const { supplierId, locationId, deliveryNote, receivedDate, notes, proof, items } = req.body || {};
+    const reference = String(deliveryNote || "").trim();
+    const today = statementDateKey();
+    if (!reference || !parseJakartaDate(receivedDate) || receivedDate > today) throw new Error("Nomor surat jalan dan tanggal terima yang valid wajib diisi");
+    if (typeof proof?.url !== "string" || !proof.url.trim() || !["image/jpeg", "image/png", "image/webp"].includes(proof.mimeType)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
+    if (!supplierId || !locationId || !Array.isArray(items) || !items.length) throw new Error("Pilih supplier, gudang, dan barang");
+    const ids = items.map(line => line?.itemId);
+    if (ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) throw new Error("Pilih barang yang berbeda di setiap baris");
+    const [supplier, location, catalog] = await Promise.all([
+      prisma.supplier.findUnique({ where: { id: supplierId }, select: { name: true } }),
+      prisma.inventoryLocation.findUnique({ where: { id: locationId }, select: { name: true } }),
+      prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, sku: true, unit: true, isSerialized: true } }),
+    ]);
+    if (!supplier || !location || catalog.length !== ids.length) throw new Error("Supplier, gudang, atau barang tidak ditemukan");
+    const byId = new Map(catalog.map(item => [item.id, item]));
+    const lines = items.map(row => {
+      const item = byId.get(row.itemId);
+      const qty = Number(row.qty);
+      const unitPrice = roundUnitPrice(row.unitPrice);
+      const discountBps = Number(row.discountBps ?? 0);
+      const gross = Math.round(qty * unitPrice);
+      const serials = Array.isArray(row.serials) ? row.serials.map(value => String(value).trim()).filter(Boolean) : [];
+      if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0 || gross < 1 || gross > 2147483647) throw new Error(`${item.name}: jumlah atau harga tidak valid`);
+      if (!Number.isInteger(discountBps) || discountBps < 0 || discountBps > 10000 || typeof row.includesPpn !== "boolean") throw new Error(`${item.name}: diskon atau pilihan PPN tidak valid`);
+      if (item.isSerialized && (!Number.isInteger(qty) || (serials.length && (serials.length !== qty || new Set(serials).size !== qty)))) throw new Error(`${item.name}: gunakan jumlah bulat dan, jika diisi, satu nomor seri unik per unit`);
+      return { itemId: item.id, name: item.name, sku: item.sku, unit: item.unit, qty, unitPrice, discountBps, includesPpn: row.includesPpn, serials: item.isSerialized ? serials : [] };
+    });
+    const entry = await prisma.bossPurchaseReceipt.create({ data: {
+      createdById: req.user.id,
+      payload: { supplierId, supplierName: supplier.name, locationId, locationName: location.name, deliveryNote: reference, receivedDate, notes: String(notes || "").trim(), proof: { url: proof.url, mimeType: proof.mimeType, fileName: proof.fileName || null, size: Number(proof.size) || null }, items: lines },
+    } });
+    res.status(201).json({ entry });
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Gagal mengajukan Pesanan Bos" });
+  }
+});
+
+router.patch("/boss-purchases/:id/review", requireRole("OWNER"), async (req, res) => {
+  const decision = req.body?.decision;
+  if (!["approve", "reject"].includes(decision)) return res.status(400).json({ error: "Keputusan tidak valid" });
+  try {
+    const receipt = await prisma.$transaction(async tx => {
+      const where = { id: req.params.id, receiptId: null, rejectedAt: null, reviewedById: null };
+      const review = await tx.bossPurchaseReceipt.updateMany({
+        where,
+        data: { reviewedById: req.user.id, ...(decision === "reject" ? { rejectedAt: new Date() } : {}) },
+      });
+      if (!review.count) throw new Error("Pengajuan sudah diproses atau tidak ditemukan");
+      if (decision === "reject") return null;
+
+      const entry = await tx.bossPurchaseReceipt.findUniqueOrThrow({ where: { id: req.params.id } });
+      const { supplierId, locationId, deliveryNote, receivedDate, notes, proof, items } = entry.payload;
+      const request = await tx.purchaseRequest.create({ data: {
+        number: await nextDailyNumber(tx, "purchaseRequest", "PR"),
+        status: "APPROVED", purpose: "STOCK", reason: `Pesanan Bos · ${deliveryNote}`, notes,
+        createdById: entry.createdById, approvedById: req.user.id, approvedAt: new Date(),
+        items: { create: items.map(line => ({ itemId: line.itemId, originalQty: line.qty, approvedQty: line.qty })) },
+      }, include: { items: true } });
+      const requestItems = new Map(request.items.map(line => [line.itemId, line.id]));
+      const order = await tx.purchaseOrder.create({ data: {
+        number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId: request.id, supplierId,
+        status: "SENT_TO_SUPPLIER", createdById: entry.createdById, paymentTerms: "Ditagihkan kemudian",
+        items: { create: items.map(line => ({ itemId: line.itemId, qty: line.qty, unitPrice: line.unitPrice, purchaseRequestItemId: requestItems.get(line.itemId) })) },
+      }, include: { items: true } });
+      const orderItems = new Map(order.items.map(line => [line.itemId, line.id]));
+      const received = await createGoodsReceipt(tx, {
+        purchaseOrderId: order.id, locationId, deliveryNote, notes,
+        deliveryNoteProofUrl: proof.url, deliveryNoteFileName: proof.fileName,
+        deliveryNoteMimeType: proof.mimeType, deliveryNoteSize: proof.size,
+        items: items.map(line => ({
+          purchaseOrderItemId: orderItems.get(line.itemId), qty: line.qty, unitPrice: line.unitPrice,
+          discountBps: line.discountBps, includesPpn: line.includesPpn,
+          units: line.serials.map(serialNumber => ({ serialNumber })),
+        })),
+      }, req.user.id, { receivedAt: parseJakartaDate(receivedDate), costAfterDiscount: true });
+      await tx.bossPurchaseReceipt.update({ where: { id: entry.id }, data: { receiptId: received.id } });
+      return received;
+    }, { timeout: 30000 });
+    res.json({ ok: true, receipt });
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Gagal memproses Pesanan Bos" });
+  }
+});
 
 function rejectReceiptDiscount(value) {
   if (value != null && value !== 0) throw new Error("Gunakan diskon per barang saat menyimpan penerimaan");
@@ -1328,7 +1426,7 @@ router.post("/bills", async (req, res) => {
       }
       const unitPrice = submittedPrice === existingPrice ? existingPrice : roundUnitPrice(submittedPrice);
       const isRepair = Boolean(item.purchaseOrderItem.partRepairId);
-      if (!Number.isFinite(unitPrice) || unitPrice < 0 || (!isRepair && unitPrice === 0)) throw new Error(isRepair ? `Harga perbaikan ${item.purchaseOrderItem.item.name} tidak valid` : `Harga ${item.purchaseOrderItem.item.name} harus lebih dari Rp0`);
+      if (!Number.isFinite(unitPrice) || unitPrice < 0 || (!isRepair && unitPrice === 0 && !(existingPrice === 0 && item.discountBps > 0))) throw new Error(isRepair ? `Harga perbaikan ${item.purchaseOrderItem.item.name} tidak valid` : `Harga ${item.purchaseOrderItem.item.name} harus lebih dari Rp0`);
       return { receipt, item, qty: requestedQty, unitPrice, amount: Math.round(requestedQty * unitPrice) };
     }));
     if (lines.length !== selectedItemIds.size) throw new Error("Sebagian barang penerimaan tidak ditemukan atau tidak sesuai supplier");

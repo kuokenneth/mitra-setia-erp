@@ -9,6 +9,7 @@ import LoadingState from "../components/LoadingState";
 import { openProtectedFile, ProtectedFilePreview } from "../components/ProtectedFile";
 import ImageAnnotationEditor from "../components/ImageAnnotationEditor";
 import UploadProgress from "../components/UploadProgress";
+import BossPurchaseReceipts from "./BossPurchaseReceipts";
 import PurchasePriceWarning from "../components/PurchasePriceWarning";
 import PurchaseReturnDialog from "../components/PurchaseReturnDialog";
 import "./PurchasingForm.css";
@@ -68,7 +69,7 @@ const receiptGroupKey = (supplierId, receipt) => {
 };
 const defaultBillPrice = item => {
   const { unitPrice, partRepairId } = item.purchaseOrderItem || {};
-  return unitPrice > 0 || (unitPrice === 0 && partRepairId) ? String(unitPrice) : "";
+  return unitPrice > 0 || (unitPrice === 0 && (partRepairId || item.priceSource === "BOSS_PURCHASE")) ? String(unitPrice) : "";
 };
 const hasFixedReceiptPrice = (po, item) =>
   Boolean(item.tireRetread && String(po.supplier?.name || "").trim().toLocaleUpperCase("id-ID") === "PERSAUDARAAN");
@@ -76,6 +77,11 @@ const receiptDiscountBps = value => Math.round(Number(value || 0) * 100);
 const receiptUnitPrice = row => row.originalAmount != null ? row.originalAmount / Number(row.qty) : row.purchaseOrderItem?.unitPrice;
 const receiptValue = receipt => receipt.items.filter(isActiveReceiptItem).reduce((sum, row) => {
   const remaining = Math.max(0, Number(row.qty) - Number(row.returnedQty || 0));
+  if (row.priceSource === "BOSS_PURCHASE") {
+    const gross = Math.round(Number(row.qty) * Number(row.originalUnitPrice || 0));
+    const net = gross - Math.round(gross * Number(row.discountBps || 0) / 10000);
+    return sum + Math.round(net * remaining / Number(row.qty));
+  }
   if (row.originalAmount != null && remaining === Number(row.qty)) return sum + row.originalAmount;
   const value = remaining * Number(receiptUnitPrice(row) || 0);
   return sum + (row.originalAmount != null ? Math.round(value) : value);
@@ -911,7 +917,7 @@ export default function Purchasing() {
         }
       }}
       placeholder="0"
-    /><span>{unit}</span></div><input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId)?"0":"0.01"} step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/><strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
+    /><span>{unit}</span></div><input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId || item.priceSource === "BOSS_PURCHASE")?"0":"0.01"} step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/><strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
   };
   const activeListKey = tab === "receipts" && receiptTab === "repairs" ? "repairReceipts" : tab;
   const activeStatus = listStatuses[activeListKey] || "PROCESSING";
@@ -996,7 +1002,7 @@ export default function Purchasing() {
   return <div className="purchasing">
     {returnFeedback && <p role="status" className="purchase-return-notice">{returnFeedback}</p>}
     {returnEntries && <PurchaseReturnDialog entries={returnEntries} onClose={() => setReturnEntries(null)} onSaved={async record => { setReturnEntries(null); setReturnFeedback(`${record.number} berhasil dicatat.${record.creditAmount > 0 ? ` Kredit supplier ${money(record.creditAmount)} menunggu penyelesaian.` : ""}`); await load(); }} />}
-    <header className="p-head"><div><div className="eyebrow">Bengkel & pembelian</div><h1>Pembelian</h1><p>Kelola permintaan, pemesanan, penerimaan, hingga tagihan supplier.</p></div><div className="p-head-actions"><button className="p-direct-order" onClick={openSupplierForm}><FiPlus/> Tambah Supplier</button>{canCreateDirectOrder&&<button className="p-direct-order" onClick={openDirectOrderForm}><FiShoppingCart/> Buat PO Langsung</button>}<button className="primary p-new-request" onClick={openRequestForm}><FiPlus/> Buat Permintaan</button></div></header>
+    <header className="p-head"><div><div className="eyebrow">Bengkel & pembelian</div><h1>Pembelian</h1><p>Kelola permintaan, pemesanan, penerimaan, hingga tagihan supplier.</p></div><div className="p-head-actions"><BossPurchaseReceipts user={user} data={data} onApproved={load} /><button className="p-direct-order" onClick={openSupplierForm}><FiPlus/> Tambah Supplier</button>{canCreateDirectOrder&&<button className="p-direct-order" onClick={openDirectOrderForm}><FiShoppingCart/> Buat PO Langsung</button>}<button className="primary p-new-request" onClick={openRequestForm}><FiPlus/> Buat Permintaan</button></div></header>
     <section className="p-stats"><article><div className="p-stat-icon"><FiFileText/></div><div><span>Perlu persetujuan</span><strong>{stats.waiting}</strong><small>Permintaan menunggu tindakan</small></div></article><article><div className="p-stat-icon"><FiShoppingCart/></div><div><span>PO berjalan</span><strong>{stats.open}</strong><small>Belum diterima penuh</small></div></article><article><div className="p-stat-icon"><FiPackage/></div><div><span>Sisa nilai pembelian</span><strong>{money(stats.remainingValue)}</strong><small>PO aktif setelah pembayaran tercatat</small></div></article></section>
     <nav className="p-tabs"><button className={tab==="requests"?"active":""} onClick={()=>setTab("requests")}>Permintaan Pembelian <i>{processingCounts.requests}</i></button><button className={tab==="orders"?"active":""} onClick={()=>setTab("orders")}>Pesanan Pembelian <i>{processingCounts.orders}</i></button><button onClick={()=>setTab("receipts")} className={tab==="receipts"?"active":""}>Penerimaan Barang <i>{processingCounts.receipts}</i></button><button onClick={()=>setTab("payments")} className={tab==="payments"?"active":""}>Tagihan & Pembayaran <i>{processingCounts.payments}</i></button><button className="refresh" onClick={load}><FiRefreshCw className={busy?"spin":""}/></button></nav>
     <section className={`p-panel ${busy && !data.requests.length && !data.orders.length ? "initial-loading" : ""}`}>

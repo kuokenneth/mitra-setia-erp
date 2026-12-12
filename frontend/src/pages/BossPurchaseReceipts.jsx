@@ -1,0 +1,180 @@
+import { useEffect, useState } from "react";
+import { FiPackage, FiPlus, FiX } from "react-icons/fi";
+import { api, openPrintDocument, uploadFiles } from "../api";
+import { openProtectedFile } from "../components/ProtectedFile";
+import { useLiveRefresh } from "../liveUpdates";
+import { confirmDialog } from "../ui/dialogService";
+
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+const money = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
+const newLine = () => ({ key: crypto.randomUUID(), itemId: "", qty: "", unitPrice: "", discount: "", includesPpn: true, serials: "" });
+const lineTotal = (qty, price, discountBps) => {
+  const gross = Math.round(Number(qty) * Number(price));
+  return gross - Math.round(gross * discountBps / 10000);
+};
+
+export default function BossPurchaseReceipts({ user, data, onApproved }) {
+  const owner = user?.role === "OWNER";
+  const allowed = owner || ["ADMIN", "SPAREPART_ADMIN"].includes(user?.role);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [entries, setEntries] = useState([]);
+  const [form, setForm] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+
+  async function load({ background = false } = {}) {
+    if (!background) setLoading(true);
+    try {
+      setEntries((await api("/purchasing/boss-purchases")).entries);
+    } finally {
+      if (!background) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (allowed) load().catch(() => {});
+  }, [allowed, user?.id]);
+
+  useLiveRefresh(options => { if (!busy) load(options).catch(() => {}); }, { enabled: allowed });
+
+  function show() {
+    setOpen(true);
+    setEditing(false);
+    setError("");
+    setFeedback("");
+    load().catch(err => setError(err.message));
+  }
+
+  function start() {
+    setForm({ locationId: data.locations[0]?.id || "", supplierId: "", receivedDate: today(), deliveryNote: "", notes: "", photo: null, items: [newLine()] });
+    setError("");
+    setEditing(true);
+  }
+
+  function changeLine(key, patch) {
+    setForm(current => ({ ...current, items: current.items.map(item => item.key === key ? { ...item, ...patch } : item) }));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(form.photo?.type)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
+      const items = form.items.map(({ itemId, qty, unitPrice, discount, includesPpn, serials }) => ({
+        itemId, qty: Number(qty), unitPrice: Number(unitPrice), discountBps: Math.round(Number(discount) * 100),
+        includesPpn, serials: serials.split("\n").map(value => value.trim()).filter(Boolean),
+      }));
+      const [proof] = await uploadFiles([form.photo]);
+      const { photo, ...fields } = form;
+      const { entry } = await api("/purchasing/boss-purchases", { method: "POST", body: JSON.stringify({ ...fields, items, proof }) });
+      setEntries(current => [entry, ...current.filter(row => row.id !== entry.id)]);
+      setEditing(false);
+      setFeedback("Pesanan dikirim untuk persetujuan owner.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function review(entry, decision) {
+    const approving = decision === "approve";
+    if (busy || !await confirmDialog(approving ? "Setujui pesanan ini dan masukkan barang ke stok?" : "Tolak pengajuan pesanan ini?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { receipt } = await api(`/purchasing/boss-purchases/${entry.id}/review`, { method: "PATCH", body: JSON.stringify({ decision }) });
+      setEntries(current => current.map(item => item.id === entry.id
+        ? { ...item, receipt, receiptId: receipt?.id || null, rejectedAt: receipt ? null : new Date().toISOString() }
+        : item));
+      setFeedback(receipt ? `Barang masuk stok. No. GR ${receipt.number}.` : "Pengajuan ditolak.");
+      if (receipt) await onApproved();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!allowed) return null;
+  const pending = entries.filter(entry => !entry.receiptId && !entry.rejectedAt).length;
+  return <>
+    <button type="button" className="p-direct-order" onClick={show}><FiPackage /> Pesanan Bos{pending > 0 && ` (${pending})`}</button>
+    {open && <div className="ms-dialog-overlay overlay" onMouseDown={() => !busy && setOpen(false)}>
+      <div className="ms-dialog modal purchase-request-modal transaction-modal boss-purchase-modal" role="dialog" aria-modal="true" aria-label="Pesanan Bos" onMouseDown={event => event.stopPropagation()}>
+        <header className="ms-dialog-head modal-heading">
+          <h2>{editing ? "Catat Pesanan Bos" : "Pesanan Bos"}</h2>
+          <button type="button" aria-label="Tutup" disabled={busy} onClick={() => setOpen(false)}><FiX /></button>
+        </header>
+        {editing ? <form onSubmit={submit}>
+          <div className="po-form-body">
+            <p>Stok bertambah setelah owner menyetujui pengajuan.</p>
+            {error && <div className="form-error" role="alert">{error}</div>}
+            <div className="grid2">
+              <label>Supplier<select required value={form.supplierId} onChange={event => setForm({ ...form, supplierId: event.target.value })}>
+                <option value="">Pilih supplier</option>{data.suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+              </select></label>
+              <label>Gudang<select required value={form.locationId} onChange={event => setForm({ ...form, locationId: event.target.value })}>
+                <option value="">Pilih gudang</option>{data.locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
+              </select></label>
+              <label>Tanggal terima<input required type="date" max={today()} value={form.receivedDate} onChange={event => setForm({ ...form, receivedDate: event.target.value })} /></label>
+              <label>Nomor surat jalan / surat terima<input required value={form.deliveryNote} onChange={event => setForm({ ...form, deliveryNote: event.target.value })} /></label>
+            </div>
+            <label className="boss-purchase-proof">
+              <strong>Bukti foto surat terima</strong>
+              <input required type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="boss-purchase-proof-help" onChange={event => setForm({ ...form, photo: event.target.files[0] })} />
+              <small id="boss-purchase-proof-help">{form.photo ? `Foto dipilih: ${form.photo.name}` : "Lampirkan foto JPG, PNG, atau WEBP sebelum mengajukan ke owner."}</small>
+            </label>
+            {form.items.map((line, index) => {
+              const item = data.items.find(row => row.id === line.itemId);
+              return <fieldset key={line.key} className="boss-purchase-line">
+                <legend>Barang {index + 1}</legend>
+                <label>Barang<select required value={line.itemId} onChange={event => changeLine(line.key, { itemId: event.target.value, serials: "" })}>
+                  <option value="">Pilih barang</option>{data.items.filter(row => row.id === line.itemId || !form.items.some(selected => selected.itemId === row.id)).map(row => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}
+                </select></label>
+                <div className="grid2">
+                  <label>Jumlah {item?.unit}<input required type="number" step={item?.isSerialized ? 1 : 0.01} min={item?.isSerialized ? 1 : 0.01} value={line.qty} onChange={event => changeLine(line.key, { qty: event.target.value })} /></label>
+                  <label>Harga satuan<input required type="number" step="0.01" min="0.01" value={line.unitPrice} onChange={event => changeLine(line.key, { unitPrice: event.target.value })} /></label>
+                  <label>Diskon (%)<input type="number" step="0.01" min="0" max="100" value={line.discount} onChange={event => changeLine(line.key, { discount: event.target.value })} /></label>
+                  <label>PPN<select value={line.includesPpn ? "included" : "excluded"} onChange={event => changeLine(line.key, { includesPpn: event.target.value === "included" })}><option value="included">Harga termasuk PPN</option><option value="excluded">Harga belum termasuk PPN</option></select></label>
+                </div>
+                {item?.isSerialized && <label>Nomor seri (opsional, satu per baris)<textarea value={line.serials} onChange={event => changeLine(line.key, { serials: event.target.value })} /></label>}
+                <div className="boss-purchase-line-foot"><strong>{money(lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)))}</strong>
+                  {form.items.length > 1 && <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus barang</button>}
+                </div>
+              </fieldset>;
+            })}
+            <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine()] })}><FiPlus /> Tambah barang</button>
+            <label>Catatan<textarea value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
+          </div>
+          <footer className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setEditing(false)}>Kembali</button><button type="submit" className="primary" disabled={busy}>{busy ? "Mengirim…" : "Ajukan ke Owner"}</button></footer>
+        </form> : <>
+          <div className="po-form-body">
+            {error && <div className="form-error" role="alert">{error}</div>}
+            {feedback && <p role="status">{feedback}</p>}
+            {loading ? <p>Memuat pengajuan…</p> : !entries.length ? <p>Belum ada pengajuan Pesanan Bos.</p> : entries.map(entry => {
+              const { payload } = entry;
+              return <article className="boss-purchase-line" key={entry.id}>
+                <strong>{payload.supplierName} · {payload.deliveryNote}</strong>
+                <small>{payload.receivedDate} · {payload.locationName} · {entry.receipt?.number || (entry.rejectedAt ? "Ditolak" : "Menunggu owner")}</small>
+                <ul>{payload.items.map(line => <li key={line.itemId}>{line.name} · {line.qty} {line.unit} × {money(line.unitPrice)} · diskon {line.discountBps / 100}% · {money(lineTotal(line.qty, line.unitPrice, line.discountBps))}{line.serials.length > 0 && ` · Seri ${line.serials.join(", ")}`}{line.includesPpn ? " · termasuk PPN" : " · belum termasuk PPN"}</li>)}</ul>
+                <strong>Total setelah diskon {money(payload.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, line.discountBps), 0))}</strong>
+                {payload.notes && <p>{payload.notes}</p>}
+                <div className="boss-purchase-line-foot">
+                  <button type="button" className="secondary-btn" onClick={() => openProtectedFile(payload.proof.url).catch(err => setError(err.message))}>Lihat surat terima</button>
+                  {entry.receipt && <button type="button" className="secondary-btn" onClick={() => openPrintDocument(`/purchasing/receipts/${encodeURIComponent(entry.receipt.id)}/print`, null, { writeToPopup: true }).catch(err => setError(err.message))}>Cetak bukti penerimaan</button>}
+                  {owner && !entry.receiptId && !entry.rejectedAt && <><button type="button" className="secondary-btn" disabled={busy} onClick={() => review(entry, "reject")}>Tolak</button><button type="button" className="primary" disabled={busy} onClick={() => review(entry, "approve")}>Setujui dan masukkan stok</button></>}
+                </div>
+              </article>;
+            })}
+          </div>
+          <footer className="ms-dialog-foot modal-actions"><button type="button" className="primary" disabled={busy} onClick={start}><FiPlus /> Catat pesanan</button></footer>
+        </>}
+      </div>
+    </div>}
+  </>;
+}
