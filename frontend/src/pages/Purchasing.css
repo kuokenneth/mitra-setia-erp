@@ -526,3 +526,13 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
     flex: 1 1 auto;
   }
 }
+
+.boss-pending-orders:not(:empty) {
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 0;
+}
+
+.boss-pending-order h3 {
+  overflow-wrap: anywhere;
+}

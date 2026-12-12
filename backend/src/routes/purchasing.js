@@ -1312,6 +1312,13 @@ router.post("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"),
       createdById: req.user.id,
       payload: { supplierId, supplierName: supplier.name, locationId, locationName: location.name, deliveryNote: reference, receivedDate, notes: String(notes || "").trim(), proof: { url: proof.url, mimeType: proof.mimeType, fileName: proof.fileName || null, size: Number(proof.size) || null }, items: lines },
     } });
+    await notifyOwnerSafely({
+      event: "Pesanan Bos menunggu persetujuan",
+      title: `${supplier.name} · ${reference}`,
+      details: [`Gudang: ${location.name} · Tanggal terima: ${receivedDate}`, ...lines.map(line => `${line.name} · ${fmtNum(line.qty)} ${line.unit}`)].join("\n"),
+      path: `/purchasing?reviewBossPurchase=${encodeURIComponent(entry.id)}`,
+      actionLabel: "Tinjau Pesanan Bos",
+    });
     res.status(201).json({ entry });
   } catch (error) {
     res.status(400).json({ error: error.message || "Gagal mengajukan Pesanan Bos" });
