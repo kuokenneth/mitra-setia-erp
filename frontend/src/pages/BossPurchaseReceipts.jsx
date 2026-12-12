@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { FiPackage, FiPlus, FiX } from "react-icons/fi";
+import { useEffect, useRef, useState } from "react";
+import { FiCamera, FiPackage, FiPlus, FiUploadCloud, FiX } from "react-icons/fi";
 import { api, openPrintDocument, uploadFiles } from "../api";
 import { openProtectedFile } from "../components/ProtectedFile";
 import { useLiveRefresh } from "../liveUpdates";
@@ -7,7 +7,7 @@ import { confirmDialog } from "../ui/dialogService";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 const money = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-const newLine = () => ({ key: crypto.randomUUID(), itemId: "", qty: "", unitPrice: "", discount: "", includesPpn: true, serials: "" });
+const newLine = () => ({ key: crypto.randomUUID(), itemId: "", qty: "", unitPrice: "", discount: "", serials: "" });
 const lineTotal = (qty, price, discountBps) => {
   const gross = Math.round(Number(qty) * Number(price));
   return gross - Math.round(gross * discountBps / 10000);
@@ -16,6 +16,8 @@ const lineTotal = (qty, price, discountBps) => {
 export default function BossPurchaseReceipts({ user, data, onApproved }) {
   const owner = user?.role === "OWNER";
   const allowed = owner || ["ADMIN", "SPAREPART_ADMIN"].includes(user?.role);
+  const cameraInput = useRef(null);
+  const fileInput = useRef(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [entries, setEntries] = useState([]);
@@ -58,15 +60,21 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
     setForm(current => ({ ...current, items: current.items.map(item => item.key === key ? { ...item, ...patch } : item) }));
   }
 
+  function selectPhoto(event) {
+    const photo = event.target.files?.[0];
+    if (photo) setForm(current => ({ ...current, photo }));
+    event.target.value = "";
+  }
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
       if (!["image/jpeg", "image/png", "image/webp"].includes(form.photo?.type)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
-      const items = form.items.map(({ itemId, qty, unitPrice, discount, includesPpn, serials }) => ({
+      const items = form.items.map(({ itemId, qty, unitPrice, discount, serials }) => ({
         itemId, qty: Number(qty), unitPrice: Number(unitPrice), discountBps: Math.round(Number(discount) * 100),
-        includesPpn, serials: serials.split("\n").map(value => value.trim()).filter(Boolean),
+        serials: serials.split("\n").map(value => value.trim()).filter(Boolean),
       }));
       const [proof] = await uploadFiles([form.photo]);
       const { photo, ...fields } = form;
@@ -124,11 +132,16 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
               <label>Tanggal terima<input required type="date" max={today()} value={form.receivedDate} onChange={event => setForm({ ...form, receivedDate: event.target.value })} /></label>
               <label>Nomor surat jalan / surat terima<input required value={form.deliveryNote} onChange={event => setForm({ ...form, deliveryNote: event.target.value })} /></label>
             </div>
-            <label className="boss-purchase-proof">
-              <strong>Bukti foto surat terima</strong>
-              <input required type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="boss-purchase-proof-help" onChange={event => setForm({ ...form, photo: event.target.files[0] })} />
-              <small id="boss-purchase-proof-help">{form.photo ? `Foto dipilih: ${form.photo.name}` : "Lampirkan foto JPG, PNG, atau WEBP sebelum mengajukan ke owner."}</small>
-            </label>
+            <fieldset className="boss-purchase-proof">
+              <legend>Bukti foto surat terima</legend>
+              <input hidden ref={cameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={selectPhoto} />
+              <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectPhoto} />
+              <div className="boss-purchase-proof-actions">
+                <button type="button" className="secondary-btn" disabled={busy} onClick={() => cameraInput.current?.click()}><FiCamera aria-hidden="true" /> Ambil Foto</button>
+                <button type="button" className="secondary-btn" disabled={busy} onClick={() => fileInput.current?.click()}><FiUploadCloud aria-hidden="true" /> Pilih File</button>
+              </div>
+              <small aria-live="polite">{form.photo ? `Foto dipilih: ${form.photo.name}` : "Lampirkan foto JPG, PNG, atau WEBP sebelum mengajukan ke owner."}</small>
+            </fieldset>
             {form.items.map((line, index) => {
               const item = data.items.find(row => row.id === line.itemId);
               return <fieldset key={line.key} className="boss-purchase-line">
@@ -140,7 +153,6 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
                   <label>Jumlah {item?.unit}<input required type="number" step={item?.isSerialized ? 1 : 0.01} min={item?.isSerialized ? 1 : 0.01} value={line.qty} onChange={event => changeLine(line.key, { qty: event.target.value })} /></label>
                   <label>Harga satuan<input required type="number" step="0.01" min="0.01" value={line.unitPrice} onChange={event => changeLine(line.key, { unitPrice: event.target.value })} /></label>
                   <label>Diskon (%)<input type="number" step="0.01" min="0" max="100" value={line.discount} onChange={event => changeLine(line.key, { discount: event.target.value })} /></label>
-                  <label>PPN<select value={line.includesPpn ? "included" : "excluded"} onChange={event => changeLine(line.key, { includesPpn: event.target.value === "included" })}><option value="included">Harga termasuk PPN</option><option value="excluded">Harga belum termasuk PPN</option></select></label>
                 </div>
                 {item?.isSerialized && <label>Nomor seri (opsional, satu per baris)<textarea value={line.serials} onChange={event => changeLine(line.key, { serials: event.target.value })} /></label>}
                 <div className="boss-purchase-line-foot"><strong>{money(lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)))}</strong>
@@ -161,7 +173,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved }) {
               return <article className="boss-purchase-line" key={entry.id}>
                 <strong>{payload.supplierName} · {payload.deliveryNote}</strong>
                 <small>{payload.receivedDate} · {payload.locationName} · {entry.receipt?.number || (entry.rejectedAt ? "Ditolak" : "Menunggu owner")}</small>
-                <ul>{payload.items.map(line => <li key={line.itemId}>{line.name} · {line.qty} {line.unit} × {money(line.unitPrice)} · diskon {line.discountBps / 100}% · {money(lineTotal(line.qty, line.unitPrice, line.discountBps))}{line.serials.length > 0 && ` · Seri ${line.serials.join(", ")}`}{line.includesPpn ? " · termasuk PPN" : " · belum termasuk PPN"}</li>)}</ul>
+                <ul>{payload.items.map(line => <li key={line.itemId}>{line.name} · {line.qty} {line.unit} × {money(line.unitPrice)} · diskon {line.discountBps / 100}% · {money(lineTotal(line.qty, line.unitPrice, line.discountBps))}{line.serials.length > 0 && ` · Seri ${line.serials.join(", ")}`}</li>)}</ul>
                 <strong>Total setelah diskon {money(payload.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, line.discountBps), 0))}</strong>
                 {payload.notes && <p>{payload.notes}</p>}
                 <div className="boss-purchase-line-foot">

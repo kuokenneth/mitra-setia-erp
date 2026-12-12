@@ -1304,9 +1304,9 @@ router.post("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"),
       const gross = Math.round(qty * unitPrice);
       const serials = Array.isArray(row.serials) ? row.serials.map(value => String(value).trim()).filter(Boolean) : [];
       if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0 || gross < 1 || gross > 2147483647) throw new Error(`${item.name}: jumlah atau harga tidak valid`);
-      if (!Number.isInteger(discountBps) || discountBps < 0 || discountBps > 10000 || typeof row.includesPpn !== "boolean") throw new Error(`${item.name}: diskon atau pilihan PPN tidak valid`);
+      if (!Number.isInteger(discountBps) || discountBps < 0 || discountBps > 10000) throw new Error(`${item.name}: diskon tidak valid`);
       if (item.isSerialized && (!Number.isInteger(qty) || (serials.length && (serials.length !== qty || new Set(serials).size !== qty)))) throw new Error(`${item.name}: gunakan jumlah bulat dan, jika diisi, satu nomor seri unik per unit`);
-      return { itemId: item.id, name: item.name, sku: item.sku, unit: item.unit, qty, unitPrice, discountBps, includesPpn: row.includesPpn, serials: item.isSerialized ? serials : [] };
+      return { itemId: item.id, name: item.name, sku: item.sku, unit: item.unit, qty, unitPrice, discountBps, serials: item.isSerialized ? serials : [] };
     });
     const entry = await prisma.bossPurchaseReceipt.create({ data: {
       createdById: req.user.id,

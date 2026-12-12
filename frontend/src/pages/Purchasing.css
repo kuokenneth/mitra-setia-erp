@@ -435,6 +435,10 @@
 }
 
 .boss-purchase-proof {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
   padding: 12px;
   border: 1px dashed #b9c9d9;
   border-radius: 9px;
@@ -445,3 +449,5 @@
   color: #526780;
   overflow-wrap: anywhere;
 }
+
+.boss-purchase-proof-actions { display: flex; flex-wrap: wrap; gap: 8px; }
