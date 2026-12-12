@@ -538,32 +538,47 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
 }
 
 .boss-purchase-line .boss-item-results {
-  display: grid;
-  gap: 4px;
+  max-height: 250px;
+  overflow-y: auto;
   list-style: none;
   padding: 0;
-}
-
-.boss-item-results button,
-.boss-item-choice {
-  width: 100%;
-  padding: 8px 12px;
   border: 1px solid #dce4ee;
   border-radius: 8px;
   background: #fff;
-  text-align: left;
 }
 
-.boss-item-results button {
-  display: grid;
-  gap: 3px;
+.purchasing .boss-purchase-modal .boss-item-results button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
   color: inherit;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.boss-item-results button:hover,
-.boss-item-results button:focus-visible {
-  border-color: #14834f;
+.boss-item-results li + li {
+  border-top: 1px solid #dce4ee;
+}
+
+.boss-item-results button span {
+  color: #65758c;
+}
+
+.purchasing .boss-purchase-modal .boss-item-results button:hover,
+.purchasing .boss-purchase-modal .boss-item-results button:focus-visible {
   background: #eef8f2;
+}
+
+.boss-item-choice {
+  padding: 8px 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+  background: #f6f8fb;
 }
 
 .boss-item-choice span {

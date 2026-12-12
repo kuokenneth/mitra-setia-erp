@@ -208,7 +208,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                   <ul className="boss-item-results" aria-label="Hasil pencarian barang">
                     {matches.slice(0, 12).map(row => <li key={row.id}>
                       <button type="button" onClick={() => changeLine(line.key, { itemId: row.id, itemQuery: "", serials: "" })}>
-                        <strong>{row.name}</strong><small>{row.sku} · {row.unit}</small>
+                        <strong>{[row.sku, row.name].filter(Boolean).join(" — ")}{row.unit && <> <span>({row.unit})</span></>}</strong>
                       </button>
                     </li>)}
                   </ul>
