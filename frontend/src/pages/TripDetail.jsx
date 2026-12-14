@@ -465,7 +465,8 @@ export default function TripDetail() {
 
   function setStatus(next, forceComplete = false) {
     const completing = next === "COMPLETED";
-    const needsWeight = trip.purpose === "DELIVERY" && materialWeight == null && (next === "ARRIVED" || completing);
+    const needsWeight = (trip.purpose === "DELIVERY" && materialWeight == null && (next === "ARRIVED" || completing))
+      || (trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap !== "MATERIAL" && completing);
     if (needsWeight || completing) {
       setSaveErr("");
       setArrivalEntry({
@@ -485,6 +486,20 @@ export default function TripDetail() {
     const { nextStatus, needsWeight, forceComplete, completedAt } = arrivalEntry;
     const qtyActual = needsWeight ? Number(arrivalEntry.qtyActual) : null;
     if (needsWeight && (!Number.isFinite(qtyActual) || qtyActual <= 0)) return setSaveErr("Berat tiba harus lebih dari nol");
+    if (arrivalEntry.weightOnly) {
+      setSaving(true);
+      setSaveErr("");
+      try {
+        await api(`/trips/${id}/arrival-weight`, { method: "PATCH", body: JSON.stringify({ qtyActual }) });
+        setArrivalEntry(null);
+        await load();
+      } catch (error) {
+        setSaveErr(error.message || "Gagal menyimpan berat tiba");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     const saved = await updateStatus(nextStatus, {
       qtyActual,
       completedAt: completedAt ? new Date(`${completedAt}+07:00`).toISOString() : undefined,
@@ -744,7 +759,7 @@ export default function TripDetail() {
               <div className="trip-detail-v3-badges" style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <span style={tripBadgeStyle(trip.status)}>{String(trip.status).replaceAll("_", " ")}</span>
                 {trip.purpose === "EMPTY_RETURN" && <span style={{ ...badgeBase, background: "#FFF7ED", color: "#C2410C" }}>Kembali kosong · pendapatan RP0</span>}
-                {trip.purpose === "SINGLE_TRIP" && <span style={{ ...badgeBase, background: "#EEF7FF", color: "#1769AA" }}>{trip.tripNo || "TRIP TANPA PESANAN"} · BERAT DI TAGIHAN</span>}
+                {trip.purpose === "SINGLE_TRIP" && <span style={{ ...badgeBase, background: "#EEF7FF", color: "#1769AA" }}>{trip.tripNo || "TRIP TANPA PESANAN"} · TANPA PESANAN</span>}
                 <span style={{ ...badgeBase, background: "var(--ms-surface)", borderColor: "var(--ms-border)" }}>{role}</span>
 
                 {trip.qtyPlanned != null ? (
@@ -841,7 +856,15 @@ export default function TripDetail() {
               <div style={{ fontWeight: 650, marginBottom: 10, fontSize: 16 }}>Informasi Perjalanan</div>
               <InfoRow label="Status" icon={FiFlag} value={<span style={tripBadgeStyle(trip.status)}>{String(trip.status).replaceAll("_", " ")}</span>} />
               {trip.purpose !== "EMPTY_RETURN" && <InfoRow label="Tahap aktif" icon={FiActivity} value={DELIVERY_PHASE_LABELS[currentPhase] || "Direncanakan"} />}
-              {trip.purpose === "SINGLE_TRIP" ? <><InfoRow label="Customer tagihan" icon={FiUser} value={trip.billingCustomerName || "Belum dicatat"} /><InfoRow label="Jenis muatan" icon={FiPackage} value={{ FERTILIZER: "Pupuk", CANGKANG: "Cangkang", AMBANG: "Ambang / Material", MATERIAL: "Ambang / Material" }[trip.cargoCategorySnap] || trip.cargoCategorySnap || "-"} /><InfoRow label="Nama muatan" icon={FiPackage} value={trip.cargoNameSnap || trip.operationalReason || "-"} /><InfoRow label="Jumlah rencana" icon={FiPackage} value={plannedWeight == null ? "Diisi setelah proses muat" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /><InfoRow label="Jumlah aktual" icon={FiCheckCircle} value={trip.qtyActual == null ? "Belum tiba" : `${Number(trip.qtyActual).toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /></> : <>
+              {trip.purpose === "SINGLE_TRIP" ? <><InfoRow label="Customer tagihan" icon={FiUser} value={trip.billingCustomerName || "Belum dicatat"} /><InfoRow label="Jenis muatan" icon={FiPackage} value={{ FERTILIZER: "Pupuk", CANGKANG: "Cangkang", AMBANG: "Ambang / Material", MATERIAL: "Ambang / Material" }[trip.cargoCategorySnap] || trip.cargoCategorySnap || "-"} /><InfoRow label="Nama muatan" icon={FiPackage} value={trip.cargoNameSnap || trip.operationalReason || "-"} /><InfoRow label="Jumlah rencana" icon={FiPackage} value={plannedWeight == null ? "Diisi setelah proses muat" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /><InfoRow label="Jumlah aktual" icon={FiCheckCircle} value={arrivalWeight == null ? (
+                  ["ARRIVED", "COMPLETED"].includes(currentStatus) ? (
+                    canWrite && trip.cargoCategorySnap !== "MATERIAL" ?
+                      <button type="button" style={btnGhost} disabled={saving} onClick={() => {
+                        setSaveErr("");
+                        setArrivalEntry({ weightOnly: true, needsWeight: true, qtyActual: "" });
+                      }}>Masukkan berat tiba</button> : "Berat belum dicatat"
+                  ) : "Belum tiba"
+                ) : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /></> : <>
                 <InfoRow label="Muatan rencana" icon={FiPackage} value={plannedWeight == null ? "Belum diisi" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? "Belum dicatat" : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 <InfoRow label="Selisih muatan" icon={FiActivity} value={cargoDifference == null ? "Menunggu berat tiba" : <span style={{ color: cargoDifference > 0 ? "#B45309" : "#107948", fontWeight: 700 }}>{cargoDifference.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{cargoDifference > 0 ? " · kehilangan tercatat" : " · sesuai"}</span>} />
@@ -874,7 +897,9 @@ export default function TripDetail() {
             </div>
           </div>
 
-          {trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap !== "MATERIAL" && canWrite && !["COMPLETED", "CANCELLED"].includes(currentStatus) && <section className="trip-allocation-card">
+          {trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap !== "MATERIAL" && canWrite &&
+            ["PLANNED", "DISPATCHED"].includes(currentStatus) &&
+            !["TO_DESTINATION", "AT_DESTINATION", "COMPLETED"].includes(currentPhase) && <section className="trip-allocation-card">
             <header className="trip-allocation-head"><div><span>Catat muatan</span><h2>{trip.cargoCategorySnap === "CANGKANG" ? "Berat muatan cangkang" : "Jumlah sak dan berat per sak"}</h2><p>{trip.cargoCategorySnap === "CANGKANG" ? "Isi berat muatan langsung dalam kilogram." : "Total berat trip dihitung otomatis dalam kilogram."}</p></div></header>
             <form onSubmit={saveSingleLoad} style={{ display: "flex", alignItems: "end", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
               {trip.cargoCategorySnap === "CANGKANG" ? <label style={{ display: "grid", gap: 5, flex: "1 1 170px", color: "#465974", fontSize: 11, fontWeight: 700 }}>Berat muatan (kg)<input required type="number" min="0.01" step="any" value={singleLoadForm.plannedWeightKg} onChange={(e) => setSingleLoadForm((form) => ({ ...form, plannedWeightKg: e.target.value }))} style={{ height: 40, border: "1px solid #d8dfe9", borderRadius: 8, padding: "0 10px" }}/></label> : <>
@@ -1129,7 +1154,7 @@ export default function TripDetail() {
                 {arrivalEntry.needsWeight && arrivalEntry.qtyActual && trip.qtyPlanned != null && Number(arrivalEntry.qtyActual) < Number(trip.qtyPlanned) && <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, background: "#FFF7E6", color: "#9A5B00", fontSize: 13 }}><strong>Selisih muatan: {(Number(trip.qtyPlanned) - Number(arrivalEntry.qtyActual)).toLocaleString("id-ID", { maximumFractionDigits: 3 })} {trip.unitSnap || order?.unit || ""}</strong><span style={{ display: "block", marginTop: 4 }}>Dicatat sebagai kehilangan pada tagihan/laporan. Order tetap dipenuhi berdasarkan muatan rencana.</span></div>}
                 {saveErr && <div style={{ marginTop: 12, color: "#B42318", fontSize: 13 }}>{saveErr}</div>}
                 </div>
-                <footer className="ms-dialog-foot"><button type="button" style={btnGhost} disabled={saving} onClick={() => setArrivalEntry(null)}>Batal</button><button disabled={saving} style={{ ...btnGhost, border: 0, borderRadius: 9, background: "#107948", color: "white" }}>{saving ? "Menyimpan…" : arrivalEntry.nextStatus === "COMPLETED" ? "Simpan & Selesaikan" : "Simpan & Tandai Tiba"}</button></footer>
+                <footer className="ms-dialog-foot"><button type="button" style={btnGhost} disabled={saving} onClick={() => setArrivalEntry(null)}>Batal</button><button disabled={saving} style={{ ...btnGhost, border: 0, borderRadius: 9, background: "#107948", color: "white" }}>{saving ? "Menyimpan…" : arrivalEntry.weightOnly ? "Simpan berat tiba" : arrivalEntry.nextStatus === "COMPLETED" ? "Simpan & Selesaikan" : "Simpan & Tandai Tiba"}</button></footer>
               </form>
             </div>, document.body
           )}

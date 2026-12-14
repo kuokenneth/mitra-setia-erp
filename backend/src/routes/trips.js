@@ -903,6 +903,27 @@ router.patch("/:id/allocations/:allocationId/load", authRequired, async (req, re
   } catch (e) { res.status(400).json({ error: e.message || "Gagal mencatat muatan" }); }
 });
 
+router.patch("/:id/arrival-weight", authRequired, async (req, res) => {
+  if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
+  const qtyActual = req.body?.qtyActual;
+  if (!Number.isFinite(qtyActual) || qtyActual <= 0) {
+    return res.status(400).json({ error: "Berat tiba harus lebih dari nol" });
+  }
+  try {
+    const result = await prisma.trip.updateMany({
+      where: {
+        id: req.params.id, purpose: "SINGLE_TRIP", status: { in: ["ARRIVED", "COMPLETED"] },
+        qtyActual: null, OR: [{ cargoCategorySnap: null }, { cargoCategorySnap: { not: "MATERIAL" } }],
+      },
+      data: { qtyActual },
+    });
+    if (!result.count) return res.status(409).json({ error: "Berat sudah diisi atau trip tidak memenuhi syarat. Muat ulang halaman." });
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: "Gagal menyimpan berat tiba" });
+  }
+});
+
 router.patch("/:id/load", authRequired, async (req, res) => {
   try {
     if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
@@ -1259,9 +1280,10 @@ router.patch("/:id/status", authRequired, async (req, res) => {
         throw new Error(`Berat tiba harus sama dengan total Faktur Muatan (${derivedMaterialQty} ${trip.unitSnap || "TON"})`);
       }
       const needsArrivalWeight = trip.purpose === "DELIVERY" && ["ARRIVED", "COMPLETED"].includes(nextStatus) && derivedMaterialQty == null;
-      const overrideFallbackQty = ownerOverride && Number(trip.qtyPlanned) > 0 ? Number(trip.qtyPlanned) : null;
+      const requiresSingleWeight = trip.purpose === "SINGLE_TRIP" && !isMaterialTrip && nextStatus === "COMPLETED";
+      const overrideFallbackQty = ownerOverride && !requiresSingleWeight && Number(trip.qtyPlanned) > 0 ? Number(trip.qtyPlanned) : null;
       const resolvedQtyActual = derivedMaterialQty ?? submittedQtyActual ?? trip.qtyActual ?? overrideFallbackQty;
-      if (!ownerOverride && needsArrivalWeight && (!Number.isFinite(resolvedQtyActual) || resolvedQtyActual <= 0)) {
+      if ((requiresSingleWeight || (!ownerOverride && needsArrivalWeight)) && (!Number.isFinite(resolvedQtyActual) || resolvedQtyActual <= 0)) {
         throw new Error("Berat tiba wajib diisi sebelum trip tiba atau selesai");
       }
 
