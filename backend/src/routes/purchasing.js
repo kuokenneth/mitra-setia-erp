@@ -1,3 +1,4 @@
+const { refreshAllocatedMovementCosts } = require("../utils/refreshAllocatedMovementCosts");
 const { parseJakartaDate, supplierPaymentDate, statementDateKey } = require("../utils/supplierPaymentDate");
 const { roundUnitPrice } = require("../utils/unitPrice");
 const express = require("express");
@@ -13,8 +14,8 @@ const router = express.Router();
 const isRepairService = item => item?.unit === "JASA" && !item.isSerialized && item.sku?.startsWith("JASA_REPAIR_");
 const PERSAUDARAAN_RETREAD_PRICE = 900000;
 const isPersaudaraan = supplier => String(supplier?.name || "").trim().toLocaleUpperCase("id-ID") === "PERSAUDARAAN";
-const billPricePermissionError = "Hanya Kenneth dan Wenny yang dapat mengubah harga satuan tagihan.";
-const supplierBillPriceEditors = new Set(["kenneth@mitrasetia.com", "wenny@mitrasetia.com"]);
+const billPricePermissionError = "Hanya Kenneth, Wenny, dan Erwin yang dapat mengubah harga satuan tagihan.";
+const supplierBillPriceEditors = new Set(["kenneth@mitrasetia.com", "wenny@mitrasetia.com", "mitra.setiaa40@gmail.com"]);
 const canEditSupplierBillPrices = user => supplierBillPriceEditors.has(user.email?.trim().toLowerCase());
 
 async function backfillLegacyConsumptionAllocations(tx, batch) {
@@ -48,40 +49,6 @@ async function backfillLegacyConsumptionAllocations(tx, batch) {
     if (linkedQty <= 0.000001) continue;
     await tx.stockMovementBatchAllocation.create({ data: { movementId: movement.id, batchId: batch.id, qty: linkedQty } });
     qtyToLink -= linkedQty;
-  }
-}
-
-async function refreshAllocatedMovementCosts(tx, batchId) {
-  const allocations = await tx.stockMovementBatchAllocation.findMany({
-    where: { batchId },
-    select: { movementId: true },
-    distinct: ["movementId"],
-  });
-  for (const { movementId } of allocations) {
-    const movement = await tx.stockMovement.findUnique({
-      where: { id: movementId },
-      include: { batchAllocations: { include: { batch: { select: { unitPrice: true } } } } },
-    });
-    if (!movement || movement.note?.startsWith("Retur pembelian ")) continue;
-    const allocatedQty = movement.batchAllocations.reduce((sum, allocation) => sum + Number(allocation.qty), 0);
-    if (allocatedQty + 0.000001 < Number(movement.qty)) continue;
-    const fullyPriced = movement.batchAllocations.every(allocation => allocation.batch.unitPrice != null);
-    const totalCost = fullyPriced
-      ? Math.round(movement.batchAllocations.reduce((sum, allocation) => sum + Number(allocation.qty) * Number(allocation.batch.unitPrice), 0))
-      : null;
-    const unitPrice = totalCost == null || Number(movement.qty) <= 0 ? null : roundUnitPrice(movement.batchAllocations.reduce((sum, allocation) => sum + Number(allocation.qty) * Number(allocation.batch.unitPrice), 0) / Number(movement.qty));
-    await tx.stockMovement.update({ where: { id: movement.id }, data: { totalCost, unitPrice } });
-
-    const returns = await tx.stockMovement.findMany({
-      where: { type: "IN", note: { startsWith: `RETURN_OF:${movement.id}` } },
-      select: { id: true, qty: true },
-    });
-    for (const returned of returns) {
-      await tx.stockMovement.update({
-        where: { id: returned.id },
-        data: { unitPrice, totalCost: unitPrice == null ? null : Math.round(Number(returned.qty) * unitPrice) },
-      });
-    }
   }
 }
 
@@ -1488,7 +1455,7 @@ router.post("/bills", async (req, res) => {
       // another supplier invoice may have changed them while this form was open.
       for (const line of lines) {
         const current = await tx.goodsReceiptItem.findUnique({ where: { id: line.item.id }, include: { supplierBillItems: { include: { bill: true } }, purchaseOrderItem: { select: { unitPrice: true } } } });
-        if (!canEditPrices && current.purchaseOrderItem.unitPrice !== line.unitPrice) throw new Error("Harga satuan sudah berubah. Muat ulang data.");
+        if (current.purchaseOrderItem.unitPrice !== line.item.purchaseOrderItem.unitPrice) throw new Error("Harga satuan sudah berubah. Muat ulang data.");
         const billed = current.supplierBillItems.filter(row => row.bill.status !== "VOID").reduce((sum, row) => sum + row.qty - row.returnedQty, 0);
         if (line.qty > current.qty - current.returnedQty - billed + 0.000001) throw new Error("Jumlah penerimaan sudah berubah karena tagihan atau retur. Muat ulang data.");
         await tx.goodsReceiptItem.update({ where: { id: current.id }, data: { returnedQty: { increment: 0 } } });
@@ -1523,6 +1490,26 @@ router.post("/bills", async (req, res) => {
       if (repairTotal > 0) await postJournal(tx, { date: new Date(invoiceDate), description: `Jasa perbaikan supplier ${invoiceNumber}`, sourceType: "SUPPLIER_BILL_REPAIR", sourceId: created.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.EXPENSE, debit: repairTotal }, { code: SYSTEM_ACCOUNTS.AP, credit: repairTotal }] });
       return tx.supplierBill.findUnique({ where: { id: created.id }, include: { supplier: true, receipts: { include: { receipt: { include: { purchaseOrder: true } } } }, items: true, repairItems: true, attachments: true, payments: true } });
     }, { isolationLevel: "Serializable", timeout: 30000 });
+    const changes = lines
+      .filter(line => line.unitPrice !== line.item.purchaseOrderItem.unitPrice)
+      .map(({ item, receipt, qty, unitPrice }) => {
+        const poItem = item.purchaseOrderItem;
+        const before = poItem.unitPrice == null ? "Belum diisi" : money(poItem.unitPrice);
+        return `${poItem.item.name} · ${receipt.number} · Qty ${qty}
+${before} → ${money(unitPrice)}`;
+      });
+    if (changes.length) {
+      notifyOwnerSafely({
+        event: "Perubahan harga satuan tagihan supplier",
+        title: `${bill.supplier.name} · Invoice ${bill.invoiceNumber}`,
+        details: [
+          `Tagihan ${bill.number}`,
+          `Diubah oleh ${req.user.name} (${req.user.email})`,
+          ...changes,
+        ].join("\n\n"),
+        path: "/purchasing",
+      });
+    }
     res.status(201).json({ ok: true, bill });
   } catch (e) {
     if (e.code === "BILL_PRICE_FORBIDDEN") return res.status(403).json({ error: billPricePermissionError });

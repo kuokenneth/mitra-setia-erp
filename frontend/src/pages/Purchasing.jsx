@@ -922,7 +922,13 @@ export default function Purchasing() {
         }
       }}
       placeholder="0"
-    /><span>{unit}</span></div><input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId || item.priceSource === "BOSS_PURCHASE")?"0":"0.01"} step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/><strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
+    /><span>{unit}</span></div>
+    {selected && !data.canEditSupplierBillPrices ? (
+      <span className="bill-locked-price">
+        <strong>{unitPrice === "" ? "Harga belum tersedia" : money(unitPrice)}</strong>
+        <small>Harga terkunci · Hanya Kenneth, Wenny, dan Erwin yang bisa mengubahnya</small>
+      </span>
+    ) : <input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId || item.priceSource === "BOSS_PURCHASE")?"0":"0.01"} step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/>}<strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
   };
   const activeListKey = tab === "receipts" && receiptTab === "repairs" ? "repairReceipts" : tab;
   const activeStatus = listStatuses[activeListKey] || "PROCESSING";
@@ -1004,7 +1010,14 @@ export default function Purchasing() {
       setListPages(current => ({ ...current, [activeListKey]: 1 }));
     }} />
   </label>;
-  return <div className="purchasing">
+  function releaseNumberInputOnScroll(event) {
+    const field = event.target;
+    if (!event.ctrlKey && field instanceof HTMLInputElement && field.type === "number" && field === document.activeElement) {
+      field.blur();
+    }
+  }
+
+  return <div className="purchasing" onWheelCapture={releaseNumberInputOnScroll}>
     {returnFeedback && <p role="status" className="purchase-return-notice">{returnFeedback}</p>}
     {returnEntries && <PurchaseReturnDialog entries={returnEntries} onClose={() => setReturnEntries(null)} onSaved={async record => { setReturnEntries(null); setReturnFeedback(`${record.number} berhasil dicatat.${record.creditAmount > 0 ? ` Kredit supplier ${money(record.creditAmount)} menunggu penyelesaian.` : ""}`); await load(); }} />}
     <header className="p-head"><div><div className="eyebrow">Bengkel & pembelian</div><h1>Pembelian</h1><p>Kelola permintaan, pemesanan, penerimaan, hingga tagihan supplier.</p></div><div className="p-head-actions"><BossPurchaseReceipts user={user} data={data} onApproved={load}
@@ -1206,7 +1219,7 @@ export default function Purchasing() {
       </div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!selectedReceiptOrders.length}><FiPackage/> {busy?"Menyimpan...":directReceiptOrders.length?`Terima ${selectedReceiptOrders.length} PO & masukkan ke mobil`:`Terima ${selectedReceiptOrders.length} PO & tambah stok`}</button></div></form></div>}
     <ImageAnnotationEditor file={requestPhotoEditorIndex==null?null:requestDamagePhotos[requestPhotoEditorIndex]} open={showRequestPhotoEditor} onClose={()=>{setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}} onSave={file=>{setRequestDamagePhotos(files=>files.map((saved,index)=>index===requestPhotoEditorIndex?file:saved));setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}}/>
     {modal==="bill"&&<div className="ms-dialog-overlay overlay supplier-bill-overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal supplier-bill-modal" onSubmit={createBill} onMouseDown={e=>e.stopPropagation()}>
-      <div className="ms-dialog-head modal-heading supplier-bill-heading"><div><span className="eyebrow">Rekonsiliasi tagihan supplier</span><h2>Cocokkan invoice dengan barang diterima</h2><p>{data.canEditSupplierBillPrices ? "Pilih surat penerimaan, lalu masukkan harga tiap barang sesuai invoice supplier." : "Pilih surat penerimaan. Hanya Kenneth dan Wenny yang bisa mengubah harga satuan."}</p></div><button className="supplier-bill-close" type="button" aria-label="Tutup rekonsiliasi tagihan" onClick={()=>setModal("")}>×</button></div>
+      <div className="ms-dialog-head modal-heading supplier-bill-heading"><div><span className="eyebrow">Rekonsiliasi tagihan supplier</span><h2>Cocokkan invoice dengan barang diterima</h2><p>{data.canEditSupplierBillPrices ? "Pilih surat penerimaan, lalu masukkan harga tiap barang sesuai invoice supplier." : "Pilih surat penerimaan. Hanya Kenneth, Wenny, dan Erwin yang bisa mengubah harga satuan."}</p></div><button className="supplier-bill-close" type="button" aria-label="Tutup rekonsiliasi tagihan" onClick={()=>setModal("")}>×</button></div>
       <div className="po-form-body"><label>Supplier<select required value={billForm.supplierId} onChange={e=>setBillForm({...billForm,supplierId:e.target.value,receiptIds:[],itemIds:[],itemPrices:{},itemQuantities:{},repairMovementIds:[]})}><option value="">Pilih supplier</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         <section className="bill-receipt-section"><header><span><small>Langkah 1</small><strong>Pilih Penerimaan yang Ditagihkan</strong></span><div className="bill-select-all"><button type="button" disabled={!selectableBillReceipts.length} onClick={toggleAllBillReceipts}>{allBillReceiptsSelected?"Batalkan semua":"Pilih semua dalam periode"}</button><b>{billForm.receiptIds.length} GR dipilih</b></div></header><div className="bill-receipt-period"><span><b>Periode penerimaan</b><small>Tampilkan penerimaan berdasarkan tanggal barang diterima.</small></span><label>Dari tanggal<input type="date" value={billReceiptPeriod.from} onChange={e=>changeBillReceiptPeriod("from",e.target.value)}/></label><label>Sampai tanggal<input type="date" value={billReceiptPeriod.to} onChange={e=>changeBillReceiptPeriod("to",e.target.value)}/></label><button type="button" disabled={!billReceiptPeriod.from&&!billReceiptPeriod.to} onClick={resetBillReceiptPeriod}>Reset</button><button
           type="button"

@@ -1251,3 +1251,14 @@
 .repair-receipt-result { display: grid; gap: 6px; }
 .repair-receipt-result + .repair-receipt-result { margin-top: 10px; }
 .repair-receipt-document-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.purchasing .supplier-bill-modal .bill-locked-price {
+  text-align: right;
+}
+
+/* Keep vertical wheel scrolling on the invoice body above the mobile layout. */
+@media (min-width: 1024px) {
+  .purchasing .supplier-bill-modal .supplier-bill-flat-scroll {
+    overflow: visible !important;
+  }
+}
