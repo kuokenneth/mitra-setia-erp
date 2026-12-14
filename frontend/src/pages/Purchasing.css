@@ -617,3 +617,11 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
   border-color: #b8dfcd;
 }
 .purchasing .boss-shared-service > small { color: #416254; }
+
+.boss-receipt-photo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.boss-receipt-photo > button:first-child { justify-self: start; }
+.boss-receipt-photo > button:not(:first-child) { width: 100%; }

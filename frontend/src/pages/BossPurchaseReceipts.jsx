@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { FiCamera, FiPackage, FiPlus, FiUploadCloud, FiX } from "react-icons/fi";
 import { api, openPrintDocument, uploadFiles } from "../api";
-import { openProtectedFile } from "../components/ProtectedFile";
+import { ProtectedImage } from "../components/ProtectedFile";
 import { useLiveRefresh } from "../liveUpdates";
 import { confirmDialog } from "../ui/dialogService";
 
@@ -15,6 +15,21 @@ const lineTotal = (qty, price, discountBps) => {
   const gross = Math.round(Number(qty) * Number(price));
   return gross - Math.round(gross * discountBps / 10000);
 };
+
+function ReceiptPhoto({ payload }) {
+  const [visible, setVisible] = useState(false);
+  if (!payload.proof?.url) return <small>Foto surat terima belum tersedia.</small>;
+  return <div className="boss-receipt-photo">
+    <button type="button" className="secondary-btn" aria-expanded={visible} onClick={() => setVisible(!visible)}>
+      {visible ? "Sembunyikan surat terima" : "Lihat surat terima"}
+    </button>
+    {visible && <>
+      <small>Klik foto untuk memperbesar.</small>
+      <ProtectedImage url={payload.proof.url} alt={`Surat terima ${payload.supplierName} · ${payload.deliveryNote}`}
+        style={{ display: "block", width: "100%", height: "min(42vh, 420px)", objectFit: "contain" }} />
+    </>}
+  </div>;
+}
 
 export default function BossPurchaseReceipts({ user, data, onApproved, pendingOrdersTarget, orderQuery, onSubmitted }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -301,8 +316,8 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                   <p className="service-result" aria-live="polite">{units ? `${money(sharedTotal)} ÷ ${units} unit = tambahan ${money(sharedTotal / units)} per unit` : "Centang barang yang menerima biaya jasa."}</p>
                 </section>}
                 {payload.notes && <p>{payload.notes}</p>}
+                <ReceiptPhoto payload={payload} />
                 <div className="boss-purchase-line-foot">
-                  <button type="button" className="secondary-btn" onClick={() => openProtectedFile(payload.proof.url).catch(err => setError(err.message))}>Lihat surat terima</button>
                   {entry.receipt && <button type="button" className="secondary-btn" onClick={() => openPrintDocument(`/purchasing/receipts/${encodeURIComponent(entry.receipt.id)}/print`, null, { writeToPopup: true }).catch(err => setError(err.message))}>Cetak bukti penerimaan</button>}
                   {owner && !entry.receiptId && !entry.rejectedAt && <><button type="button" className="secondary-btn" disabled={busy} onClick={() => review(entry, "reject")}>Tolak</button><button type="button" className="primary" disabled={busy || (sharedTotal > 0 && !units)} onClick={() => review(entry, "approve")}>Setujui pesanan</button></>}
                 </div>
