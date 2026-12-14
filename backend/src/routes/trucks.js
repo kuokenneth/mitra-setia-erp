@@ -178,6 +178,10 @@ router.get(
             latestGpsEvent.longitude,
           )
           : null;
+        if (req.user.allowedPages) {
+          const { id, plateNumber, brand, model } = truck;
+          return { id, plateNumber, brand, model, status: effectiveStatus };
+        }
         return {
           ...truck,
           currentLocation: nearest?.location.name || truck.currentLocation,

@@ -66,7 +66,7 @@ function UserMenu({ user, roleLabel, onLogout }) {
       {open && (
         <div className="erp-menu" role="menu">
           <div className="erp-menu-label">{user?.email || roleLabel}</div>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate("/profile"); }}><FiUser aria-hidden="true" /> Profil Saya</button>
+          {!user?.allowedPages && (<button type="button" role="menuitem" onClick={() => { setOpen(false); navigate("/profile"); }}><FiUser aria-hidden="true" /> Profil Saya</button>)}
           <div className="erp-menu-sep" />
           <button type="button" role="menuitem" className="is-danger" onClick={() => { setOpen(false); onLogout(); }} data-testid="logout-btn"><FiLogOut aria-hidden="true" /> Keluar</button>
         </div>
@@ -149,7 +149,7 @@ export default function AppLayout() {
               </div>
               <Navigation groups={groups} onNavigate={() => setDrawerOpen(false)} />
               <div className="erp-drawer-footer">
-                <NavLink className="erp-user-card" to="/profile" onClick={() => setDrawerOpen(false)}><span className="erp-user-avatar">{(user?.name || roleLabel).charAt(0).toUpperCase()}</span><span><strong>{user?.name || "Pengguna ERP"}</strong><small>{roleLabel}</small></span></NavLink>
+                {!user?.allowedPages && (<NavLink className="erp-user-card" to="/profile" onClick={() => setDrawerOpen(false)}><span className="erp-user-avatar">{(user?.name || roleLabel).charAt(0).toUpperCase()}</span><span><strong>{user?.name || "Pengguna ERP"}</strong><small>{roleLabel}</small></span></NavLink>)}
                 <button type="button" className="erp-logout" onClick={doLogout} data-testid="mobile-logout-btn"><FiLogOut aria-hidden="true" /> Keluar</button>
               </div>
             </aside>

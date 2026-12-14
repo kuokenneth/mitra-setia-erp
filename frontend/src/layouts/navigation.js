@@ -18,7 +18,7 @@ export function buildNavigation(role, access) {
   ];
   if (role === "DRIVER") return [{ label: "Pengemudi", icon: FiClipboard, items: [{ to: "/driver/jobs", label: "Tugas Saya", icon: FiClipboard }] }];
   if (role === "SPAREPART_ADMIN") return [{ label: "Bengkel & Pembelian", icon: FiTool, items: workshop }];
-  return [
+  const groups = [
     { to: "/dashboard", label: "Dashboard", icon: FiBarChart2 },
     { label: "Operasional", icon: FiTruck, items: [
       { to: "/trucks", label: "Armada", icon: FiTruck },
@@ -41,13 +41,16 @@ export function buildNavigation(role, access) {
       ...(canManageDrivers ? [{ to: "/drivers/new", label: "Tambah Pengemudi", icon: FiUserPlus }] : []),
       ...(role === "OWNER" ? [{ to: "/audit-trail", label: "Audit Trail", icon: FiShield }] : []),
     ] },
-  ].filter((group) => !group.items || group.items.length);
+  ];
+  const visible = (item) => !access?.allowedPages || access.allowedPages.includes(item.to);
+  return groups.map((group) => group.items ? { ...group, items: group.items.filter(visible) } : group)
+    .filter((group) => group.items ? group.items.length : visible(group));
 }
 
 /** Up to four destinations for the iPhone tab bar (the fifth slot is "Menu"). */
 export function buildBottomNav(role, access) {
   const flat = buildNavigation(role, access).flatMap((group) => group.items || [group]);
-  const preferred = role === "DRIVER" ? ["/driver/jobs"] : role === "SPAREPART_ADMIN" ? ["/inventory", "/maintenance", "/purchasing", "/price-analytics"] : ["/dashboard", "/trips", "/trucks", "/inventory"];
+  const preferred = access?.allowedPages ? ["/dashboard", "/inventory", "/maintenance", "/purchasing"] : role === "DRIVER" ? ["/driver/jobs"] : role === "SPAREPART_ADMIN" ? ["/inventory", "/maintenance", "/purchasing", "/price-analytics"] : ["/dashboard", "/trips", "/trucks", "/inventory"];
   const short = { "/dashboard": "Dashboard", "/trips": "Perjalanan", "/trucks": "Armada", "/inventory": "Persediaan", "/maintenance": "Servis", "/purchasing": "Pembelian", "/price-analytics": "Harga", "/driver/jobs": "Tugas" };
   const icons = { "/dashboard": FiGrid };
   return preferred.map((to) => flat.find((item) => item.to === to)).filter(Boolean).map((item) => ({ ...item, label: short[item.to] || item.label, icon: icons[item.to] || item.icon }));

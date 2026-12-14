@@ -1,3 +1,4 @@
+const { pageAccess } = require("../pageAccess");
 const express = require("express");
 const bcrypt = require("bcrypt");
 const { prisma } = require("../prisma");
@@ -156,6 +157,7 @@ router.post(
         role: user.role,
         canViewFleetProfitability: user.canViewFleetProfitability,
         canViewPriceAnalytics: user.canViewPriceAnalytics,
+        ...pageAccess(user),
       },
     });
   } catch (e) {
@@ -200,7 +202,7 @@ router.get("/me", requireAuth, async (req, res) => {
     return res.status(401).json({ ok: false, error: "Unauthorized" });
   }
 
-  res.json({ ok: true, user });
+  res.json({ ok: true, user: { ...user, ...pageAccess(user) } });
 });
 
 module.exports = router;

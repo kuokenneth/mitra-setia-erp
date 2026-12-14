@@ -694,7 +694,7 @@ router.get("/bills/:id/receipt-print", async (req, res) => {
   const repairRows = bill.repairItems.map((line, index) => `<tr><td class="center">${goodsRows.length + index + 1}</td><td>Jasa perbaikan<br><span class="muted">${esc(line.movement.maintenance?.number || "-")}</span></td><td>${esc(line.movement.item.sku)}</td><td>${esc(line.movement.item.name)}${line.movement.maintenance?.truck?.plateNumber ? `<br><span class="muted">${esc(line.movement.maintenance.truck.plateNumber)}</span>` : ""}</td><td class="right">${fmtNum(line.qty)}</td><td>${esc(line.movement.item.unit)}</td><td class="right">${money(line.unitPrice)}</td><td class="right">${money(line.amount)}</td></tr>`);
   const rows = [...goodsRows, ...repairRows].join("");
   const ppnMode = req.query.ppn;
-  const taxableTotal = selectedRows.reduce((sum, { line, receiptItem }) =>
+  const taxableTotal = bill.includesPpn === true ? bill.amount : bill.includesPpn === false ? 0 : selectedRows.reduce((sum, { line, receiptItem }) =>
     sum + (receiptItem.includesPpn !== false ? line.amount : 0), 0);
   const includedPpn = Math.round(taxableTotal * 11 / 111);
   const totals = ppnMode === "exclusive" ? exclusivePpnRows(bill.amount) : [
@@ -1474,6 +1474,8 @@ router.post("/receipts/batch", async (req, res) => {
 });
 router.post("/bills", async (req, res) => {
   try {
+    const { includesPpn = null } = req.body;
+    if (includesPpn !== null && typeof includesPpn !== "boolean") throw new Error("Pilihan PPN tagihan tidak valid");
     const canEditPrices = canEditSupplierBillPrices(req.user);
     const { supplierId, invoiceNumber, invoiceDate, dueDate, notes, proofUrl, proofFileName, proofMimeType, proofSize, proofs = [], receiptIds = [], itemIds = [], itemPrices = {}, itemQuantities = {}, repairMovementIds = [] } = req.body;
     const attachments = (Array.isArray(proofs) && proofs.length ? proofs : proofUrl ? [{ url: proofUrl, fileName: proofFileName, mimeType: proofMimeType, size: proofSize }] : []).filter(file => file?.url);
@@ -1551,7 +1553,7 @@ router.post("/bills", async (req, res) => {
         await tx.goodsReceiptItem.update({ where: { id: current.id }, data: { returnedQty: { increment: 0 } } });
       }
       const primaryProof = attachments[0];
-      const created = await tx.supplierBill.create({ data: { number: await nextDailyNumber(tx, "supplierBill", "BILL"), supplierId, invoiceNumber: String(invoiceNumber).trim(), invoiceDate: new Date(invoiceDate), dueDate: dueDate ? new Date(dueDate) : null, amount: total, status: total === 0 ? "PAID" : "OPEN", notes: notes || null, proofUrl: primaryProof?.url || null, proofFileName: primaryProof?.fileName || null, proofMimeType: primaryProof?.mimeType || null, proofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, createdById: req.user.id, receipts: { create: allocations }, items: { create: lines.map(line => ({ receiptItemId: line.item.id, serviceAllocation: targets.get(line.item.id), qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, repairItems: { create: repairLines.map(line => ({ movementId: line.movement.id, qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, attachments: { create: attachments.map(file => ({ url: file.url, fileName: file.fileName || null, mimeType: file.mimeType || null, size: Number.isFinite(Number(file.size)) ? Number(file.size) : null })) } } });
+      const created = await tx.supplierBill.create({ data: { includesPpn, number: await nextDailyNumber(tx, "supplierBill", "BILL"), supplierId, invoiceNumber: String(invoiceNumber).trim(), invoiceDate: new Date(invoiceDate), dueDate: dueDate ? new Date(dueDate) : null, amount: total, status: total === 0 ? "PAID" : "OPEN", notes: notes || null, proofUrl: primaryProof?.url || null, proofFileName: primaryProof?.fileName || null, proofMimeType: primaryProof?.mimeType || null, proofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, createdById: req.user.id, receipts: { create: allocations }, items: { create: lines.map(line => ({ receiptItemId: line.item.id, serviceAllocation: targets.get(line.item.id), qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, repairItems: { create: repairLines.map(line => ({ movementId: line.movement.id, qty: line.qty, unitPrice: line.unitPrice, amount: line.amount })) }, attachments: { create: attachments.map(file => ({ url: file.url, fileName: file.fileName || null, mimeType: file.mimeType || null, size: Number.isFinite(Number(file.size)) ? Number(file.size) : null })) } } });
       for (const line of lines) {
         await tx.purchaseOrderItem.update({ where: { id: line.item.purchaseOrderItemId }, data: { unitPrice: line.unitPrice } });
         if (line.item.purchaseOrderItem.partRepairId) {

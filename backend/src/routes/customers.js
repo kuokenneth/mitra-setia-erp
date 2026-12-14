@@ -5,9 +5,9 @@ const { authRequired } = require("../middleware/authRequired");
 const router = express.Router();
 router.use(authRequired);
 
-router.get("/", async (_req, res) => {
+router.get("/", async (req, res) => {
   try {
-    const items = await prisma.customer.findMany({ orderBy: { name: "asc" } });
+    const items = await prisma.customer.findMany({ select: req.user.allowedPages ? { id: true, name: true } : undefined, orderBy: { name: "asc" } });
     res.json({ items });
   } catch (error) { res.status(400).json({ error: error.message || "Gagal memuat customer" }); }
 });

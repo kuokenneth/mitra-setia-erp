@@ -86,7 +86,8 @@ function MetricList({ items }) {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canViewFinance = ["OWNER", "ADMIN", "STAFF"].includes(user?.role);
+  const restricted = Boolean(user?.allowedPages);
+  const canViewFinance = !restricted && ["OWNER", "ADMIN", "STAFF"].includes(user?.role);
   const canViewFleetProfit = canViewFinance && user?.canViewFleetProfitability !== false;
   const [period, setPeriod] = useState(7);
   const [revision, setRevision] = useState(0);
@@ -120,8 +121,8 @@ export default function Dashboard() {
       ["maintenance", api("/maintenance")],
       ["inventory", api("/inventory/items")],
       ["purchasing", api("/purchasing/overview")],
-      ["trips", api(`/trips?dateFrom=${start.toISOString()}&dateTo=${end.toISOString()}`)],
-      ["orders", api("/orders?statuses=DRAFT,CONFIRMED,IN_PROGRESS")],
+      ["trips", restricted ? null : api(`/trips?dateFrom=${start.toISOString()}&dateTo=${end.toISOString()}`)],
+      ["orders", restricted ? null : api("/orders?statuses=DRAFT,CONFIRMED,IN_PROGRESS")],
       ["finance", canViewFleetProfit ? api(`/fleet-profitability?month=${month}`) : Promise.resolve({ summary: {} })],
       ["receivables", canViewFinance ? api("/receivables/overview") : Promise.resolve({ stats: {} })],
     ];
@@ -136,12 +137,12 @@ export default function Dashboard() {
       if (values.orders) setOrders(list(values.orders));
       if (values.finance) setFinance(values.finance?.summary ? values.finance : { summary: {} });
       if (values.receivables) setReceivables(values.receivables);
-      setConnected(Boolean(values.trucks && values.trips));
+      setConnected(Boolean(restricted ? values.maintenance && values.inventory && values.purchasing : values.trucks && values.trips));
       setLastUpdated(new Date());
       setReferenceTime(Date.now());
     }).finally(() => { if (!cancelled) { setLoading(false); setRefreshing(false); } });
     return () => { cancelled = true; };
-  }, [canViewFinance, canViewFleetProfit, month, period, revision]);
+  }, [restricted, canViewFinance, canViewFleetProfit, month, period, revision]);
 
   const data = useMemo(() => {
     const now = referenceTime;
@@ -220,6 +221,17 @@ export default function Dashboard() {
   const recentTrips = useMemo(() => [...trips].sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()).slice(0, 6), [trips]);
   const greeting = user?.name?.split(" ")[0] || "Pengguna";
   const periodTabs = [7, 30, 90].map((value) => ({ value, label: `${value} hari` }));
+
+  if (restricted) return <Page className="dash" data-testid="dashboard-page">
+    <PageHeader title={`Selamat datang, ${greeting}`} description={todayLabel()}
+      actions={<IconButton variant="outline" label="Perbarui dashboard" icon={<FiRefreshCw />} onClick={() => setRevision((value) => value + 1)} />} />
+    {!loading && !connected && <p role="alert">Sebagian ringkasan gagal dimuat. Coba perbarui dashboard.</p>}
+    <section className="ui-stats dash-kpis" aria-label="Ringkasan bengkel">
+      <StatCard label="Servis aktif" icon={<FiTool />} value={show(data.openMaintenance)} onClick={() => navigate("/maintenance")} />
+      <StatCard label="Stok menipis" icon={<FiBox />} value={show(data.lowStock)} onClick={() => navigate("/inventory")} />
+      <StatCard label="PO berjalan" icon={<FiShoppingCart />} value={show(purchasePulse.inTransit)} onClick={() => navigate("/purchasing")} />
+    </section>
+  </Page>;
 
   return <Page className="dash" data-testid="dashboard-page">
     <PageHeader

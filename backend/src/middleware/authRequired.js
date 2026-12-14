@@ -1,4 +1,5 @@
 // backend/src/middleware/authRequired.js
+const { pageAccess, allowsRequest } = require("../pageAccess");
 const jwt = require("jsonwebtoken");
 const { prisma } = require("../prisma");
 
@@ -18,7 +19,8 @@ async function authRequired(req, res, next) {
     if (!user || !user.isActive || user.status !== "ACTIVE") {
       return res.status(401).json({ message: "Account inactive or session revoked" });
     }
-    req.user = { id: user.id, name: user.name, email: user.email, role: user.role, canViewFleetProfitability: user.canViewFleetProfitability, canViewPriceAnalytics: user.canViewPriceAnalytics };
+    req.user = { id: user.id, name: user.name, email: user.email, role: user.role, canViewFleetProfitability: user.canViewFleetProfitability, canViewPriceAnalytics: user.canViewPriceAnalytics, ...pageAccess(user) };
+    if (!allowsRequest(req.user, req)) return res.status(403).json({ error: "Akses dibatasi" });
     return next();
   } catch (e) {
     return res.status(401).json({ message: "Invalid token" });

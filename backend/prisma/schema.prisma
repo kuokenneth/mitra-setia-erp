@@ -498,6 +498,7 @@ model GoodsReceipt {
 }
 
 model SupplierBill {
+  includesPpn Boolean? // null follows receipt items
   id            String                   @id @default(cuid())
   number        String                   @unique
   supplierId    String

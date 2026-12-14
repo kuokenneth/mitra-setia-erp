@@ -196,7 +196,7 @@ export default function Purchasing() {
   const [receiptPo, setReceiptPo] = useState(null);
   const [receiptRepairOnly, setReceiptRepairOnly] = useState(false);
   const [receiptPoIds, setReceiptPoIds] = useState([]);
-  const [receiptForm, setReceiptForm] = useState({ locationId: "", locationName: "Gudang Utama", quantities: {}, prices: {}, amounts: {}, itemDiscounts: {}, itemPpn: {}, serials: {}, retreadUnitIds: {}, repairUnitIds: {}, deliveryNote: "", notes: "" });
+  const [receiptForm, setReceiptForm] = useState({ locationId: "", locationName: "Gudang Utama", quantities: {}, prices: {}, amounts: {}, itemDiscounts: {}, includesPpn: true, serials: {}, retreadUnitIds: {}, repairUnitIds: {}, deliveryNote: "", notes: "" });
   const [receiptProofFile, setReceiptProofFile] = useState(null);
   const [receiptUploadProgress, setReceiptUploadProgress] = useState(null);
   const [paymentPo, setPaymentPo] = useState(null);
@@ -402,8 +402,6 @@ export default function Purchasing() {
   const selectedReceiptOrders = useMemo(() => receiptOrderOptions.filter(po => receiptPoIds.includes(po.id)), [receiptOrderOptions, receiptPoIds]);
   let receiptSubtotal = 0;
   let receiptItemDiscount = 0;
-  let receiptTaxableTotal = 0;
-  let receiptHasPpn = false;
   for (const po of selectedReceiptOrders) {
     for (const item of po.items) {
       const qty = Number(receiptForm.quantities[item.id] || 0);
@@ -415,14 +413,10 @@ export default function Purchasing() {
       receiptSubtotal += lineAmount;
       const discount = Math.round(lineAmount * receiptDiscountBps(receiptForm.itemDiscounts[item.id]) / 10000);
       receiptItemDiscount += discount;
-      if (receiptForm.itemPpn[item.id] !== false) {
-        receiptHasPpn = true;
-        receiptTaxableTotal += lineAmount - discount;
-      }
     }
   }
   const receiptTotal = receiptSubtotal - receiptItemDiscount;
-  const receiptPpn = Math.round(receiptTaxableTotal * 11 / 111);
+  const receiptPpn = receiptForm.includesPpn ? Math.round(receiptTotal * 11 / 111) : 0;
   const directReceiptOrders = useMemo(() => selectedReceiptOrders.filter(po => receiptTargetTruck(po, data.trucks)), [selectedReceiptOrders, data.trucks]);
   const poCandidates = useMemo(() => data.requests.filter(request => request.status === "APPROVED" && !activeOrdersForRequest(request.id, data.orders).length), [data.requests, data.orders]);
   const selectedPoRequests = useMemo(() => poCandidates.filter(request => poRequestIds.includes(request.id)), [poCandidates, poRequestIds]);
@@ -602,7 +596,7 @@ export default function Purchasing() {
     const candidates = data.orders.filter(order => order.supplierId === po.supplierId && ["SENT_TO_SUPPLIER", "PARTIALLY_RECEIVED"].includes(order.status) && (!repairOnly || order.items.some(item => item.tireRetreadId || item.partRepairId)));
     const candidateItems = candidates.flatMap(order => order.items);
     setReceiptPoIds([po.id]);
-    setReceiptForm({ locationId: data.locations[0]?.id || "", locationName: "Gudang Utama", quantities: Object.fromEntries(candidateItems.map(i => [i.id, i.qty - i.receivedQty])), prices: Object.fromEntries(candidateItems.map(i => [i.id, i.unitPrice > 0 ? Number(i.unitPrice).toFixed(2) : ""])), amounts: {}, itemDiscounts: {}, itemPpn: {}, serials: Object.fromEntries(candidateItems.map(i => [i.id, ""])), retreadUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.tireRetread?.stockUnitId ? [i.tireRetread.stockUnitId] : []])), repairUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.partRepair?.stockUnitId ? [i.partRepair.stockUnitId] : []])), deliveryNote: "", notes: "" });
+    setReceiptForm({ locationId: data.locations[0]?.id || "", locationName: "Gudang Utama", quantities: Object.fromEntries(candidateItems.map(i => [i.id, i.qty - i.receivedQty])), prices: Object.fromEntries(candidateItems.map(i => [i.id, i.unitPrice > 0 ? Number(i.unitPrice).toFixed(2) : ""])), amounts: {}, itemDiscounts: {}, includesPpn: true, serials: Object.fromEntries(candidateItems.map(i => [i.id, ""])), retreadUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.tireRetread?.stockUnitId ? [i.tireRetread.stockUnitId] : []])), repairUnitIds: Object.fromEntries(candidateItems.map(i => [i.id, i.partRepair?.stockUnitId ? [i.partRepair.stockUnitId] : []])), deliveryNote: "", notes: "" });
     setReceiptProofFile(null);
     setModal("receipt");
   }
@@ -685,7 +679,7 @@ export default function Purchasing() {
           unitPrice: Number(receiptForm.prices[i.id] || 0),
           totalAmount: receiptForm.amounts[i.id] || undefined,
           discountBps: receiptDiscountBps(receiptForm.itemDiscounts[i.id]),
-          includesPpn: receiptForm.itemPpn[i.id] !== false,
+          includesPpn: receiptForm.includesPpn,
           condition: "GOOD",
           units: i.item.isSerialized ? [
             ...(receiptForm.retreadUnitIds[i.id] || []).map(retreadUnitId => ({ retreadUnitId })),
@@ -903,7 +897,12 @@ export default function Purchasing() {
   const billItems = billItemCandidates.filter(({item})=>billForm.itemIds.includes(item.id));
   const selectableRepairBillItems = (data.repairBillCandidates||[]).filter(row=>row.repairSupplierId===billForm.supplierId&&!row.supplierBillRepairItem);
   const selectedRepairBillItems = selectableRepairBillItems.filter(row=>billForm.repairMovementIds.includes(row.id));
-  const billTotal = billItems.reduce((sum,row)=>sum+Number(billForm.itemQuantities[row.item.id]||0)*Number(billForm.itemPrices[row.item.id]||0),0)+selectedRepairBillItems.reduce((sum,row)=>sum+Number(row.totalCost||0),0);
+  const billLineAmount = ({ item }) => Math.round(Number(billForm.itemQuantities[item.id] || 0) * Number(billForm.itemPrices[item.id] || 0));
+  const billTotal = billItems.reduce((sum, row) => sum + billLineAmount(row), 0)
+    + selectedRepairBillItems.reduce((sum, row) => sum + Number(row.totalCost || 0), 0);
+  const taxableAmount = billForm.includesPpn === true ? billTotal : billForm.includesPpn === false ? 0
+    : billItems.reduce((sum, row) => sum + (row.item.includesPpn === false ? 0 : billLineAmount(row)), 0);
+  const billPpn = Math.round(taxableAmount * 11 / 111);
   const serviceOptions = allocationOptions(billItems, selectedRepairBillItems, billForm);
   const billPricesValid = serviceOptions.valid && (billItems.length > 0 || selectedRepairBillItems.length > 0) && billItems.every(({item}) => {
     const value = billForm.itemPrices[item.id];
@@ -1217,14 +1216,6 @@ export default function Purchasing() {
             Diskon barang (%)
             <input type="number" disabled={receivedQty <= 0} min="0" max="100" step="0.01" placeholder="0" value={receiptForm.itemDiscounts[i.id] ?? ""} onChange={event => setReceiptForm(current => ({ ...current, itemDiscounts: { ...current.itemDiscounts, [i.id]: event.target.value } }))} />
           </label>
-          <label className="receipt-price-field">
-            PPN
-            <select disabled={receivedQty <= 0} value={receiptForm.itemPpn[i.id] === false ? "without" : "included"}
-              onChange={event => setReceiptForm(current => ({ ...current, itemPpn: { ...current.itemPpn, [i.id]: event.target.value === "included" } }))}>
-              <option value="included">Harga termasuk PPN</option>
-              <option value="without">Tanpa PPN</option>
-            </select>
-          </label>
         </div>
           {i.item.isSerialized&&<div className="serial-entry">
             {!i.tireRetread&&!i.partRepair&&<small className="field-help">Nomor seri boleh dikosongkan saat penerimaan dan diisi ketika unit akan dipasang.</small>}
@@ -1234,7 +1225,14 @@ export default function Purchasing() {
       <div className="receipt-price-summary" aria-live="polite">
         <div>Subtotal <strong>{money(receiptSubtotal)}</strong></div>
         <div>Diskon barang <strong>{money(-receiptItemDiscount)}</strong></div>
-        {receiptHasPpn && <>
+        <label>PPN seluruh penerimaan
+          <select value={receiptForm.includesPpn ? "included" : "without"}
+            onChange={event => setReceiptForm({ ...receiptForm, includesPpn: event.target.value === "included" })}>
+            <option value="included">Harga termasuk PPN</option>
+            <option value="without">Tanpa PPN</option>
+          </select>
+        </label>
+        {receiptForm.includesPpn && <>
           <div>Harga sebelum PPN <strong>{money(receiptTotal - receiptPpn)}</strong></div>
           <div>PPN <strong>{money(receiptPpn)}</strong></div>
         </>}
@@ -1247,7 +1245,7 @@ export default function Purchasing() {
     <ImageAnnotationEditor file={requestPhotoEditorIndex==null?null:requestDamagePhotos[requestPhotoEditorIndex]} open={showRequestPhotoEditor} onClose={()=>{setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}} onSave={file=>{setRequestDamagePhotos(files=>files.map((saved,index)=>index===requestPhotoEditorIndex?file:saved));setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}}/>
     {modal==="bill"&&<div className="ms-dialog-overlay overlay supplier-bill-overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal supplier-bill-modal" onSubmit={createBill} onMouseDown={e=>e.stopPropagation()}>
       <div className="ms-dialog-head modal-heading supplier-bill-heading"><div><span className="eyebrow">Rekonsiliasi tagihan supplier</span><h2>Cocokkan invoice dengan barang diterima</h2><p>{data.canEditSupplierBillPrices ? "Pilih surat penerimaan, lalu masukkan harga tiap barang sesuai invoice supplier." : "Pilih surat penerimaan. Hanya Kenneth, Wenny, dan Erwin yang bisa mengubah harga satuan."}</p></div><button className="supplier-bill-close" type="button" aria-label="Tutup rekonsiliasi tagihan" onClick={()=>setModal("")}>×</button></div>
-      <div className="po-form-body"><label>Supplier<select required value={billForm.supplierId} onChange={e=>setBillForm({...billForm,supplierId:e.target.value,serviceAllocation:null,receiptIds:[],itemIds:[],itemPrices:{},itemQuantities:{},repairMovementIds:[]})}><option value="">Pilih supplier</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <div className="po-form-body"><label>Supplier<select required value={billForm.supplierId} onChange={e=>setBillForm({...billForm,supplierId:e.target.value,includesPpn:null,serviceAllocation:null,receiptIds:[],itemIds:[],itemPrices:{},itemQuantities:{},repairMovementIds:[]})}><option value="">Pilih supplier</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         <section className="bill-receipt-section"><header><span><small>Langkah 1</small><strong>Pilih Penerimaan yang Ditagihkan</strong></span><div className="bill-select-all"><button type="button" disabled={!selectableBillReceipts.length} onClick={toggleAllBillReceipts}>{allBillReceiptsSelected?"Batalkan semua":"Pilih semua dalam periode"}</button><b>{billForm.receiptIds.length} GR dipilih</b></div></header><div className="bill-receipt-period"><span><b>Periode penerimaan</b><small>Tampilkan penerimaan berdasarkan tanggal barang diterima.</small></span><label>Dari tanggal<input type="date" value={billReceiptPeriod.from} onChange={e=>changeBillReceiptPeriod("from",e.target.value)}/></label><label>Sampai tanggal<input type="date" value={billReceiptPeriod.to} onChange={e=>changeBillReceiptPeriod("to",e.target.value)}/></label><button type="button" disabled={!billReceiptPeriod.from&&!billReceiptPeriod.to} onClick={resetBillReceiptPeriod}>Reset</button><button
           type="button"
           className="bill-print-period"
@@ -1259,7 +1257,26 @@ export default function Purchasing() {
         <div className="supplier-bill-flat-details" data-testid="supplier-bill-item-details"><div className="supplier-bill-flat-head"><span><small>Langkah 2 · per penerimaan</small><strong>Masukkan Jumlah yang Ditagih</strong></span><b>{billItems.length} baris penerimaan digunakan</b></div><div className="supplier-bill-flat-scroll">{billItemReceiptGroups.length?billItemReceiptGroups.map(({key,receipts,itemGroups})=>{const first=receipts[0];return <section className="supplier-bill-receipt-group" key={key}><header><span><small>Penerimaan</small><strong>Surat jalan {first.deliveryNote||"—"}</strong></span><span><b>{new Date(first.receivedAt).toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})}</b><small>{receipts.length} GR · {receipts.map(receipt=>receipt.number).join(", ")}</small></span><em>{itemGroups.length} barang</em></header><div className="supplier-bill-flat-columns"><span>Barang</span><span>Qty ditagih</span><span>Harga satuan</span><span>Subtotal</span></div>{itemGroups.map(renderBillItemGroup)}</section>}):<div className="supplier-bill-flat-empty"><FiFileText/><span><strong>Belum ada rincian barang</strong><small>Pilih penerimaan pada Langkah 1.</small></span></div>}</div></div>
         {data.canEditSupplierBillPrices && <ServiceAllocation options={serviceOptions} selection={billForm.serviceAllocation}
           onChange={serviceAllocation => setBillForm(current => ({ ...current, serviceAllocation }))}/>}
-        <section className="bill-summary"><header><small>Langkah 3</small><strong>Ringkasan Tagihan</strong></header><div><span>Subtotal barang dan jasa</span><b>{money(billTotal)}</b></div><div className="bill-summary-total"><span>Total tagihan invoice</span><strong>{money(billTotal)}</strong></div></section>
+        <section className="bill-summary">
+          <header><small>Langkah 3</small><strong>Ringkasan Tagihan</strong></header>
+          <div>
+            <label htmlFor="bill-ppn">PPN tagihan</label>
+            <select id="bill-ppn" value={String(billForm.includesPpn ?? "auto")} onChange={e => {
+              const value = e.target.value;
+              setBillForm(current => ({ ...current, includesPpn: value === "auto" ? null : value === "true" }));
+            }}>
+              <option value="auto">Ikuti penerimaan</option>
+              <option value="true">Harga termasuk PPN</option>
+              <option value="false">Tanpa PPN</option>
+            </select>
+          </div>
+          <div><span>Subtotal barang dan jasa</span><b>{money(billTotal)}</b></div>
+          {taxableAmount > 0 && <>
+            <div><span>Harga sebelum PPN</span><b>{money(billTotal - billPpn)}</b></div>
+            <div><span>PPN termasuk dalam total</span><b>{money(billPpn)}</b></div>
+          </>}
+          <div className="bill-summary-total"><span>Total tagihan invoice</span><strong>{money(billTotal)}</strong></div>
+        </section>
         <label className="receipt-upload bill-multi-upload"><input multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{const incoming=[...(e.target.files||[])];setBillProofFiles(current=>[...current,...incoming.filter(file=>!current.some(saved=>saved.name===file.name&&saved.size===file.size&&saved.lastModified===file.lastModified))]);e.target.value=""}}/><span className="receipt-upload-icon"><FiUploadCloud/></span><span><strong>{billProofFiles.length?`${billProofFiles.length} file invoice dipilih`:"Lampirkan invoice supplier (opsional)"}</strong><small>Klik lagi untuk menambahkan file · JPG, PNG, WEBP atau PDF</small></span></label>{!!billProofFiles.length&&<div className="bill-upload-list">{billProofFiles.map((file,index)=><div key={`${file.name}-${file.size}-${file.lastModified}`}><span><b>{index+1}</b><strong title={file.name}>{file.name}</strong><small>{(file.size/1024/1024).toLocaleString("id-ID",{maximumFractionDigits:2})} MB</small></span><button type="button" onClick={()=>setBillProofFiles(files=>files.filter((_,fileIndex)=>fileIndex!==index))} aria-label={`Hapus ${file.name}`}>×</button></div>)}</div>}<label>Catatan<textarea rows="2" value={billForm.notes} onChange={e=>setBillForm({...billForm,notes:e.target.value})}/></label>{formError&&<div className="form-error">{formError}</div>}
       </div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!billPricesValid}>{busy?"Mencocokkan...":"Cocok & Simpan Tagihan"}</button></div></form></div>}
     {modal === "payment" && paymentPo && <div className="ms-dialog-overlay overlay" onMouseDown={() => !busy && setModal("")}>

@@ -1146,8 +1146,8 @@ function matchesTirePart(item, pattern) {
 
 async function recordTireAccessories(tx, { accessories, unit, job, userId, serialNumber }) {
   if (accessories == null) return;
-  if (unit.item.category !== "TIRE" || !matchesTirePart(unit.item, /\bmatian\b/i)) {
-    throw new Error("Komponen pemasangan hanya tersedia untuk Ban Matian");
+  if (unit.item.category !== "TIRE") {
+    throw new Error("Komponen pemasangan hanya tersedia untuk ban");
   }
 
   if (accessories.tube?.qty > 0 && accessories.flap?.qty > 0 && accessories.tube.itemId === accessories.flap.itemId) {

@@ -653,7 +653,7 @@ html.erp-app .erp-content .pa-page .pa-header-tools .pa-icon-btn {
   width: 36px !important; height: 36px !important; min-width: 36px !important;
   min-height: 36px !important; padding: 0 !important; display: grid; place-items: center;
 }
-html.erp-app .erp-content .pa-hero-hint { font-size: 12px; line-height: 1.5; }
+html.erp-app .erp-content .pa-page .pa-header { align-items: center !important; margin-bottom: 14px !important; }
 
 /* Orders: aligned columns and a quiet loading surface within one board. */
 html.erp-app .erp-content .orders-v3-board > header {

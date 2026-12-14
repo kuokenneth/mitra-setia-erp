@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FiInfo, FiTarget } from "react-icons/fi";
+import { FiTarget } from "react-icons/fi";
 import useApi from "./useApi";
 import { ChangeBadge, EmptyState, ErrorState, Pagination, Panel, SkeletonRows, StatusTag } from "./ui";
 import { dateLabel, pctPlain, qty as fmtQty, query, rupiah } from "./format";
@@ -93,7 +93,7 @@ export default function Opportunities({ filters, onOpenItem }) {
   const showing = data && data.type === type;
 
   return (
-    <Panel id="pa-savings" title="Peluang Penghematan Pembelian" subtitle="Dihitung otomatis dari riwayat pembelian dalam filter yang dipilih">
+    <Panel id="pa-savings" title="Peluang Penghematan Pembelian">
       <div className="pa-tabs" role="tablist" aria-label="Jenis peluang">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={type === t.key} className={type === t.key ? "active" : ""} onClick={() => { setType(t.key); setPage(1); }}>
@@ -101,13 +101,6 @@ export default function Opportunities({ filters, onOpenItem }) {
           </button>
         ))}
       </div>
-      <p className="pa-estimate">
-        <FiInfo aria-hidden="true" />
-        <span>
-          <b>Estimasi.</b> {type === "overpaid" && showing ? <>Total potensi <b>{rupiah(data.totalSavings)}</b> = (harga dibeli − harga sebanding termurah dalam {data.settings.lookbackDays} hari sebelumnya) × jumlah yang benar-benar dibeli, hanya bila selisih &gt;{data.settings.mildPct}%. </> : null}
-          Harga historis yang lebih rendah adalah bahan negosiasi dengan supplier, bukan jaminan penghematan.
-        </span>
-      </p>
       {res.error ? <div className="pa-pad"><ErrorState message={res.error} onRetry={res.reload} /></div>
         : !showing ? <SkeletonRows rows={5} columns={6} />
           : data.items.length === 0 ? <div className="pa-pad"><EmptyState icon={<FiTarget />} title={tab.empty} compact /></div>

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  FiActivity, FiAlertCircle, FiArrowDownRight, FiBox, FiDollarSign, FiFilter, FiInfo, FiPackage, FiRefreshCw, FiRotateCcw, FiSettings, FiTrendingUp, FiTruck,
+  FiActivity, FiArrowDownRight, FiBox, FiDollarSign, FiFilter, FiInfo, FiPackage, FiRefreshCw, FiRotateCcw, FiSettings, FiTrendingUp, FiTruck,
 } from "react-icons/fi";
 import useApi from "./priceAnalytics/useApi";
 import SparepartSearch from "./priceAnalytics/SparepartSearch";
@@ -72,18 +72,18 @@ function Overview({ meta, filters, setFilters, page, setPage, onOpenItem, onOpen
         <>
           <section className="pa-kpis five" aria-label="Indikator harga pembelian" aria-busy={res.loading}>
             <Kpi icon={<FiBox />} label="Total Jenis Sparepart" value={k?.itemCount.toLocaleString("id-ID")} loading={!k} detail={k ? `${k.transactionCount.toLocaleString("id-ID")} penerimaan barang` : " "} />
-            <Kpi icon={<FiDollarSign />} label="Total Nilai Pembelian" value={k ? rupiah(k.totalValue) : ""} loading={!k} detail="sebelum pajak, diskon & ongkos PO" />
-            <Kpi icon={<FiTrendingUp />} label="Sparepart Mengalami Kenaikan Harga" tone="danger" value={k?.increasedCount.toLocaleString("id-ID")} loading={!k}
-              detail={k ? <><FiArrowDownRight aria-hidden="true" /> {k.decreasedCount} turun · vs pembelian sebelumnya</> : " "}
+            <Kpi icon={<FiDollarSign />} label="Total Nilai Pembelian" value={k ? rupiah(k.totalValue) : ""} loading={!k} />
+            <Kpi icon={<FiTrendingUp />} label="Harga Naik" tone="danger" value={k?.increasedCount.toLocaleString("id-ID")} loading={!k}
+              detail={k ? <><FiArrowDownRight aria-hidden="true" /> {k.decreasedCount} turun</> : " "}
               onClick={k ? () => update({ direction: "up", sort: "increase" }) : undefined} />
             <Kpi icon={<FiActivity />} label="Potensi Penghematan" tone="warn" value={k ? rupiah(k.potentialSavings) : ""} loading={!k}
-              detail={k ? `Estimasi · ${k.savingsCount} pembelian di atas referensi` : " "}
+              detail={k ? `${k.savingsCount} pembelian di atas referensi` : " "}
               onClick={k ? () => document.getElementById("pa-savings")?.scrollIntoView({ behavior: "smooth" }) : undefined} />
-            <Kpi icon={<FiTruck />} label="Supplier Aktif" tone="info" value={k?.supplierCount.toLocaleString("id-ID")} loading={!k} detail="dipakai dalam periode" />
+            <Kpi icon={<FiTruck />} label="Supplier Aktif" tone="info" value={k?.supplierCount.toLocaleString("id-ID")} loading={!k} />
           </section>
 
           <div className="pa-overview-grid">
-            <Panel title="Sparepart dalam periode" subtitle="Harga dari penerimaan barang dan invoice supplier · klik untuk melihat riwayat lengkap" className="pa-span-2">
+            <Panel title="Sparepart dalam periode" className="pa-span-2">
               {!data ? <SkeletonRows rows={8} columns={6} /> : data.items.length === 0 ? (
                 <div className="pa-pad"><EmptyState icon={<FiPackage />} title="Belum ada pembelian yang cocok dengan filter ini">Riwayat harga diambil dari barang PO yang sudah diterima. Ubah periode atau filter.</EmptyState></div>
               ) : (
@@ -120,7 +120,7 @@ function Overview({ meta, filters, setFilters, page, setPage, onOpenItem, onOpen
               <Panel title="Nilai pembelian per bulan">
                 <div className="pa-pad">{data ? <MonthlyBars months={data.monthly} /> : <div className="pa-skel" style={{ height: 150 }} />}</div>
               </Panel>
-              <Panel title="Supplier dengan nilai terbesar" subtitle="Klik untuk analitik supplier">
+              <Panel title="Supplier dengan nilai terbesar">
                 <div className="pa-pad">{data ? <ShareList rows={data.topSuppliers} onOpen={onOpenSupplier} /> : <SkeletonRows rows={4} columns={1} />}</div>
               </Panel>
             </div>
@@ -132,8 +132,8 @@ function Overview({ meta, filters, setFilters, page, setPage, onOpenItem, onOpen
             <p className="pa-note">
               <FiInfo aria-hidden="true" />
               <span>
-                {data.quality.notInvoiced > 0 && <>{data.quality.notInvoiced} pembelian dalam filter ini masih memakai <b>harga sementara</b> dari penerimaan barang dan akan diperbarui saat invoice supplier dicatat. </>}
-                {data.quality.excluded?.NO_PRICE > 0 && <>{data.quality.excluded.NO_PRICE} penerimaan lama tidak memiliki harga sama sekali sehingga tidak dihitung. </>}
+                {data.quality.notInvoiced > 0 && <>{data.quality.notInvoiced} harga sementara. </>}
+                {data.quality.excluded?.NO_PRICE > 0 && <>{data.quality.excluded.NO_PRICE} tanpa harga, dikecualikan.</>}
               </span>
             </p>
           )}
@@ -170,7 +170,6 @@ export default function PriceAnalytics() {
           <div className="pa-header-copy">
             <span className="pa-eyebrow">Bengkel & Pembelian</span>
             <h1>Analitik Harga Sparepart</h1>
-            <p>Cari sparepart, lihat kapan dan dari mana kita membelinya, dan bandingkan harga antar supplier sebelum membuat pembelian berikutnya.</p>
           </div>
           <div className="pa-header-tools">
             <button type="button" className="pa-icon-btn" onClick={meta.reload} aria-label="Muat ulang"><FiRefreshCw className={meta.loading ? "spin" : ""} /></button>
@@ -178,11 +177,6 @@ export default function PriceAnalytics() {
           </div>
           <div className="pa-hero">
             <SparepartSearch onSelect={(item) => openItem(item.id)} />
-            <p className="pa-hero-hint">
-              {meta.data ? (meta.data.transactionCount
-                ? <>Riwayat {meta.data.transactionCount.toLocaleString("id-ID")} penerimaan barang sejak {dateLabel(meta.data.firstDate)}. Harga final mengikuti invoice supplier.</>
-                : <><FiAlertCircle aria-hidden="true" /> Belum ada penerimaan barang dengan harga. Analitik terisi otomatis setelah barang PO diterima.</>) : "Memuat riwayat pembelian…"}
-            </p>
           </div>
         </header>
       )}

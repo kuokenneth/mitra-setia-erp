@@ -108,10 +108,8 @@
 /* ---------- header + hero search ---------- */
 .pa-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: end; margin-bottom: 18px; }
 .pa-header-copy h1 { margin: 4px 0 6px; font-size: clamp(26px, 2.3vw, 32px); font-weight: 800; letter-spacing: -.035em; line-height: 1.15; }
-.pa-header-copy p { max-width: 720px; color: var(--pa-muted); font-size: 15px; }
 .pa-header-tools { display: flex; gap: 10px; }
-.pa-hero { grid-column: 1 / -1; margin-top: 6px; }
-.pa-hero-hint { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-left: 4px; color: var(--pa-muted); font-size: 12.5px; }
+.pa-hero { grid-column: 1 / -1; }
 
 .pa-search { position: relative; z-index: 20; }
 .pa-search-box {

@@ -929,7 +929,11 @@ export default function Maintenance() {
   const selectedInventoryUnit = availableUnits.find(unit => unit.id === unitPick);
   const installedItem = selectedInventoryUnit?.item || selectedSerializedItem;
   const showTireAccessories = serializedSource === "INVENTORY" && Boolean(unitPick)
-    && installedItem?.category === "TIRE" && matchesTirePart(installedItem, /\bmatian\b/i);
+    && installedItem?.category === "TIRE";
+  const isRetreadedTire = showTireAccessories && (
+    selectedInventoryUnit?.retreadCount > 0 || Boolean(selectedInventoryUnit?.lastRetreadAt)
+    || matchesTirePart(installedItem, /\b(masak|retread|vulkanisir)\b/i)
+  );
   const tireAccessoryFields = TIRE_ACCESSORIES.map(field => {
     const options = nonSerializedItems.filter(item => matchesTirePart(item, field.pattern));
     const selection = tireAccessories[field.key];
@@ -937,7 +941,7 @@ export default function Maintenance() {
       ...field,
       options,
       itemId: selection?.itemId ?? (options.length === 1 ? options[0].id : ""),
-      qty: selection?.qty ?? field.defaultQty,
+      qty: selection?.qty ?? (isRetreadedTire ? 0 : field.defaultQty),
     };
   });
   const selectedReturnAssignment = useMemo(() => returnAssignments.find((assignment) => assignment.stockUnitId === returnStockUnitId) || null, [returnAssignments, returnStockUnitId]);
@@ -1000,6 +1004,7 @@ export default function Maintenance() {
     const units = data.units || [];
     setAvailableUnits(units);
     setUnitPick("");
+    return units;
   }
 
   async function loadAvailableTireUnits() {
@@ -1067,7 +1072,9 @@ export default function Maintenance() {
     setReturnAssignments([]);
     setReturnStockUnitId("");
     setReplaceDisposition("IN_STOCK");
-    await Promise.all([loadAvailableUnits(itemId), loadDonorUnits(itemId), loadReturnAssignments(itemId), loadPartHistory(itemId, "serialized")]);
+    const [units] = await Promise.all([loadAvailableUnits(itemId), loadDonorUnits(itemId), loadReturnAssignments(itemId), loadPartHistory(itemId, "serialized")]);
+    // Serial search can find a unit outside the first 200 units of this SKU.
+    if (units && !units.some(row => row.id === unit.id)) setAvailableUnits([unit, ...units]);
     setTireAccessories({});
     setUnitPick(unit.id);
     setSerialQuickSearch(unit.serialNumber || unit.barcode || "");
@@ -2172,8 +2179,8 @@ export default function Maintenance() {
                   <SelectedSerialAge item={selectedSerializedItem} assignment={selectedReturnAssignment} />
 
                   {showTireAccessories && <fieldset className="maintenance-tire-accessories">
-                    <legend>Komponen pemasangan Ban Matian</legend>
-                    <small>Stok diambil dari gudang ban. Isi 0 jika memakai komponen lama.</small>
+                    <legend>Komponen pemasangan ban</legend>
+                    <small>{isRetreadedTire ? "Ban masak memakai komponen lama secara default. Ubah jumlah jika memakai komponen baru." : "Stok diambil dari gudang ban. Isi 0 jika memakai komponen lama."}</small>
                     {tireAccessoryFields.map(({ key, label, options, itemId, qty }) => (
                       <div className="maintenance-tire-accessory" key={key}>
                         <label>Item {label}<Select
