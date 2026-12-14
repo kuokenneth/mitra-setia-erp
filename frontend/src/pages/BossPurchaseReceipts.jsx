@@ -9,7 +9,8 @@ import { confirmDialog } from "../ui/dialogService";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 const money = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-const newLine = () => ({ key: crypto.randomUUID(), itemId: "", itemQuery: "", qty: "", unitPrice: "", discount: "", serials: "" });
+const destination = line => line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum");
+const newLine = (kind = "GOODS") => ({ kind, shared: kind === "SERVICE", serviceName: "", truckId: "", key: crypto.randomUUID(), itemId: "", itemQuery: "", qty: kind === "SERVICE" ? "1" : "", unitPrice: "", discount: "", serials: "" });
 const lineTotal = (qty, price, discountBps) => {
   const gross = Math.round(Number(qty) * Number(price));
   return gross - Math.round(gross * discountBps / 10000);
@@ -29,6 +30,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [targets, setTargets] = useState({});
   const [feedback, setFeedback] = useState("");
 
   async function load({ background = false } = {}) {
@@ -99,14 +101,16 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
     setError("");
     try {
       if (!["image/jpeg", "image/png", "image/webp"].includes(form.photo?.type)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
-      if (form.items.some(line => !line.itemId)) throw new Error("Pilih barang di setiap baris.");
-      const items = form.items.map(({ itemId, qty, unitPrice, discount, serials }) => ({
+      if (form.items.some(line => line.kind === "SERVICE" ? !line.serviceName.trim() : !line.itemId)) throw new Error("Pilih barang atau isi nama jasa di setiap baris.");
+      if (form.items.some(line => line.shared) && !form.items.some(line => line.kind === "GOODS")) throw new Error("Tambahkan barang untuk pembagian jasa.");
+      const items = form.items.map(({ kind, shared, serviceName, truckId, itemId, qty, unitPrice, discount, serials }) => ({
+        kind, shared, serviceName: serviceName.trim(), truckId: truckId || null,
         itemId, qty: Number(qty), unitPrice: Number(unitPrice), discountBps: Math.round(Number(discount) * 100),
         serials: serials.split("\n").map(value => value.trim()).filter(Boolean),
       }));
       const [proof] = await uploadFiles([form.photo]);
-      const { photo, ...fields } = form;
-      const { entry } = await api("/purchasing/boss-purchases", { method: "POST", body: JSON.stringify({ ...fields, items, proof }) });
+      const { supplierId, locationId, deliveryNote, receivedDate, notes } = form;
+      const { entry } = await api("/purchasing/boss-purchases", { method: "POST", body: JSON.stringify({ supplierId, locationId, deliveryNote, receivedDate, notes, items, proof }) });
       setEntries(current => [entry, ...current.filter(row => row.id !== entry.id)]);
       setOpen(false);
       onSubmitted();
@@ -119,15 +123,20 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
 
   async function review(entry, decision) {
     const approving = decision === "approve";
-    if (busy || !await confirmDialog(approving ? "Setujui pesanan ini dan masukkan barang ke stok?" : "Tolak pengajuan pesanan ini?")) return;
+    const targetIndexes = targets[entry.id] || [];
+    if (approving && entry.payload.items.some(line => line.shared) && !targetIndexes.length) {
+      setError("Pilih barang yang menerima biaya jasa.");
+      return;
+    }
+    if (busy || !await confirmDialog(approving ? "Setujui pesanan dan catat setiap baris sesuai tujuannya?" : "Tolak pengajuan pesanan ini?")) return;
     setBusy(true);
     setError("");
     try {
-      const { receipt } = await api(`/purchasing/boss-purchases/${entry.id}/review`, { method: "PATCH", body: JSON.stringify({ decision }) });
+      const { receipt } = await api(`/purchasing/boss-purchases/${entry.id}/review`, { method: "PATCH", body: JSON.stringify({ decision, targetIndexes }) });
       setEntries(current => current.map(item => item.id === entry.id
         ? { ...item, receipt, receiptId: receipt?.id || null, rejectedAt: receipt ? null : new Date().toISOString() }
         : item));
-      setFeedback(receipt ? `Barang masuk stok. No. GR ${receipt.number}.` : "Pengajuan ditolak.");
+      setFeedback(receipt ? `Pesanan tercatat. No. GR ${receipt.number}.` : "Pengajuan ditolak.");
       if (receipt) await onApproved();
     } catch (err) {
       setError(err.message);
@@ -141,7 +150,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
   const pending = pendingEntries.length;
   const query = orderQuery.trim().toLocaleLowerCase("id-ID");
   const matchingEntries = pendingEntries.filter(({ payload }) => [
-    payload.supplierName, payload.deliveryNote, ...payload.items.flatMap(line => [line.name, line.sku]),
+    payload.supplierName, payload.deliveryNote, ...payload.items.flatMap(line => [line.name, line.sku, destination(line)]),
   ].filter(Boolean).join(" ").toLocaleLowerCase("id-ID").includes(query));
   const dialogEntries = selectedEntryId ? entries.filter(entry => entry.id === selectedEntryId) : entries;
   return <>
@@ -153,7 +162,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
           <h3>Pesanan Bos · {payload.deliveryNote}</h3>
           <p>{payload.supplierName} · {payload.locationName}</p>
         </div>
-        <div className="po-items">{payload.items.map(line => <span key={line.itemId}>{line.name}<b>{line.qty} {line.unit}</b></span>)}</div>
+        <div className="po-items">{payload.items.map((line, i) => <span key={i}>{line.name} · {destination(line)}<b>{line.qty} {line.unit}</b></span>)}</div>
         <div className="po-actions"><button type="button" onClick={() => show(id)}>{owner ? "Tinjau pengajuan" : "Lihat pengajuan"}</button></div>
       </article>), pendingOrdersTarget)}
     {open && <div className="ms-dialog-overlay overlay boss-purchase-overlay" onMouseDown={() => !busy && setOpen(false)}>
@@ -164,7 +173,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
         </header>
         {editing ? <>
           <div className="po-form-body">
-            <p>Stok bertambah setelah owner menyetujui pengajuan.</p>
+            <p>Pilih tujuan tiap baris. Barang untuk truk langsung dicatat sebagai pemakaian setelah disetujui. Jasa tidak menambah stok.</p>
             {error && <div className="form-error" role="alert">{error}</div>}
             <div className="grid2">
               <label>Supplier<select required value={form.supplierId} onChange={event => setForm({ ...form, supplierId: event.target.value })}>
@@ -186,15 +195,43 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
               <small aria-live="polite">{form.photo ? `Foto dipilih: ${form.photo.name}` : "Lampirkan foto JPG, PNG, atau WEBP sebelum mengajukan ke owner."}</small>
             </section>
             {form.items.map((line, index) => {
+              const service = line.kind === "SERVICE";
+              if (service) return <section key={line.key} className="boss-purchase-line boss-shared-service">
+                <strong>Biaya jasa</strong>
+                <div className="grid2">
+                  <label>Nama jasa<input required maxLength={160} placeholder="Contoh: Cat velg" value={line.serviceName} onChange={event => changeLine(line.key, { serviceName: event.target.value })}/></label>
+                  <label>Total jasa (Rp)<input required type="number" min="1" step="1" placeholder="Total untuk semua unit" value={line.unitPrice} onChange={event => changeLine(line.key, { unitPrice: event.target.value })}/></label>
+                </div>
+                <label>Pembebanan jasa
+                  <select value={line.shared ? "SHARED" : line.truckId} onChange={event => changeLine(line.key, { shared: event.target.value === "SHARED", truckId: event.target.value === "SHARED" ? "" : event.target.value })}>
+                    <option value="SHARED">Bagi ke barang saat penerimaan</option>
+                    <option value="">Biaya umum</option>
+                    <optgroup label="Truk">{data.trucks.map(truck => <option key={truck.id} value={truck.id}>{truck.plateNumber}</option>)}</optgroup>
+                  </select>
+                </label>
+                {line.shared && <small>Owner memilih barang saat menyetujui penerimaan. Total jasa dibagi rata per unit yang dipilih.</small>}
+                <div className="boss-purchase-line-foot"><button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus jasa</button></div>
+              </section>;
+              const title = `Barang ${index + 1}`;
               const item = data.items.find(row => row.id === line.itemId);
               const terms = line.itemQuery.trim().toLocaleLowerCase("id-ID").split(/\s+/).filter(Boolean);
               const matches = data.items.filter(row => {
-                if (form.items.some(selected => selected.itemId === row.id)) return false;
+                if (row.unit === "JASA") return false;
                 const text = `${row.name || ""} ${row.sku || ""}`.toLocaleLowerCase("id-ID");
                 return terms.every(term => text.includes(term));
               });
-              return <section key={line.key} className="boss-purchase-line" aria-label={`Barang ${index + 1}`}>
-                <strong>Barang {index + 1}</strong>
+              return <section key={line.key} className="boss-purchase-line" aria-label={title}>
+                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                  <strong>{title}</strong>
+                  <small>{line.truckId ? "Pemakaian langsung" : "Masuk gudang"}</small>
+                </div>
+                <div className="grid2">
+                  <label>Tujuan
+                    <select value={line.truckId} onChange={event => changeLine(line.key, { truckId: event.target.value })}>
+                      <option value="">Persediaan umum</option>
+                      <optgroup label="Truk">{data.trucks.map(truck => <option key={truck.id} value={truck.id}>{truck.plateNumber}</option>)}</optgroup>
+                    </select>
+                  </label>
                 <label>Cari barang
                   <input type="search" placeholder={item ? "Ketik untuk mencari barang pengganti" : "Ketik nama barang atau SKU"} value={line.itemQuery}
                     onChange={event => changeLine(line.key, { itemQuery: event.target.value })}
@@ -204,6 +241,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                       if (terms.length && matches.length === 1) changeLine(line.key, { itemId: matches[0].id, itemQuery: "", serials: "" });
                     }} />
                 </label>
+                </div>
                 {terms.length > 0 && (matches.length ? <>
                   <ul className="boss-item-results" aria-label="Hasil pencarian barang">
                     {matches.slice(0, 12).map(row => <li key={row.id}>
@@ -222,13 +260,17 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                   <label>Harga satuan<input required type="number" step="0.01" min="0.01" value={line.unitPrice} onChange={event => changeLine(line.key, { unitPrice: event.target.value })} /></label>
                   <label>Diskon (%)<input type="number" step="0.01" min="0" max="100" value={line.discount} onChange={event => changeLine(line.key, { discount: event.target.value })} /></label>
                 </div>
-                {item?.isSerialized && <label>Nomor seri (opsional, satu per baris)<textarea value={line.serials} onChange={event => changeLine(line.key, { serials: event.target.value })} /></label>}
+                {item?.isSerialized && <label>Nomor seri ({line.truckId ? "wajib" : "opsional"}, satu per baris)<textarea required={!!line.truckId} value={line.serials} onChange={event => changeLine(line.key, { serials: event.target.value })} /></label>}
                 <div className="boss-purchase-line-foot"><strong>{money(lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)))}</strong>
-                  {form.items.length > 1 && <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus barang</button>}
+                  {form.items.length > 1 && <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus baris</button>}
                 </div>
               </section>;
             })}
-            <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine()] })}><FiPlus /> Tambah barang</button>
+            <div className="grid2">
+              <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine()] })}><FiPlus /> Tambah barang</button>
+              <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine("SERVICE")] })}><FiPlus /> Tambah jasa</button>
+            </div>
+            <strong style={{textAlign:"right"}}>Total setelah diskon {money(form.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)), 0))}</strong>
             <label>Catatan<textarea value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
           </div>
           <footer className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy}>{busy ? "Mengirim…" : "Ajukan ke Owner"}</button></footer>
@@ -238,16 +280,31 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
             {feedback && <p role="status">{feedback}</p>}
             {loading ? <p>Memuat pengajuan…</p> : !dialogEntries.length ? <p>Pengajuan Pesanan Bos tidak ditemukan.</p> : dialogEntries.map(entry => {
               const { payload } = entry;
+              const sharedTotal = payload.items.reduce((sum, line) => sum + (line.shared ? line.unitPrice : 0), 0);
+              const selected = targets[entry.id] || [];
+              const units = selected.reduce((sum, i) => sum + payload.items[i].qty, 0);
+              const pendingReview = owner && !entry.receiptId && !entry.rejectedAt;
               return <article className="boss-purchase-line" key={entry.id}>
                 <strong>{payload.supplierName} · {payload.deliveryNote}</strong>
                 <small>{payload.receivedDate} · {payload.locationName} · {entry.receipt?.number || (entry.rejectedAt ? "Ditolak" : "Menunggu owner")}</small>
-                <ul>{payload.items.map(line => <li key={line.itemId}>{line.name} · {line.qty} {line.unit} × {money(line.unitPrice)} · diskon {line.discountBps / 100}% · {money(lineTotal(line.qty, line.unitPrice, line.discountBps))}{line.serials.length > 0 && ` · Seri ${line.serials.join(", ")}`}</li>)}</ul>
+                <ul>{payload.items.map((line, i) => <li key={i}><b>{destination(line)}</b> · {line.name} · {line.qty} {line.unit} × {money(line.unitPrice)} · diskon {line.discountBps / 100}% · {money(lineTotal(line.qty, line.unitPrice, line.discountBps))}{line.serials.length > 0 && ` · Seri ${line.serials.join(", ")}`}</li>)}</ul>
                 <strong>Total setelah diskon {money(payload.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, line.discountBps), 0))}</strong>
+                {sharedTotal > 0 && pendingReview && <section className="service-cost">
+                  <strong>Pilih barang untuk pembagian jasa · {money(sharedTotal)}</strong>
+                  {payload.items.map((line, i) => line.kind !== "SERVICE" && <label key={i}>
+                    <input type="checkbox" checked={selected.includes(i)} onChange={() => setTargets(current => ({
+                      ...current, [entry.id]: selected.includes(i) ? selected.filter(id => id !== i) : [...selected, i],
+                    }))}/>
+                    <span>{line.name} · {line.qty} {line.unit}<small>{destination(line)}</small></span>
+                    {selected.includes(i) && <b>Modal {money(lineTotal(line.qty, line.unitPrice, line.discountBps) / line.qty + sharedTotal / units)} / {line.unit}</b>}
+                  </label>)}
+                  <p className="service-result" aria-live="polite">{units ? `${money(sharedTotal)} ÷ ${units} unit = tambahan ${money(sharedTotal / units)} per unit` : "Centang barang yang menerima biaya jasa."}</p>
+                </section>}
                 {payload.notes && <p>{payload.notes}</p>}
                 <div className="boss-purchase-line-foot">
                   <button type="button" className="secondary-btn" onClick={() => openProtectedFile(payload.proof.url).catch(err => setError(err.message))}>Lihat surat terima</button>
                   {entry.receipt && <button type="button" className="secondary-btn" onClick={() => openPrintDocument(`/purchasing/receipts/${encodeURIComponent(entry.receipt.id)}/print`, null, { writeToPopup: true }).catch(err => setError(err.message))}>Cetak bukti penerimaan</button>}
-                  {owner && !entry.receiptId && !entry.rejectedAt && <><button type="button" className="secondary-btn" disabled={busy} onClick={() => review(entry, "reject")}>Tolak</button><button type="button" className="primary" disabled={busy} onClick={() => review(entry, "approve")}>Setujui dan masukkan stok</button></>}
+                  {owner && !entry.receiptId && !entry.rejectedAt && <><button type="button" className="secondary-btn" disabled={busy} onClick={() => review(entry, "reject")}>Tolak</button><button type="button" className="primary" disabled={busy || (sharedTotal > 0 && !units)} onClick={() => review(entry, "approve")}>Setujui pesanan</button></>}
                 </div>
               </article>;
             })}

@@ -1,29 +1,5 @@
 const money = value => "Rp" + value.toLocaleString("id-ID", { maximumFractionDigits: 2 });
 
-export function allocationOptions(rows, repairs, form) {
-  const sources = repairs.map(row => ({ id: row.id, name: row.item?.name, ref: row.maintenance?.number, amount: Number(row.totalCost) }));
-  const targets = [];
-  for (const { item, receipt } of rows) {
-    const poi = item.purchaseOrderItem;
-    const product = poi.item;
-    const qty = Number(form.itemQuantities[item.id]);
-    const price = Number(form.itemPrices[item.id]);
-    const row = { id: item.id, name: product.name, ref: receipt.number, qty, price, unit: product.unit };
-    if (product.unit === "JASA" && product.sku?.startsWith("JASA_REPAIR_") && !product.isSerialized) {
-      sources.push({ ...row, amount: Math.round(qty * price) });
-    } else if (product.unit !== "JASA" && !poi.partRepairId && !poi.tireRetreadId) {
-      targets.push({ ...row, disabled: qty !== item.qty || !!item.returnedQty });
-    }
-  }
-  const selection = form.serviceAllocation;
-  const chosen = sources.filter(row => selection?.sourceIds.includes(row.id));
-  const goods = targets.filter(row => !row.disabled && selection?.targetIds.includes(row.id));
-  const total = chosen.reduce((sum, row) => sum + row.amount, 0);
-  const qty = goods.reduce((sum, row) => sum + row.qty, 0);
-  const valid = !selection || (total > 0 && qty > 0 && chosen.length === selection.sourceIds.length && goods.length === selection.targetIds.length);
-  return { sources, targets, valid, total, qty, perUnit: qty ? total / qty : 0 };
-}
-
 export default function ServiceAllocation({ options, selection, onChange }) {
   const { sources, targets, total, qty, perUnit, valid } = options;
   if (!selection && (!sources.length || !targets.length)) return null;
@@ -59,6 +35,7 @@ export default function ServiceAllocation({ options, selection, onChange }) {
 
 export function AllocatedCost({ item }) {
   const line = item.supplierBillItems?.find(row => row.serviceAllocation && row.bill?.status !== "VOID");
+  if (!line && item.serviceShare) return <small>Jasa +{money(item.serviceShare.perUnit)} · Modal {money(item.purchaseOrderItem.unitPrice + item.serviceShare.perUnit)} / {item.purchaseOrderItem.item.unit}</small>;
   if (!line) return null;
   return <small>Jasa +{money(line.serviceAllocation.perUnit)} · Modal {money(line.serviceAllocation.unitCost)} / {item.purchaseOrderItem.item.unit}</small>;
 }

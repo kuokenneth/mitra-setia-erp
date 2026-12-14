@@ -12,7 +12,7 @@ function allocateServices(selection, lines, repairs) {
   const goods = new Map();
   for (const line of lines) {
     const poi = line.item.purchaseOrderItem;
-    if (isRepairService(poi.item)) services.set(line.item.id, line.amount);
+    if (isRepairService(poi.item) && line.item.priceSource !== "BOSS_PURCHASE_TRUCK") services.set(line.item.id, line.amount);
     else if (line.item.inventoryBatch && !poi.tireRetreadId && !poi.partRepairId && poi.item.unit !== "JASA")
       goods.set(line.item.id, line);
   }
@@ -27,7 +27,7 @@ function allocateServices(selection, lines, repairs) {
     if (!line || line.qty !== line.item.qty || line.item.returnedQty)
       throw new Error("Pilih barang yang ditagihkan penuh tanpa retur");
     const request = line.receipt.purchaseOrder.request;
-    if (!request?.directUse && !["TRUCK", "MAINTENANCE_STOCK_REQUEST"].includes(request?.purpose))
+    if (line.item.priceSource !== "BOSS_PURCHASE_TRUCK" && !request?.directUse && !["TRUCK", "MAINTENANCE_STOCK_REQUEST"].includes(request?.purpose))
       inventoryQty += line.qty;
     quantity += line.qty;
   }

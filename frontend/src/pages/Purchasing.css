@@ -611,3 +611,9 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
 .purchasing .service-cost p { margin: 6px 0; font-size: 13px; }
 .purchasing .service-cost .service-result { font-weight: 700; color: #086545; }
 .purchasing .service-cost [role=alert] { color: #8f4605; }
+
+.purchasing .boss-purchase-modal .boss-shared-service {
+  background: #f3faf6;
+  border-color: #b8dfcd;
+}
+.purchasing .boss-shared-service > small { color: #416254; }

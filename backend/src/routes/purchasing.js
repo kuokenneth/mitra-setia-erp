@@ -1,3 +1,4 @@
+const { splitBossServices, bossLine } = require("../utils/bossServiceShare");
 const { refreshAllocatedMovementCosts } = require("../utils/refreshAllocatedMovementCosts");
 const { parseJakartaDate, supplierPaymentDate, statementDateKey } = require("../utils/supplierPaymentDate");
 const { roundUnitPrice } = require("../utils/unitPrice");
@@ -52,7 +53,7 @@ async function backfillLegacyConsumptionAllocations(tx, batch) {
   }
 }
 
-const includePO = { supplier: true, request: { include: { maintenance: { include: { truck: true } } } }, requestLinks: { include: { request: { include: { maintenance: { include: { truck: true } } } } } }, cancelledBy: { select: { id: true, name: true, email: true } }, items: { include: { item: true, tireRetread: { include: { stockUnit: true, fromItem: true, toItem: true } }, partRepair: { include: { stockUnit: true } } } }, receipts: { include: { items: { include: { purchaseOrderItem: { include: { item: true } }, purchaseReturnItems: { include: { purchaseReturn: true } }, supplierBillItems: { include: { bill: true } } } }, location: true, createdBy: { select: { name: true } }, supplierBillLines: { include: { bill: true } } } }, payments: { include: { createdBy: { select: { name: true } }, approvedBy: { select: { name: true } } } } };
+const includePO = { supplier: true, request: { include: { maintenance: { include: { truck: true } } } }, requestLinks: { include: { request: { include: { maintenance: { include: { truck: true } } } } } }, cancelledBy: { select: { id: true, name: true, email: true } }, items: { include: { item: true, tireRetread: { include: { stockUnit: true, fromItem: true, toItem: true } }, partRepair: { include: { stockUnit: true } } } }, receipts: { include: { bossPurchaseReceipt: { select: { payload: true } }, items: { include: { purchaseOrderItem: { include: { item: true, purchaseRequestItem: { select: { notes: true } } } }, purchaseReturnItems: { include: { purchaseReturn: true } }, supplierBillItems: { include: { bill: true } } } }, location: true, createdBy: { select: { name: true } }, supplierBillLines: { include: { bill: true } } } }, payments: { include: { createdBy: { select: { name: true } }, approvedBy: { select: { name: true } } } } };
 
 async function syncSupplierPaymentExpense(tx, paymentId, approvedById) {
   const marker = `AUTO_SUPPLIER_PAYMENT:${paymentId}`;
@@ -240,6 +241,17 @@ router.get("/overview", async (req, res) => {
       isDirectRetread: true,
     };
   }).filter(receipt => receipt.repairSupplierId);
+  for (const order of orders) {
+    for (const receipt of order.receipts) {
+      if (!receipt.bossPurchaseReceipt) continue;
+      for (const item of receipt.items) {
+        const line = bossLine(receipt, item);
+        item.serviceShare = line?.serviceShare;
+        item.sharedService = line?.shared;
+      }
+      delete receipt.bossPurchaseReceipt;
+    }
+  }
   res.json({ ok: true, requests, orders, suppliers, locations, items: items.filter(item => !isRepairService(item)), retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
 });
 
@@ -1133,9 +1145,11 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
     if (isDirectServiceRequest && po.request?.maintenance?.status !== "OPEN") throw new Error("Servis tujuan sudah tidak terbuka; barang tidak dapat langsung dipakai ke mobil");
     const directMaintenance = isDirectServiceRequest ? po.request.maintenance : null;
     const directTruckId = directMaintenance?.truckId || (po.request?.purpose === "TRUCK" ? po.request.truckId : null);
-    const directTruck = directTruckId ? await tx.truck.findUnique({ where: { id: directTruckId }, select: { id: true, plateNumber: true } }) : null;
-    if (po.request?.purpose === "TRUCK" && !directTruck) throw new Error("Truk tujuan pembelian tidak ditemukan");
-    const directToTruck = Boolean(directTruck);
+    const orderTruck = directTruckId ? await tx.truck.findUnique({ where: { id: directTruckId }, select: { id: true, plateNumber: true } }) : null;
+    if (po.request?.purpose === "TRUCK" && !orderTruck) throw new Error("Truk tujuan pembelian tidak ditemukan");
+    const truckIds = costAfterDiscount ? [...new Set(items.map(row => row.truckId).filter(Boolean))] : [];
+    const trucks = truckIds.length ? await tx.truck.findMany({ where: { id: { in: truckIds } }, select: { id: true, plateNumber: true } }) : [];
+    let expenseSubtotal = 0;
     if (!locationId || !items.length) throw new Error("Lokasi dan item penerimaan wajib diisi");
     const invoiceAmount = supplierInvoiceAmount === "" || supplierInvoiceAmount == null ? null : Number(supplierInvoiceAmount);
     if (invoiceAmount != null && (!Number.isFinite(invoiceAmount) || invoiceAmount < 0)) throw new Error("Nilai invoice supplier tidak valid");
@@ -1144,6 +1158,9 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
     const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), receivedAt, purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
     let receiptSubtotal = 0;
     for (const row of items) {
+      const directTruck = costAfterDiscount ? trucks.find(t => t.id === row.truckId) : orderTruck;
+      if (costAfterDiscount && row.truckId && directTruck?.plateNumber !== row.plateNumber) throw new Error("Truk tujuan berubah atau tidak ditemukan");
+      const directToTruck = Boolean(directTruck);
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);
       if (!poi || !Number.isFinite(qty) || qty <= 0 || poi.receivedQty + qty > poi.qty) throw new Error("Jumlah penerimaan melebihi sisa PO");
@@ -1159,13 +1176,16 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
       }
       const includesPpn = row.includesPpn === undefined ? true : row.includesPpn;
       if (typeof includesPpn !== "boolean") throw new Error(`${poi.item.name}: pilihan PPN tidak valid`);
-      const stockCost = costAfterDiscount ? lineAmount - Math.round(lineAmount * discountBps / 10000) : lineAmount;
-      const stockUnitPrice = costAfterDiscount ? stockCost / qty : unitPrice;
-      receiptSubtotal += costAfterDiscount ? stockCost : (totalAmount ?? qty * unitPrice);
-      poi.unitPrice = stockUnitPrice;
-      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: costAfterDiscount ? "BOSS_PURCHASE" : "RECEIPT_SNAPSHOT" } });
+      const netAmount = costAfterDiscount ? lineAmount - Math.round(lineAmount * discountBps / 10000) : lineAmount;
+      const share = costAfterDiscount ? row.serviceShare : null;
+      const stockCost = netAmount + (share?.amount ?? 0);
+      const stockUnitPrice = costAfterDiscount ? netAmount / qty : unitPrice;
+      receiptSubtotal += costAfterDiscount ? netAmount : (totalAmount ?? qty * unitPrice);
+      if (costAfterDiscount && !row.shared && (directTruck || isRepairService(poi.item))) expenseSubtotal += stockCost;
+      poi.unitPrice = stockUnitPrice + (share?.perUnit ?? 0);
+      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: costAfterDiscount ? (directTruck ? "BOSS_PURCHASE_TRUCK" : "BOSS_PURCHASE") : "RECEIPT_SNAPSHOT" } });
       if (isRepairService(poi.item)) {
-        if (!directTruck) throw new Error("Jasa perbaikan harus ditujukan ke armada");
+        if (!directTruck && !costAfterDiscount) throw new Error("Jasa perbaikan harus ditujukan ke armada");
         await tx.purchaseOrderItem.update({ where: { id: poi.id }, data: { receivedQty: { increment: qty }, unitPrice: stockUnitPrice } });
         continue;
       }
@@ -1253,7 +1273,7 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
           const oldValue = existingTruckStock?.unitPrice == null ? 0 : oldQty * Number(existingTruckStock.unitPrice);
           const nextUnitPrice = oldQty > 0 && existingTruckStock?.unitPrice == null ? null : roundUnitPrice((oldValue + qty * poi.unitPrice) / (oldQty + qty));
           await tx.truckPartStock.upsert({ where: { truckId_itemId: { truckId: directTruck.id, itemId: poi.itemId } }, create: { truckId: directTruck.id, itemId: poi.itemId, qty, unitPrice: poi.unitPrice }, update: { qty: { increment: qty }, unitPrice: nextUnitPrice } });
-          const outMovement = await tx.stockMovement.create({ data: { type: "OUT", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: lineAmount, fromLocationId: locationId, toTruckId: directTruck.id, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Pembelian langsung & dipakai pada ${directMaintenance.title}` : `Pembelian langsung untuk ${directTruck.plateNumber}`} · ${po.number}` } });
+          const outMovement = await tx.stockMovement.create({ data: { type: "OUT", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: stockCost, fromLocationId: locationId, toTruckId: directTruck.id, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Pembelian langsung & dipakai pada ${directMaintenance.title}` : `Pembelian langsung untuk ${directTruck.plateNumber}`} · ${po.number}` } });
           await tx.stockMovementBatchAllocation.create({ data: { movementId: outMovement.id, batchId: batch.id, qty } });
         }
       }
@@ -1261,7 +1281,14 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
     const all = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId } });
     const fullyReceived = all.every(i => i.receivedQty >= i.qty);
     const receiptValue = receiptSubtotal + (fullyReceived ? Number(po.tax) + Number(po.shippingCost) - Number(po.discount) : 0);
-    if (receiptValue > 0) await postJournal(tx, { date: rec.receivedAt, description: `${directToTruck ? "Pembelian langsung armada" : "Penerimaan barang"} ${rec.number}`, sourceType: "GOODS_RECEIPT", sourceId: rec.id, createdById: userId, lines: [{ code: directToTruck ? SYSTEM_ACCOUNTS.EXPENSE : SYSTEM_ACCOUNTS.INVENTORY, debit: receiptValue }, { code: SYSTEM_ACCOUNTS.AP, credit: receiptValue }] });
+    if (receiptValue > 0) {
+      const expense = orderTruck ? receiptValue : expenseSubtotal;
+      const lines = [];
+      if (expense) lines.push({ code: SYSTEM_ACCOUNTS.EXPENSE, debit: expense });
+      if (receiptValue > expense) lines.push({ code: SYSTEM_ACCOUNTS.INVENTORY, debit: receiptValue - expense });
+      lines.push({ code: SYSTEM_ACCOUNTS.AP, credit: receiptValue });
+      await postJournal(tx, { date: rec.receivedAt, description: `${orderTruck ? "Pembelian langsung armada" : "Penerimaan barang"} ${rec.number}`, sourceType: "GOODS_RECEIPT", sourceId: rec.id, createdById: userId, lines });
+    }
     await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } });
     return rec;
 }
@@ -1284,17 +1311,32 @@ router.post("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"),
     if (!reference || !parseJakartaDate(receivedDate) || receivedDate > today) throw new Error("Nomor surat jalan dan tanggal terima yang valid wajib diisi");
     if (typeof proof?.url !== "string" || !proof.url.trim() || !["image/jpeg", "image/png", "image/webp"].includes(proof.mimeType)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
     if (!supplierId || !locationId || !Array.isArray(items) || !items.length) throw new Error("Pilih supplier, gudang, dan barang");
-    const ids = items.map(line => line?.itemId);
-    if (ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) throw new Error("Pilih barang yang berbeda di setiap baris");
-    const [supplier, location, catalog] = await Promise.all([
+    const ids = [...new Set(items.filter(line => line.kind !== "SERVICE").map(line => line.itemId))];
+    const truckIds = [...new Set(items.map(line => line.truckId).filter(Boolean))];
+    const [trucks, supplier, location, catalog] = await Promise.all([
+      prisma.truck.findMany({ where: { id: { in: truckIds } }, select: { id: true, plateNumber: true } }),
       prisma.supplier.findUnique({ where: { id: supplierId }, select: { name: true } }),
       prisma.inventoryLocation.findUnique({ where: { id: locationId }, select: { name: true } }),
       prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, sku: true, unit: true, isSerialized: true } }),
     ]);
     if (!supplier || !location || catalog.length !== ids.length) throw new Error("Supplier, gudang, atau barang tidak ditemukan");
+    const serviceNames = items.filter(line => line.kind === "SERVICE").map(line => String(line.serviceName || "").trim());
+    if (serviceNames.length) {
+      const existing = await prisma.item.findMany({ where: { name: { in: serviceNames } } });
+      if (existing.some(item => !isRepairService(item))) throw new Error("Nama jasa sudah dipakai barang lain. Gunakan nama yang lebih spesifik.");
+    }
     const byId = new Map(catalog.map(item => [item.id, item]));
     const lines = items.map(row => {
-      const item = byId.get(row.itemId);
+      const truck = row.truckId ? trucks.find(t => t.id === row.truckId) : null;
+      if (row.truckId && !truck) throw new Error("Truk tujuan tidak ditemukan");
+      const kind = row.kind ?? "GOODS";
+      const serviceName = String(row.serviceName || "").trim();
+      if (!["GOODS", "SERVICE"].includes(kind)) throw new Error("Jenis baris tidak valid");
+      if (kind === "SERVICE" && (!serviceName || serviceName.length > 160)) throw new Error("Isi nama jasa maksimal 160 karakter");
+      const item = kind === "SERVICE"
+        ? { id: null, name: serviceName, sku: null, unit: "JASA" }
+        : byId.get(row.itemId);
+      if (!item || (kind === "GOODS" && item.unit === "JASA")) throw new Error("Pilih barang atau gunakan Tambah jasa");
       const qty = Number(row.qty);
       const unitPrice = roundUnitPrice(row.unitPrice);
       const discountBps = Number(row.discountBps ?? 0);
@@ -1303,8 +1345,15 @@ router.post("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"),
       if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0 || gross < 1 || gross > 2147483647) throw new Error(`${item.name}: jumlah atau harga tidak valid`);
       if (!Number.isInteger(discountBps) || discountBps < 0 || discountBps > 10000) throw new Error(`${item.name}: diskon tidak valid`);
       if (item.isSerialized && (!Number.isInteger(qty) || (serials.length && (serials.length !== qty || new Set(serials).size !== qty)))) throw new Error(`${item.name}: gunakan jumlah bulat dan, jika diisi, satu nomor seri unik per unit`);
-      return { itemId: item.id, name: item.name, sku: item.sku, unit: item.unit, qty, unitPrice, discountBps, serials: item.isSerialized ? serials : [] };
+      if (truck && item.isSerialized && serials.length !== qty) throw new Error(`${item.name}: isi nomor seri setiap unit untuk truk`);
+      const shared = row.shared === true;
+      if (shared && (kind !== "SERVICE" || truck || qty !== 1 || discountBps || !Number.isInteger(unitPrice))) throw new Error("Masukkan satu total jasa dalam rupiah tanpa diskon atau tujuan truk.");
+      return { kind, shared, truckId: truck?.id ?? null, plateNumber: truck?.plateNumber ?? null,
+        itemId: item.id, name: item.name, sku: item.sku, unit: item.unit, qty, unitPrice, discountBps, serials: item.isSerialized ? serials : [] };
     });
+    if (lines.some(line => line.shared) && !lines.some(line => line.kind === "GOODS")) throw new Error("Pilih barang untuk pembagian jasa.");
+    const serials = lines.flatMap(line => line.serials);
+    if (new Set(serials).size !== serials.length) throw new Error("Nomor seri tidak boleh berulang antarbaris");
     const entry = await prisma.bossPurchaseReceipt.create({ data: {
       createdById: req.user.id,
       payload: { supplierId, supplierName: supplier.name, locationId, locationName: location.name, deliveryNote: reference, receivedDate, notes: String(notes || "").trim(), proof: { url: proof.url, mimeType: proof.mimeType, fileName: proof.fileName || null, size: Number(proof.size) || null }, items: lines },
@@ -1312,7 +1361,7 @@ router.post("/boss-purchases", requireRole("OWNER", "ADMIN", "SPAREPART_ADMIN"),
     await notifyOwnerSafely({
       event: "Pesanan Bos menunggu persetujuan",
       title: `${supplier.name} · ${reference}`,
-      details: [`Gudang: ${location.name} · Tanggal terima: ${receivedDate}`, ...lines.map(line => `${line.name} · ${fmtNum(line.qty)} ${line.unit}`)].join("\n"),
+      details: [`Gudang: ${location.name} · Tanggal terima: ${receivedDate}`, ...lines.map(line => `${line.name} · ${fmtNum(line.qty)} ${line.unit} · ${line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum")}`)].join("\n"),
       path: `/purchasing?reviewBossPurchase=${encodeURIComponent(entry.id)}`,
       actionLabel: "Tinjau Pesanan Bos",
     });
@@ -1337,30 +1386,44 @@ router.patch("/boss-purchases/:id/review", requireRole("OWNER"), async (req, res
 
       const entry = await tx.bossPurchaseReceipt.findUniqueOrThrow({ where: { id: req.params.id } });
       const { supplierId, locationId, deliveryNote, receivedDate, notes, proof, items } = entry.payload;
+      splitBossServices(items, req.body.targetIndexes);
+      // Link by line, since one SKU can go to several trucks on the same PO.
+      for (const line of items) {
+        line.requestItemId = require("node:crypto").randomUUID();
+        line.purchaseOrderItemId = require("node:crypto").randomUUID();
+        if (line.kind !== "SERVICE") continue;
+        const service = await tx.item.upsert({
+          where: { name: line.name }, update: {},
+          create: { name: line.name, sku: "JASA_REPAIR_" + require("node:crypto").randomUUID(), unit: "JASA", category: "OTHER" },
+        });
+        if (!isRepairService(service)) throw new Error("Nama jasa sudah dipakai barang lain");
+        line.itemId = service.id;
+        line.sku = service.sku;
+      }
       const request = await tx.purchaseRequest.create({ data: {
         number: await nextDailyNumber(tx, "purchaseRequest", "PR"),
         status: "APPROVED", purpose: "STOCK", reason: `Pesanan Bos · ${deliveryNote}`, notes,
         createdById: entry.createdById, approvedById: req.user.id, approvedAt: new Date(),
-        items: { create: items.map(line => ({ itemId: line.itemId, originalQty: line.qty, approvedQty: line.qty })) },
-      }, include: { items: true } });
-      const requestItems = new Map(request.items.map(line => [line.itemId, line.id]));
+        items: { create: items.map(line => ({ id: line.requestItemId, itemId: line.itemId, originalQty: line.qty, approvedQty: line.qty,
+          notes: line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum") })) },
+      } });
       const order = await tx.purchaseOrder.create({ data: {
         number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId: request.id, supplierId,
         status: "SENT_TO_SUPPLIER", createdById: entry.createdById, paymentTerms: "Ditagihkan kemudian",
-        items: { create: items.map(line => ({ itemId: line.itemId, qty: line.qty, unitPrice: line.unitPrice, purchaseRequestItemId: requestItems.get(line.itemId) })) },
-      }, include: { items: true } });
-      const orderItems = new Map(order.items.map(line => [line.itemId, line.id]));
+        items: { create: items.map(line => ({ id: line.purchaseOrderItemId, itemId: line.itemId, qty: line.qty, unitPrice: line.unitPrice, purchaseRequestItemId: line.requestItemId })) },
+      } });
       const received = await createGoodsReceipt(tx, {
         purchaseOrderId: order.id, locationId, deliveryNote, notes,
         deliveryNoteProofUrl: proof.url, deliveryNoteFileName: proof.fileName,
         deliveryNoteMimeType: proof.mimeType, deliveryNoteSize: proof.size,
         items: items.map(line => ({
-          purchaseOrderItemId: orderItems.get(line.itemId), qty: line.qty, unitPrice: line.unitPrice,
+          serviceShare: line.serviceShare, shared: line.shared,
+          purchaseOrderItemId: line.purchaseOrderItemId, truckId: line.truckId, plateNumber: line.plateNumber, qty: line.qty, unitPrice: line.unitPrice,
           discountBps: line.discountBps, includesPpn: line.includesPpn,
           units: line.serials.map(serialNumber => ({ serialNumber })),
         })),
       }, req.user.id, { receivedAt: parseJakartaDate(receivedDate), costAfterDiscount: true });
-      await tx.bossPurchaseReceipt.update({ where: { id: entry.id }, data: { receiptId: received.id } });
+      await tx.bossPurchaseReceipt.update({ where: { id: entry.id }, data: { receiptId: received.id, payload: entry.payload } });
       return received;
     }, { timeout: 30000 });
     res.json({ ok: true, receipt });
@@ -1413,7 +1476,7 @@ router.post("/bills", async (req, res) => {
     if (!supplierId || !String(invoiceNumber || "").trim() || !invoiceDate || (!itemIds.length && !repairMovementIds.length)) throw new Error("Supplier, nomor invoice, tanggal, dan barang/jasa penerimaan wajib diisi");
     const ids = [...new Set(receiptIds.map(String))];
     const selectedItemIds = new Set(itemIds.map(String));
-    const records = await prisma.goodsReceipt.findMany({ where: { id: { in: ids } }, include: { purchaseOrder: { include: { request: true } }, items: { include: { purchaseOrderItem: { include: { item: true } }, inventoryBatch: { include: { stockUnits: true } }, supplierBillItems: { include: { bill: true } } } } } });
+    const records = await prisma.goodsReceipt.findMany({ where: { id: { in: ids } }, include: { bossPurchaseReceipt: { select: { payload: true } }, purchaseOrder: { include: { request: true } }, items: { include: { purchaseOrderItem: { include: { item: true } }, inventoryBatch: { include: { stockUnits: true } }, supplierBillItems: { include: { bill: true } } } } } });
     if (records.length !== ids.length) throw new Error("Sebagian penerimaan barang tidak ditemukan");
     if (records.some(row => row.purchaseOrder.supplierId !== supplierId)) throw new Error("Semua penerimaan harus berasal dari supplier yang sama");
     const lines = records.flatMap(receipt => receipt.items.filter(item => selectedItemIds.has(item.id)).map(item => {
@@ -1433,6 +1496,9 @@ router.post("/bills", async (req, res) => {
         throw Object.assign(new Error(billPricePermissionError), { code: "BILL_PRICE_FORBIDDEN" });
       }
       const unitPrice = submittedPrice === existingPrice ? existingPrice : roundUnitPrice(submittedPrice);
+      const boss = bossLine(receipt, item);
+      if (boss?.shared && (unitPrice !== existingPrice || requestedQty !== 1)) throw new Error("Jasa yang sudah dibagi saat penerimaan harus ditagihkan penuh sesuai total awal.");
+      if ((boss?.shared || boss?.serviceShare) && (req.body.serviceAllocation?.sourceIds?.includes(item.id) || req.body.serviceAllocation?.targetIds?.includes(item.id))) throw new Error("Biaya jasa sudah dibagi saat penerimaan.");
       return { receipt, item, qty: requestedQty, unitPrice, amount: Math.round(requestedQty * unitPrice) };
     }));
     if (lines.length !== selectedItemIds.size) throw new Error("Sebagian barang penerimaan tidak ditemukan atau tidak sesuai supplier");
@@ -1453,6 +1519,12 @@ router.post("/bills", async (req, res) => {
     if (repairLines.some(line => line.unitPrice <= 0 || line.amount <= 0)) throw new Error("Harga penerimaan jasa perbaikan tidak valid");
     if (req.body.serviceAllocation && !canEditPrices) throw Object.assign(new Error(billPricePermissionError), { code: "BILL_PRICE_FORBIDDEN" });
     const { targets, inventoryAmount } = allocateServices(req.body.serviceAllocation, lines, repairLines);
+    for (const line of lines) {
+      const share = bossLine(line.receipt, line.item)?.serviceShare;
+      if (!share) continue;
+      const sourceIds = line.receipt.items.filter(i => bossLine(line.receipt, i)?.shared).map(i => i.id);
+      targets.set(line.item.id, { ...share, sourceIds, unitCost: line.unitPrice + share.perUnit });
+    }
     const goodsTotal = lines.reduce((sum, line) => sum + line.amount, 0);
     const repairTotal = repairLines.reduce((sum, line) => sum + line.amount, 0);
     const total = goodsTotal + repairTotal;
@@ -1498,14 +1570,14 @@ router.post("/bills", async (req, res) => {
           lines: [{ code: SYSTEM_ACCOUNTS.INVENTORY, debit: inventoryAmount }, { code: SYSTEM_ACCOUNTS.EXPENSE, credit: inventoryAmount }],
         });
       }
-      const services = lines.filter(line => isRepairService(line.item.purchaseOrderItem.item));
-      const serviceDifference = services.reduce((sum, line) => sum + line.amount - Math.round(line.qty * line.item.purchaseOrderItem.unitPrice), 0);
+      const expensedLines = lines.filter(line => isRepairService(line.item.purchaseOrderItem.item) || line.item.priceSource === "BOSS_PURCHASE_TRUCK");
+      const serviceDifference = expensedLines.reduce((sum, line) => sum + line.amount - Math.round(line.qty * line.item.purchaseOrderItem.unitPrice), 0);
       const difference = goodsTotal - previousValue - serviceDifference;
       if (serviceDifference) {
         const amount = Math.abs(serviceDifference);
         const accounts = [SYSTEM_ACCOUNTS.EXPENSE, SYSTEM_ACCOUNTS.AP];
         if (serviceDifference < 0) accounts.reverse();
-        await postJournal(tx, { date: new Date(invoiceDate), description: `Selisih jasa perbaikan ${invoiceNumber}`, sourceType: "SUPPLIER_BILL_SERVICE", sourceId: created.id, createdById: req.user.id,
+        await postJournal(tx, { date: new Date(invoiceDate), description: `Selisih biaya langsung ${invoiceNumber}`, sourceType: "SUPPLIER_BILL_SERVICE", sourceId: created.id, createdById: req.user.id,
           lines: [{ code: accounts[0], debit: amount }, { code: accounts[1], credit: amount }] });
       }
       if (difference !== 0) await postJournal(tx, { date: new Date(invoiceDate), description: `Tagihan supplier ${invoiceNumber}`, sourceType: "SUPPLIER_BILL", sourceId: created.id, createdById: req.user.id, lines: difference > 0 ? [{ code: SYSTEM_ACCOUNTS.INVENTORY, debit: difference }, { code: SYSTEM_ACCOUNTS.AP, credit: difference }] : [{ code: SYSTEM_ACCOUNTS.AP, debit: Math.abs(difference) }, { code: SYSTEM_ACCOUNTS.INVENTORY, credit: Math.abs(difference) }] });

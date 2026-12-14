@@ -1,3 +1,4 @@
+const { bossTruckServices } = require("../services/bossTruckServices");
 const express = require("express");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
@@ -184,6 +185,7 @@ router.get("/", async (req, res) => {
       },
     });
 
+    const services = await bossTruckServices(prisma, dateRange);
     const rows = trucks.map(truck => {
       const operationalTrips = truck.trips.filter(item => item.status !== "CANCELLED");
       const completedTrips = operationalTrips.filter(item => item.status === "COMPLETED").length;
@@ -200,6 +202,7 @@ router.get("/", async (req, res) => {
         maintenance.movements.map(movement => ({ ...movement, maintenanceTitle: maintenance.title }))
       );
       const serializedSpareParts = truck.sparePartAssignments.reduce((sum, item) => sum + (item.installCost ?? item.stockUnit.purchasePrice ?? 0), 0);
+      nonSerializedPartMovements.push(...(services.get(truck.id) || []));
       for (const movement of truck.stockMovesFrom) {
         nonSerializedPartMovements.push({ ...movement, maintenanceTitle: "Pengembalian stok langsung" });
       }

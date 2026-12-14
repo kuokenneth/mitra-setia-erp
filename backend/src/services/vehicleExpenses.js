@@ -1,3 +1,4 @@
+const { bossTruckServices } = require("./bossTruckServices");
 const { ExpenseCategory } = require("@prisma/client");
 
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -271,6 +272,14 @@ async function loadReport(prisma, { truckId, month, view, category, q }) {
   const rows = view === "inventory"
     ? await inventoryRows(prisma, truckId, range, category, q)
     : await cashRows(prisma, truckId, range, view, category, q);
+  if (view === "inventory" && (!category || category === "INVENTORY_REPAIR")) {
+    const services = await bossTruckServices(prisma, range);
+    for (const row of services.get(truckId) || []) {
+      if (q && !matches(q, row.item.name, row.number, row.item.sku)) continue;
+      rows.push({ id: row.id, date: jakartaDay(row.createdAt), number: row.number, category: "INVENTORY_REPAIR",
+        description: `${row.item.name} · ${row.qty} JASA`, amount: row.totalCost, source: "Pesanan Bos", maintenance: null });
+    }
+  }
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number) || a.id.localeCompare(b.id));
   const { driverUser, ...vehicle } = truck;
   return {

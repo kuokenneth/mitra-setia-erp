@@ -1,3 +1,4 @@
+const { bossLine } = require("../utils/bossServiceShare");
 const express = require("express");
 const { prisma } = require("../prisma");
 const { nextDailyNumber } = require("../utils/documentNumber");
@@ -6,7 +7,7 @@ const { SYSTEM_ACCOUNTS, postJournal } = require("../services/accounting");
 const router = express.Router();
 const includeItems = {
   purchaseOrderItem: { include: { item: true } },
-  receipt: { include: { purchaseOrder: true } },
+  receipt: { include: { purchaseOrder: true, bossPurchaseReceipt: { select: { payload: true } } } },
   inventoryBatch: {
     include: {
       stockUnits: { where: { status: "IN_STOCK" } },
@@ -71,11 +72,12 @@ router.post("/returns", async (req, res) => {
         }
         const allocated = item.supplierBillItems.find(line => line.serviceAllocation && line.bill.status !== "VOID");
         const stockCost = Number(batch.unitPrice || item.originalUnitPrice || 0);
-        const unitPrice = allocated?.unitPrice ?? stockCost;
+        const share = bossLine(item.receipt, item)?.serviceShare;
+        const unitPrice = allocated?.unitPrice ?? (share ? item.purchaseOrderItem.unitPrice : stockCost);
         const amount = allocated ? adjustments.reduce((sum, row) => sum + row.amount, 0) : Math.round(qty * unitPrice);
-        if (allocated) {
+        if (allocated || share) {
           const before = Number(item.returnedQty || 0);
-          const extra = allocated.serviceAllocation.perUnit;
+          const extra = share?.perUnit ?? allocated.serviceAllocation.perUnit;
           serviceExpense += Math.round((before + qty) * extra) - Math.round(before * extra);
         }
         value += amount;
