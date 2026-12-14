@@ -46,7 +46,7 @@ router.post("/returns", async (req, res) => {
       if (suppliers.size !== 1) throw new Error("Retur hanya dapat dibuat untuk satu supplier");
       const number = await nextDailyNumber(tx, "purchaseReturn", "RET");
       const lines = [], billChanges = new Map();
-      let value = 0;
+      let value = 0, serviceExpense = 0;
       for (const input of items) {
         const item = records.find(row => row.id === input.receiptItemId), qty = Number(input.qty);
         const adjustments = planReturn(item, qty);
@@ -69,11 +69,19 @@ router.post("/returns", async (req, res) => {
           await tx.supplierBillItem.update({ where: { id: adjustment.lineId }, data: { returnedQty: { increment: adjustment.qty }, returnedAmount: { increment: adjustment.amount } } });
           const entry = billChanges.get(bill.id) || { bill, amount: 0 }; entry.amount += adjustment.amount; billChanges.set(bill.id, entry);
         }
-        const unitPrice = Number(batch.unitPrice || item.originalUnitPrice || 0), amount = Math.round(qty * unitPrice);
+        const allocated = item.supplierBillItems.find(line => line.serviceAllocation && line.bill.status !== "VOID");
+        const stockCost = Number(batch.unitPrice || item.originalUnitPrice || 0);
+        const unitPrice = allocated?.unitPrice ?? stockCost;
+        const amount = allocated ? adjustments.reduce((sum, row) => sum + row.amount, 0) : Math.round(qty * unitPrice);
+        if (allocated) {
+          const before = Number(item.returnedQty || 0);
+          const extra = allocated.serviceAllocation.perUnit;
+          serviceExpense += Math.round((before + qty) * extra) - Math.round(before * extra);
+        }
         value += amount;
         lines.push({ receiptItemId: item.id, qty, unitPrice, amount, stockUnitIds: units, billAdjustments: adjustments });
         for (const unitId of master.isSerialized ? units : [null]) {
-          await tx.stockMovement.create({ data: { type: "OUT", itemId: master.id, qty: unitId ? 1 : qty, unitPrice, totalCost: unitId ? Math.round(unitPrice) : amount, fromLocationId: item.receipt.locationId, stockUnitId: unitId, createdById: req.user.id, batchAllocations: { create: { batchId: batch.id, qty: unitId ? 1 : qty } }, note: `Retur pembelian ${number} · ${item.receipt.number} · ${reason}` } });
+          await tx.stockMovement.create({ data: { type: "OUT", itemId: master.id, qty: unitId ? 1 : qty, unitPrice: stockCost, totalCost: Math.round((unitId ? 1 : qty) * stockCost), fromLocationId: item.receipt.locationId, stockUnitId: unitId, createdById: req.user.id, batchAllocations: { create: { batchId: batch.id, qty: unitId ? 1 : qty } }, note: `Retur pembelian ${number} · ${item.receipt.number} · ${reason}` } });
         }
       }
       let creditAmount = 0;
@@ -84,6 +92,10 @@ router.post("/returns", async (req, res) => {
         await tx.supplierBill.update({ where: { id: bill.id }, data: { amount: next, status: paid >= next ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "OPEN" } });
       }
       const created = await tx.purchaseReturn.create({ data: { number, supplierId: records[0].receipt.purchaseOrder.supplierId, returnDate: date, reason: String(reason).trim(), notes: notes || null, proofUrl: proof?.url || "", proofFileName: proof?.fileName || null, proofMimeType: proof?.mimeType || "", totalAmount: value, creditAmount, createdById: req.user.id, items: { create: lines } }, include: { items: true } });
+      if (serviceExpense > 0) await postJournal(tx, {
+        date, description: `Jasa barang yang diretur ${number}`, sourceType: "PURCHASE_RETURN_SERVICE", sourceId: created.id, createdById: req.user.id,
+        lines: [{ code: SYSTEM_ACCOUNTS.EXPENSE, debit: serviceExpense }, { code: SYSTEM_ACCOUNTS.INVENTORY, credit: serviceExpense }],
+      });
       if (value > 0) await postJournal(tx, { date, description: `Retur pembelian ${number}`, sourceType: "PURCHASE_RETURN", sourceId: created.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.AP, debit: value }, { code: SYSTEM_ACCOUNTS.INVENTORY, credit: value }] });
       return created;
     }, { isolationLevel: "Serializable", timeout: 30000 });

@@ -565,6 +565,7 @@ model SupplierBillReceipt {
 }
 
 model SupplierBillItem {
+  serviceAllocation Json?
   id            String           @id @default(cuid())
   billId        String
   bill          SupplierBill     @relation(fields: [billId], references: [id], onDelete: Cascade)

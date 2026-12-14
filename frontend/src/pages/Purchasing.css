@@ -584,3 +584,30 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
 .boss-item-choice span {
   display: grid;
 }
+
+.purchasing .service-cost {
+  border: 1px solid #c8dfd7;
+  border-radius: 12px;
+  padding: 14px 18px;
+  background: #f7fcfa;
+}
+.purchasing .service-cost label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.purchasing .service-cost input[type=checkbox] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  accent-color: #087951;
+}
+.purchasing .service-cost span { flex: 1 1 180px; }
+.purchasing .service-cost small { display: block; color: #526683; margin-top: 3px; }
+.purchasing .service-cost h4 { margin: 14px 0 0; border-top: 1px solid #dce8e3; padding-top: 12px; }
+.purchasing .service-cost p { margin: 6px 0; font-size: 13px; }
+.purchasing .service-cost .service-result { font-weight: 700; color: #086545; }
+.purchasing .service-cost [role=alert] { color: #8f4605; }
