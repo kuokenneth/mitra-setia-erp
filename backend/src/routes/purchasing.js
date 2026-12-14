@@ -1422,15 +1422,17 @@ router.post("/bills", async (req, res) => {
       const availableQty = Math.max(0, Number(item.qty || 0) - Number(item.returnedQty || 0) - billedQty);
       const requestedQty = Number(itemQuantities[item.id] ?? availableQty);
       if (!Number.isFinite(requestedQty) || requestedQty <= 0 || requestedQty > availableQty) throw new Error(`Qty ditagih ${item.purchaseOrderItem.item.name} harus antara 0 dan ${availableQty}`);
-      if (!Object.prototype.hasOwnProperty.call(itemPrices, item.id) || itemPrices[item.id] === "") throw new Error(`Harga ${item.purchaseOrderItem.item.name} wajib diisi`);
+      const rawPrice = itemPrices?.[item.id];
+      if (rawPrice == null || (typeof rawPrice === "string" && !rawPrice.trim())) throw new Error(`Harga ${item.purchaseOrderItem.item.name} wajib diisi`);
       const existingPrice = item.purchaseOrderItem.unitPrice;
-      const submittedPrice = Number(itemPrices[item.id]);
+      const submittedPrice = Number(rawPrice);
+      if (!["string", "number"].includes(typeof rawPrice) || !Number.isFinite(submittedPrice) || submittedPrice < 0) {
+        throw new Error(`Harga ${item.purchaseOrderItem.item.name} harus Rp0 atau lebih`);
+      }
       if (!canEditPrices && submittedPrice !== existingPrice) {
         throw Object.assign(new Error(billPricePermissionError), { code: "BILL_PRICE_FORBIDDEN" });
       }
       const unitPrice = submittedPrice === existingPrice ? existingPrice : roundUnitPrice(submittedPrice);
-      const isRepair = Boolean(item.purchaseOrderItem.partRepairId);
-      if (!Number.isFinite(unitPrice) || unitPrice < 0 || (!isRepair && unitPrice === 0 && !(existingPrice === 0 && item.discountBps > 0))) throw new Error(isRepair ? `Harga perbaikan ${item.purchaseOrderItem.item.name} tidak valid` : `Harga ${item.purchaseOrderItem.item.name} harus lebih dari Rp0`);
       return { receipt, item, qty: requestedQty, unitPrice, amount: Math.round(requestedQty * unitPrice) };
     }));
     if (lines.length !== selectedItemIds.size) throw new Error("Sebagian barang penerimaan tidak ditemukan atau tidak sesuai supplier");
@@ -1454,7 +1456,12 @@ router.post("/bills", async (req, res) => {
     const goodsTotal = lines.reduce((sum, line) => sum + line.amount, 0);
     const repairTotal = repairLines.reduce((sum, line) => sum + line.amount, 0);
     const total = goodsTotal + repairTotal;
-    const allocations = records.map(receipt => ({ receiptId: receipt.id, amount: lines.filter(line => line.receipt.id === receipt.id).reduce((sum, line) => sum + line.amount, 0) })).filter(allocation => allocation.amount > 0);
+    // Keep a receipt link even when every selected item on it is free.
+    const receiptAmounts = new Map();
+    for (const { receipt, amount } of lines) {
+      receiptAmounts.set(receipt.id, (receiptAmounts.get(receipt.id) ?? 0) + amount);
+    }
+    const allocations = Array.from(receiptAmounts, ([receiptId, amount]) => ({ receiptId, amount }));
     // The receipt journal records whole rupiah, including when a unit price has fractional digits.
     const previousValue = Math.round(lines.reduce((sum, line) => sum + line.qty * Number(line.item.purchaseOrderItem.unitPrice || 0), 0));
     const bill = await prisma.$transaction(async tx => {

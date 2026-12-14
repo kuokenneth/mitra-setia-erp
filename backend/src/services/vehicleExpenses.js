@@ -232,7 +232,8 @@ async function inventoryRows(prisma, truckId, range, category, q) {
       where: {
         createdAt: range, item: itemFilter,
         AND: [
-          { OR: [{ maintenance }, { maintenanceId: null, type: "OUT", toTruckId: truckId, fromLocationId: { not: null } }] },
+          { OR: [{ maintenance }, { maintenanceId: null, type: "OUT", toTruckId: truckId, fromLocationId: { not: null } },
+            { maintenanceId: null, type: "IN", fromTruckId: truckId, note: { startsWith: "RETURN_OF:" } }] },
           { OR: selectedKinds.map(kind => kind.where) },
           ...(q ? [{ OR: [
             { id: contains(q) }, { note: contains(q) }, { item: { name: contains(q) } }, { item: { sku: contains(q) } },

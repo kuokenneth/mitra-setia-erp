@@ -718,7 +718,10 @@ export default function Inventory() {
     setReturnBusy(true);
     setReturnError("");
     try {
-      await api(`/maintenance/${returnRow.maintenanceId}/${assignmentId ? "return-unit" : "return-stock"}`, {
+      const endpoint = returnRow.maintenanceId
+        ? `/maintenance/${returnRow.maintenanceId}/${assignmentId ? "return-unit" : "return-stock"}`
+        : `/inventory/consume/${returnRow.id}/return`;
+      await api(endpoint, {
         method: "POST", body: JSON.stringify(body),
       });
     } catch (error) {
@@ -730,7 +733,7 @@ export default function Inventory() {
     setReturnBusy(false);
     setItemFlowMovements([]);
     try {
-      await Promise.all([loadItems(), loadItemFlow(itemFlowTarget), loadBatches(), loadMovements()]);
+      await Promise.all([loadItems(), loadItemFlow(itemFlowTarget, itemFlowPagination.page), loadBatches(), loadMovements()]);
     } catch {
       setErr("Pengembalian tersimpan. Muat ulang untuk melihat saldo terbaru.");
     }
@@ -1463,8 +1466,8 @@ export default function Inventory() {
           onClose={() => !returnBusy && setReturnRow(null)}
         >
           {returnRow && <form onSubmit={saveInventoryReturn} style={{display:"grid",gap:16,padding:20}}>
-            <strong>{returnRow.maintenance.truck.plateNumber} → {returnRow.fromLocation.name}</strong>
-            <span>{returnRow.maintenance.title} · {fmtDate(returnRow.createdAt)}</span>
+            <strong>{returnRow.maintenance?.truck?.plateNumber || returnRow.toTruck?.plateNumber || "Operasional umum / kantor"} → {returnRow.fromLocation.name}</strong>
+            <span>{returnRow.maintenance?.title || "Gunakan Stok"} · {fmtDate(returnRow.createdAt)}</span>
             {returnRow.returnAssignmentId ?
               <span>1 unit · {returnRow.stockUnit.serialNumber || returnRow.stockUnit.barcode}</span> :
               <label style={{display:"grid",gap:6}}>Jumlah (maks. {returnRow.returnableQty} {itemFlowTarget.unit})
@@ -1473,7 +1476,7 @@ export default function Inventory() {
             <label style={{display:"grid",gap:6}}>Alasan pengembalian
               <input name="reason" required maxLength={500} style={inputPill} placeholder="Misalnya, barang tidak jadi dipakai"/>
             </label>
-            <small>Stok gudang bertambah dan biaya pemakaian disesuaikan. Status servis tetap.</small>
+            <small>Stok gudang bertambah dan biaya pemakaian disesuaikan.{returnRow.maintenanceId && " Status servis tetap."}</small>
             {returnError && <span role="alert" style={{color:"#b42318"}}>{returnError}</span>}
             <div style={{display:"flex",justifyContent:"end",gap:8}}>
               <button style={btn} type="button" disabled={returnBusy} onClick={() => setReturnRow(null)}>Batal</button>

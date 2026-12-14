@@ -8,6 +8,7 @@ const { esc, num: fmtNum, date: fmtDate, documentHtml, sendPrintable } = require
 const { SYSTEM_ACCOUNTS, postJournal } = require("../services/accounting");
 const { assertRetreadTarget } = require("../utils/tireRetread");
 
+const { directReturnOptions, returnDirectStock } = require("../services/directStockReturn");
 const router = express.Router();
 
 const inventoryAccess = ["OWNER", "ADMIN", "STAFF", "SPAREPART_ADMIN"];
@@ -683,6 +684,10 @@ router.get(
     })]);
 
     if (itemId && req.query.returnOptions === "true") {
+      const direct = await directReturnOptions(prisma, movements);
+      for (const m of movements) {
+        if (direct.has(m.id)) m.returnableQty = direct.get(m.id).available;
+      }
       const candidates = movements.filter(m => m.type === "OUT" && m.fromLocationId &&
         ["OPEN", "DONE"].includes(m.maintenance?.status) &&
         (!m.toTruckId || m.toTruckId === m.maintenance.truckId));
@@ -1842,12 +1847,20 @@ router.get(
   }
 );
 
-// ✅ ADD THIS ENDPOINT inside backend/src/routes/inventory.js
-// Place it near /receive, /adjust, /transfer (Stock + Movements section)
+router.post("/consume/:id/return", authRequired, requireRole(...inventoryAccess), async (req, res) => {
+  const reason = String(req.body?.reason || "").trim();
+  try {
+    const returned = await prisma.$transaction(
+      tx => returnDirectStock(tx, req.params.id, Number(req.body?.qty), reason, req.user.id),
+      { isolationLevel: "Serializable", timeout: 30000 }
+    );
+    res.json({ ok: true, returned });
+  } catch (error) {
+    if (error.code === "P2034") return res.status(409).json({ error: "Saldo berubah. Muat ulang riwayat barang." });
+    res.status(400).json({ error: error.message || "Gagal mengembalikan stok." });
+  }
+});
 
-// POST /inventory/consume
-// body: { itemId, locationId, qty, note, destinationType?, truckId? }
-// For NON-SERIALIZED items only. Reduces qty at a specific location and logs movement.
 router.post(
   "/consume",
   authRequired,

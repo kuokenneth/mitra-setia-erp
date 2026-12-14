@@ -381,7 +381,7 @@ export default function Receivables() {
         <section className="ar-form-section">
           <div className="ar-section-title"><span>1</span><div><strong>Pilih customer dan sumber tagihan</strong><small>Hanya pesanan, trip, dan Faktur Muatan customer terpilih yang belum ditagih akan ditampilkan.</small></div></div>
           <div className="ar-source-guide"><span><b>Customer tagihan</b><small>Perusahaan yang menerima invoice</small></span><FiArrowRight/><span><b>Checklist sumber</b><small>Pilih pekerjaan yang akan dibuatkan Draft</small></span></div>
-          <div className="ar-grid2">
+          <div className="ar-grid2" style={{ alignItems: "start" }}>
             <label>Customer tagihan<select required value={invoiceForm.billingCustomerKey} onChange={e => chooseCustomer(e.target.value)}><option value="">Pilih customer</option>{billingCustomers.map(customer => <option key={customer.key} value={customer.key}>{customer.name} · {customer.count} sumber</option>)}</select></label>
             <label>Tanggal terbit invoice
               <input required type="date" value={invoiceForm.issuedAt} onChange={e => setInvoiceForm(form => ({ ...form, issuedAt: e.target.value }))}/>

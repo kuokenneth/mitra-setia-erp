@@ -133,6 +133,10 @@ router.get("/", async (req, res) => {
           orderBy: [{ revenueDate: "asc" }, { createdAt: "asc" }],
         },
         sparePartAssignments: { where: { installedAt: dateRange }, include: { stockUnit: { select: { purchasePrice: true, item: { select: { name: true, sku: true } } } } } },
+        stockMovesFrom: {
+          where: { createdAt: dateRange, type: "IN", maintenanceId: null, note: { startsWith: "RETURN_OF:" } },
+          include: { item: { select: { name: true, sku: true, unit: true } } },
+        },
         stockMovesTo: {
           where: {
             createdAt: dateRange,
@@ -196,6 +200,9 @@ router.get("/", async (req, res) => {
         maintenance.movements.map(movement => ({ ...movement, maintenanceTitle: maintenance.title }))
       );
       const serializedSpareParts = truck.sparePartAssignments.reduce((sum, item) => sum + (item.installCost ?? item.stockUnit.purchasePrice ?? 0), 0);
+      for (const movement of truck.stockMovesFrom) {
+        nonSerializedPartMovements.push({ ...movement, maintenanceTitle: "Pengembalian stok langsung" });
+      }
       const nonSerializedSpareParts = nonSerializedPartMovements.reduce((sum, movement) => {
         const cost = Number(movement.totalCost || 0);
         const isRepairCost = movement.type === "IN" && String(movement.note || "").startsWith("REPAIR_SECOND_OF:");

@@ -69,8 +69,8 @@ const receiptGroupKey = (supplierId, receipt) => {
   return proofKey ? `${supplierId}:${proofKey}` : `${supplierId}:${receipt.deliveryNote || receipt.id}`;
 };
 const defaultBillPrice = item => {
-  const { unitPrice, partRepairId } = item.purchaseOrderItem || {};
-  return unitPrice > 0 || (unitPrice === 0 && (partRepairId || item.priceSource === "BOSS_PURCHASE")) ? String(unitPrice) : "";
+  const { unitPrice } = item.purchaseOrderItem || {};
+  return Number.isFinite(unitPrice) && unitPrice >= 0 ? String(unitPrice) : "";
 };
 const hasFixedReceiptPrice = (po, item) =>
   Boolean(item.tireRetread && String(po.supplier?.name || "").trim().toLocaleUpperCase("id-ID") === "PERSAUDARAAN");
@@ -907,7 +907,7 @@ export default function Purchasing() {
     const value = billForm.itemPrices[item.id];
     const price = Number(value);
     const quantity = Number(billForm.itemQuantities[item.id]);
-    return value !== undefined && value !== "" && Number.isFinite(price) && price >= 0 && (item.purchaseOrderItem?.partRepairId || price > 0) && Number.isFinite(quantity) && quantity > 0 && quantity <= remainingReceiptItemQty(item);
+    return value != null && String(value).trim() !== "" && Number.isFinite(price) && price >= 0 && Number.isFinite(quantity) && quantity > 0 && quantity <= remainingReceiptItemQty(item);
   });
   const renderBillItemGroup = group => {
     const selectedRows = group.rows.filter(({item})=>billForm.itemIds.includes(item.id));
@@ -951,7 +951,7 @@ export default function Purchasing() {
         <strong>{unitPrice === "" ? "Harga belum tersedia" : money(unitPrice)}</strong>
         <small>Harga terkunci · Hanya Kenneth, Wenny, dan Erwin yang bisa mengubahnya</small>
       </span>
-    ) : <input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min={group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId || item.priceSource === "BOSS_PURCHASE")?"0":"0.01"} step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/>}<strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
+    ) : <input aria-label={`Harga satuan ${group.item?.name||"barang"}`} disabled={!selected} readOnly={!data.canEditSupplierBillPrices} required={selected} min="0" step="any" type="number" value={unitPrice} onChange={event=>setBillItemGroupPrice(group,event.target.value)} placeholder="Masukkan harga"/>}<strong>{selected?money(selectedQty*Number(unitPrice||0)):"—"}</strong>{selected&&!group.rows.some(({item})=>item.purchaseOrderItem?.partRepairId||item.purchaseOrderItem?.tireRetreadId)&&<PurchasePriceWarning itemId={group.item?.id} unit={unit} price={unitPrice} supplierId={billForm.supplierId} excludeReceiptItemIds={group.rows.map(({item})=>item.id)}/>}</div>;
   };
   const activeListKey = tab === "receipts" && receiptTab === "repairs" ? "repairReceipts" : tab;
   const activeStatus = listStatuses[activeListKey] || "PROCESSING";
