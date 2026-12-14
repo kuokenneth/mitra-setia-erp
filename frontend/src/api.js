@@ -23,10 +23,15 @@ export async function uploadFiles(fileList, options = {}) {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/api/uploads`);
     xhr.withCredentials = true;
+    if (options.timeoutMs) {
+      xhr.timeout = options.timeoutMs;
+      xhr.ontimeout = () => reject(new Error("Server belum mengonfirmasi foto. Penerimaan belum dikirim. Periksa koneksi lalu coba lagi."));
+    }
+    xhr.upload.onload = () => options.onSent?.();
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (event) => {
       if (!event.lengthComputable || typeof options.onProgress !== "function") return;
-      options.onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)), event.loaded, event.total);
+      options.onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)), event.loaded, event.total);
     };
     xhr.onerror = () => reject(new Error("Upload gagal karena koneksi terputus"));
     xhr.onabort = () => reject(new Error("Upload dibatalkan"));

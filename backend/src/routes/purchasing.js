@@ -561,11 +561,16 @@ function receiptPriceTable(receipts, ppnMode) {
   const rows = receipts.flatMap(receipt => {
     let receiptTaxable = 0;
     let receiptNet = 0;
+    let originalNet = 0;
     const lines = receipt.items.map(row => {
       const item = row.purchaseOrderItem.item;
       const price = row.originalUnitPrice ?? row.purchaseOrderItem.unitPrice;
-      const amount = row.originalAmount ?? Math.round(row.qty * (price ?? 0));
+      const original = row.originalAmount ?? Math.round(row.qty * (price ?? 0));
       const discountBps = row.discountBps ?? 0;
+      originalNet += original - Math.round(original * discountBps / 10000);
+      const qty = row.condition === "RETURNED_TO_SUPPLIER" ? 0 : row.qty - (row.returnedQty || 0);
+      if (qty <= 0) return "";
+      const amount = qty === row.qty ? original : Math.round(original * qty / row.qty);
       const itemDiscount = Math.round(amount * discountBps / 10000);
       const net = amount - itemDiscount;
       subtotal += amount;
@@ -575,9 +580,9 @@ function receiptPriceTable(receipts, ppnMode) {
         hasPpn = true;
         receiptTaxable += net;
       }
-      return `<tr><td class="center">${++index}</td><td>${esc(item.sku)}</td><td>${esc(item.name)}</td><td class="right">${fmtNum(row.qty)}</td><td>${esc(row.purchaseUnit || item.unit)}</td><td class="right">${money(price ?? 0)}</td><td class="right">${fmtNum(discountBps / 100)}%</td><td class="right">${money(net)}</td></tr>`;
+      return `<tr><td class="center">${++index}</td><td>${esc(item.sku)}</td><td>${esc(item.name)}</td><td class="right">${fmtNum(qty)}</td><td>${esc(row.purchaseUnit || item.unit)}</td><td class="right">${money(price ?? 0)}</td><td class="right">${fmtNum(discountBps / 100)}%</td><td class="right">${money(net)}</td></tr>`;
     });
-    const savedDiscount = receipt.discount ?? 0;
+    const savedDiscount = originalNet > 0 ? Math.round((receipt.discount ?? 0) * receiptNet / originalNet) : 0;
     legacyDiscount += savedDiscount;
     taxableTotal += receiptTaxable - (receiptNet > 0 ? Math.round(savedDiscount * (receiptTaxable / receiptNet)) : 0);
     return lines;
@@ -591,7 +596,7 @@ function receiptPriceTable(receipts, ppnMode) {
     ["Total akhir", total],
   ];
   const summary = receiptTotalRows(summaryRows);
-  return `<table><thead><tr><th>No</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th class="right">Harga/Unit</th><th class="right">Diskon</th><th class="right">Total</th></tr></thead><tbody>${rows}</tbody><tfoot>${summary}</tfoot></table>`;
+  return `<table><thead><tr><th>No</th><th>SKU</th><th>Barang</th><th class="right">Diterima</th><th>Satuan</th><th class="right">Harga/Unit</th><th class="right">Diskon</th><th class="right">Total</th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="center">Semua barang sudah diretur ke supplier.</td></tr>'}</tbody><tfoot>${summary}</tfoot></table>`;
 }
 
 const receiptHalfPageStyles = `

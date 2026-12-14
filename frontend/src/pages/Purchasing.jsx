@@ -659,14 +659,22 @@ export default function Purchasing() {
   }
 
   async function createReceipt(e) {
-    e.preventDefault(); setBusy(true); setFormError("");
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setFormError("");
+    let savingReceipt = false;
     try {
       if (!receiptProofFile) throw new Error("Foto bukti penerimaan barang wajib dilampirkan");
       if (!["image/jpeg", "image/png", "image/webp"].includes(receiptProofFile.type)) throw new Error("Bukti penerimaan harus berupa foto JPG, PNG, atau WEBP");
       let locationId = receiptForm.locationId;
       if (!locationId) { const created = await api("/inventory/locations", { method: "POST", body: JSON.stringify({ name: receiptForm.locationName }) }); locationId = created.location.id; }
       setReceiptUploadProgress(0);
-      const proof = (await uploadFiles([receiptProofFile], { onProgress: setReceiptUploadProgress }))[0];
+      const proof = (await uploadFiles([receiptProofFile], {
+        timeoutMs: 120000,
+        onProgress: setReceiptUploadProgress,
+        onSent: () => setReceiptUploadProgress("sent"),
+      }))[0];
       if (!proof?.url) throw new Error("Foto bukti penerimaan gagal diunggah. Silakan coba lagi.");
       if (!selectedReceiptOrders.length) throw new Error("Pilih minimal satu PO yang diterima");
       const receiptItems = po => po.items.map(i => ({
@@ -683,9 +691,22 @@ export default function Purchasing() {
             ...String(receiptForm.serials[i.id] || "").split("\n").slice(0, Math.max(0, Math.floor(Number(receiptForm.quantities[i.id] || 0)))).map(x => x.trim()).filter(Boolean).map(serialNumber => ({ serialNumber })),
           ] : undefined,
         })).filter(i => i.qty > 0);
-      await api("/purchasing/receipts/batch", { method: "POST", body: JSON.stringify({ locationId, deliveryNote: receiptForm.deliveryNote, deliveryNoteProofUrl: proof?.url, deliveryNoteFileName: proof?.fileName, deliveryNoteMimeType: proof?.mimeType, deliveryNoteSize: proof?.size, notes: receiptForm.notes, receipts: selectedReceiptOrders.map(po => ({ purchaseOrderId: po.id, items: receiptItems(po) })) }) });
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 60000);
+      savingReceipt = true;
+      try {
+        const result = await api("/purchasing/receipts/batch", { method: "POST", signal: controller.signal, body: JSON.stringify({ locationId, deliveryNote: receiptForm.deliveryNote, deliveryNoteProofUrl: proof?.url, deliveryNoteFileName: proof?.fileName, deliveryNoteMimeType: proof?.mimeType, deliveryNoteSize: proof?.size, notes: receiptForm.notes, receipts: selectedReceiptOrders.map(po => ({ purchaseOrderId: po.id, items: receiptItems(po) })) }) });        if (!result.ok || result.receipts?.length !== selectedReceiptOrders.length) throw new Error("Konfirmasi penerimaan tidak lengkap.");
+      } finally {
+        window.clearTimeout(timer);
+      }
       setModal(""); setReceiptPo(null); setReceiptPoIds([]); setTab("receipts"); if (receiptRepairOnly) setReceiptTab("repairs"); await load();
-    } catch (err) { setFormError(err.message); } finally { setBusy(false); setReceiptUploadProgress(null); }
+    } catch (err) {
+      const message = err.name === "AbortError" ? "Server belum mengonfirmasi penerimaan." : err.message;
+      setFormError(savingReceipt ? message + " Periksa surat jalan di daftar penerimaan sebelum mengirim ulang." : message);
+    } finally {
+      setBusy(false);
+      setReceiptUploadProgress(null);
+    }
   }
   function openBillForm() {
     const first = data.suppliers.find(supplier => data.orders.some(po => po.supplierId === supplier.id && po.receipts.some(receipt => receipt.items.some(item => !isReceiptItemFullyBilled(item)))) || data.repairBillCandidates.some(row => row.repairSupplierId === supplier.id && !row.supplierBillRepairItem));
@@ -1217,7 +1238,9 @@ export default function Purchasing() {
         </>}
         <div>Total akhir <strong>{money(receiptTotal)}</strong></div>
       </div>
-      <div className="grid2"><label>Nomor surat jalan<input value={receiptForm.deliveryNote} onChange={e=>setReceiptForm({...receiptForm,deliveryNote:e.target.value})} placeholder="SJ-..."/></label><label>Catatan<input value={receiptForm.notes} onChange={e=>setReceiptForm({...receiptForm,notes:e.target.value})} placeholder="Kondisi barang baik"/></label></div><label className="receipt-upload"><input required type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e=>setReceiptProofFile(e.target.files?.[0]||null)}/><span className="receipt-upload-icon"><FiUploadCloud/></span><span><strong>{receiptProofFile?receiptProofFile.name:"Foto bukti penerimaan barang (wajib)"}</strong><small>{receiptProofFile?"Foto siap disimpan · klik untuk mengganti":"Lampirkan foto barang diterima atau surat jalan · JPG, PNG, atau WEBP"}</small></span></label><UploadProgress progress={receiptUploadProgress} label="Mengunggah bukti penerimaan barang" />{formError&&<div className="form-error">{formError}</div>}
+      <div className="grid2"><label>Nomor surat jalan<input value={receiptForm.deliveryNote} onChange={e=>setReceiptForm({...receiptForm,deliveryNote:e.target.value})} placeholder="SJ-..."/></label><label>Catatan<input value={receiptForm.notes} onChange={e=>setReceiptForm({...receiptForm,notes:e.target.value})} placeholder="Kondisi barang baik"/></label></div><label className="receipt-upload"><input required type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e=>setReceiptProofFile(e.target.files?.[0]||null)}/><span className="receipt-upload-icon"><FiUploadCloud/></span><span><strong>{receiptProofFile?receiptProofFile.name:"Foto bukti penerimaan barang (wajib)"}</strong><small>{receiptProofFile?"Foto siap disimpan · klik untuk mengganti":"Lampirkan foto barang diterima atau surat jalan · JPG, PNG, atau WEBP"}</small></span></label>{receiptUploadProgress === "sent" || receiptUploadProgress === 100
+        ? <div className="upload-progress" role="status">{receiptUploadProgress === "sent" ? "Foto terkirim. Menunggu konfirmasi penyimpanan foto…" : "Foto tersimpan. Menyimpan penerimaan barang…"}</div>
+        : <UploadProgress progress={receiptUploadProgress} label="Mengunggah bukti penerimaan barang" />}{formError&&<div className="form-error">{formError}</div>}
       </div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!selectedReceiptOrders.length}><FiPackage/> {busy?"Menyimpan...":directReceiptOrders.length?`Terima ${selectedReceiptOrders.length} PO & masukkan ke mobil`:`Terima ${selectedReceiptOrders.length} PO & tambah stok`}</button></div></form></div>}
     <ImageAnnotationEditor file={requestPhotoEditorIndex==null?null:requestDamagePhotos[requestPhotoEditorIndex]} open={showRequestPhotoEditor} onClose={()=>{setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}} onSave={file=>{setRequestDamagePhotos(files=>files.map((saved,index)=>index===requestPhotoEditorIndex?file:saved));setShowRequestPhotoEditor(false);setRequestPhotoEditorIndex(null);}}/>
     {modal==="bill"&&<div className="ms-dialog-overlay overlay supplier-bill-overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal supplier-bill-modal" onSubmit={createBill} onMouseDown={e=>e.stopPropagation()}>

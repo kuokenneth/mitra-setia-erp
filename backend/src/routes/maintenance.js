@@ -660,12 +660,14 @@ router.post("/:id/return-unit", authRequired, async (req, res) => {
   try {
     if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
     const maintenanceId = req.params.id;
+    const reason = String(req.body.reason || "").trim();
     const assignmentId = String(req.body.assignmentId || "");
     if (!assignmentId) return res.status(400).json({ error: "assignmentId is required" });
 
     const returned = await prisma.$transaction(async (tx) => {
       const job = await tx.truckMaintenance.findUnique({ where: { id: maintenanceId }, select: { id: true, status: true, truckId: true, truck: { select: { plateNumber: true } } } });
-      if (!job || job.status !== "OPEN") throw new Error("Pengembalian hanya dapat dilakukan saat servis masih berjalan");
+      if (!job || !["OPEN", "DONE"].includes(job.status)) throw new Error("Status servis tidak memungkinkan pengembalian");
+      if ((job.status === "DONE" && !reason) || reason.length > 500) throw new Error("Isi alasan pengembalian maksimal 500 karakter");
       const assignment = await tx.truckSparePartAssignment.findFirst({
         where: { id: assignmentId, maintenanceId, truckId: job.truckId, removedAt: null },
         include: { stockUnit: { include: { item: true, inventoryBatch: true } } },
@@ -680,10 +682,10 @@ router.post("/:id/return-unit", authRequired, async (req, res) => {
       await tx.stockUnit.update({ where: { id: assignment.stockUnitId }, data: { status: "IN_STOCK", locationId, scrappedAt: null } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: assignment.stockUnit.itemId, locationId } }, create: { itemId: assignment.stockUnit.itemId, locationId, qty: 1 }, update: { qty: { increment: 1 } } });
       if (assignment.stockUnit.inventoryBatchId) await tx.inventoryBatch.update({ where: { id: assignment.stockUnit.inventoryBatchId }, data: { remainingQty: { increment: 1 } } });
-      const returnMovement = await tx.stockMovement.create({ data: { type: "IN", itemId: assignment.stockUnit.itemId, qty: 1, unitPrice: assignment.installCost, totalCost: assignment.installCost == null ? null : Math.round(assignment.installCost), note: `RETURN_ASSIGNMENT:${assignment.id} · Pemasangan dibatalkan dari ${job.truck.plateNumber}`, createdById: req.user.id, toLocationId: locationId, maintenanceId, stockUnitId: assignment.stockUnitId } });
+      const returnMovement = await tx.stockMovement.create({ data: { type: "IN", itemId: assignment.stockUnit.itemId, qty: 1, unitPrice: assignment.installCost, totalCost: assignment.installCost == null ? null : Math.round(assignment.installCost), note: `RETURN_ASSIGNMENT:${assignment.id} · Pemasangan dibatalkan dari ${job.truck.plateNumber}${reason ? " · Alasan: " + reason : ""}`, createdById: req.user.id, toLocationId: locationId, maintenanceId, stockUnitId: assignment.stockUnitId } });
       if (Number(assignment.installCost || 0) > 0) await postJournal(tx, { date: returnMovement.createdAt, description: `Pengembalian ${assignment.stockUnit.item.name} dari ${job.truck.plateNumber}`, sourceType: "INVENTORY_RETURN", sourceId: returnMovement.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.INVENTORY, debit: Number(assignment.installCost) }, { code: SYSTEM_ACCOUNTS.EXPENSE, credit: Number(assignment.installCost) }] });
       return assignment;
-    });
+    }, { isolationLevel: "Serializable", timeout: 30000 });
     res.json({ returned });
   } catch (e) {
     console.error(e);
@@ -711,18 +713,18 @@ router.post("/:id/return-stock", authRequired, async (req, res) => {
 
     const returned = await prisma.$transaction(async (tx) => {
       const job = await tx.truckMaintenance.findUnique({ where: { id: maintenanceId }, select: { id: true, status: true, truckId: true, truck: { select: { plateNumber: true } } } });
-      if (!job || job.status !== "OPEN") throw new Error("Pengembalian hanya dapat dilakukan saat servis masih berjalan");
+      if (!job || !(job.status === "OPEN" || (job.status === "DONE" && disposition === "RETURN"))) throw new Error("Status servis tidak memungkinkan tindakan ini");
       const supplier = disposition === "REPAIR_SECOND" ? await tx.supplier.findUnique({ where: { id: supplierId }, select: { id: true, name: true } }) : null;
       if (disposition === "REPAIR_SECOND" && !supplier) throw new Error("Supplier tempat perbaikan tidak ditemukan");
       const movement = await tx.stockMovement.findFirst({ where: { id: movementId, maintenanceId, type: "OUT", stockUnitId: null }, include: { item: true } });
-      if (!movement || !movement.fromLocationId) throw new Error("Pemakaian stok dari Inventory tidak ditemukan");
+      if (!movement || !movement.fromLocationId || movement.item.isSerialized || (movement.toTruckId && movement.toTruckId !== job.truckId)) throw new Error("Pemakaian stok dari Inventory tidak ditemukan");
       if (movement.item.category === "OIL" && (disposition !== "RETURN" || movement.toTruckId !== job.truckId)) {
         throw new Error("Hanya oli cadangan dari gudang yang dapat dikembalikan ke Inventory");
       }
       const priorReturns = await tx.stockMovement.findMany({ where: { maintenanceId, OR: [{ type: "IN", note: { startsWith: `RETURN_OF:${movement.id}` } }, { type: "ADJUST", note: { startsWith: `NON_SERIAL_REPAIR_OF:${movement.id}` } }] }, select: { qty: true } });
       const alreadyReturned = priorReturns.reduce((sum, row) => sum + Number(row.qty || 0), 0);
       const availableToReturn = Number(movement.qty) - alreadyReturned;
-      if (requestedQty > availableToReturn + 0.000001) throw new Error(`Maksimal yang dapat dikembalikan ${availableToReturn} ${movement.item.unit}`);
+      if (requestedQty > availableToReturn) throw new Error(`Maksimal yang dapat dikembalikan ${availableToReturn} ${movement.item.unit}`);
       const truckStock = await tx.truckPartStock.findUnique({ where: { truckId_itemId: { truckId: job.truckId, itemId: movement.itemId } } });
       if (Number(truckStock?.qty || 0) < requestedQty) throw new Error("Jumlah stok yang tercatat di mobil tidak mencukupi");
       const returnCost = movement.unitPrice == null ? null : Math.round(Number(movement.unitPrice) * requestedQty);
@@ -736,7 +738,7 @@ router.post("/:id/return-stock", authRequired, async (req, res) => {
       const returnMovement = await tx.stockMovement.create({ data: { type: "IN", itemId: returnedItem.id, qty: requestedQty, unitPrice: movement.unitPrice, totalCost: returnCost, batchAllocations: { create: restoredBatches }, note: `RETURN_OF:${movement.id} · Pemakaian dibatalkan dari ${job.truck.plateNumber} · Alasan: ${reason}`, createdById: req.user.id, toLocationId: movement.fromLocationId, maintenanceId } });
       if (Number(returnCost || 0) > 0) await postJournal(tx, { date: returnMovement.createdAt, description: `Pengembalian ${returnedItem.name} dari ${job.truck.plateNumber}`, sourceType: "INVENTORY_RETURN", sourceId: returnMovement.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.INVENTORY, debit: returnCost }, { code: SYSTEM_ACCOUNTS.EXPENSE, credit: returnCost }] });
       return returnMovement;
-    }, { isolationLevel: "Serializable" });
+    }, { isolationLevel: "Serializable", timeout: 30000 });
     res.json({ returned });
   } catch (e) {
     console.error(e);

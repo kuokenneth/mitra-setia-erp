@@ -490,6 +490,9 @@ export default function Inventory() {
   const [units, setUnits] = useState([]);
   const [movements, setMovements] = useState([]);
   const [batches, setBatches] = useState([]);
+  const [returnRow, setReturnRow] = useState(null);
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [returnError, setReturnError] = useState("");
   const [itemFlowTarget, setItemFlowTarget] = useState(null);
   const [itemUsageFrom, setItemUsageFrom] = useState("");
   const [itemUsagePrintError, setItemUsagePrintError] = useState("");
@@ -703,12 +706,42 @@ export default function Inventory() {
     setBatchPagination(data.pagination || { page, limit: 20, total: (data.batches || []).length, totalPages: 1 });
   }
 
+  async function saveInventoryReturn(event) {
+    event.preventDefault();
+    if (returnBusy) return;
+    const fields = new FormData(event.currentTarget);
+    const reason = fields.get("reason").trim();
+    if (!reason) return setReturnError("Isi alasan pengembalian.");
+    const assignmentId = returnRow.returnAssignmentId;
+    const body = assignmentId ? { assignmentId, reason } :
+      { movementId: returnRow.id, qty: Number(fields.get("qty")), reason };
+    setReturnBusy(true);
+    setReturnError("");
+    try {
+      await api(`/maintenance/${returnRow.maintenanceId}/${assignmentId ? "return-unit" : "return-stock"}`, {
+        method: "POST", body: JSON.stringify(body),
+      });
+    } catch (error) {
+      setReturnError(error.message || "Gagal mengembalikan barang.");
+      setReturnBusy(false);
+      return;
+    }
+    setReturnRow(null);
+    setReturnBusy(false);
+    setItemFlowMovements([]);
+    try {
+      await Promise.all([loadItems(), loadItemFlow(itemFlowTarget), loadBatches(), loadMovements()]);
+    } catch {
+      setErr("Pengembalian tersimpan. Muat ulang untuk melihat saldo terbaru.");
+    }
+  }
+
   async function loadItemFlow(item, page = 1) {
     setItemFlowLoading(true);
     setErr("");
     try {
       const [data, unitData] = await Promise.all([
-        api(`/inventory/movements${buildQuery({ itemId: item.id, page, limit: 20 })}`),
+        api(`/inventory/movements${buildQuery({ itemId: item.id, page, limit: 20, returnOptions: "true" })}`),
         item.isSerialized
           ? api(`/inventory/units${buildQuery({ itemId: item.id, status: "IN_STOCK", page: 1, limit: 100 })}`)
           : Promise.resolve({ units: [] }),
@@ -1424,7 +1457,32 @@ export default function Inventory() {
 
         {/* MODALS */}
         <Modal
-          open={Boolean(itemFlowTarget)}
+          open={Boolean(returnRow)}
+          title="Kembalikan ke Inventory"
+          description={itemFlowTarget?.name}
+          onClose={() => !returnBusy && setReturnRow(null)}
+        >
+          {returnRow && <form onSubmit={saveInventoryReturn} style={{display:"grid",gap:16,padding:20}}>
+            <strong>{returnRow.maintenance.truck.plateNumber} → {returnRow.fromLocation.name}</strong>
+            <span>{returnRow.maintenance.title} · {fmtDate(returnRow.createdAt)}</span>
+            {returnRow.returnAssignmentId ?
+              <span>1 unit · {returnRow.stockUnit.serialNumber || returnRow.stockUnit.barcode}</span> :
+              <label style={{display:"grid",gap:6}}>Jumlah (maks. {returnRow.returnableQty} {itemFlowTarget.unit})
+                <input name="qty" type="number" required min="0.000001" step="any" max={returnRow.returnableQty} defaultValue={returnRow.returnableQty} style={inputPill}/>
+              </label>}
+            <label style={{display:"grid",gap:6}}>Alasan pengembalian
+              <input name="reason" required maxLength={500} style={inputPill} placeholder="Misalnya, barang tidak jadi dipakai"/>
+            </label>
+            <small>Stok gudang bertambah dan biaya pemakaian disesuaikan. Status servis tetap.</small>
+            {returnError && <span role="alert" style={{color:"#b42318"}}>{returnError}</span>}
+            <div style={{display:"flex",justifyContent:"end",gap:8}}>
+              <button style={btn} type="button" disabled={returnBusy} onClick={() => setReturnRow(null)}>Batal</button>
+              <button style={btnPrimary} disabled={returnBusy}>{returnBusy ? "Menyimpan…" : "Kembalikan ke Inventory"}</button>
+            </div>
+          </form>}
+        </Modal>
+        <Modal
+          open={Boolean(itemFlowTarget) && !returnRow}
           className="inventory-modal--item-flow"
           eyebrow="RIWAYAT ALIRAN BARANG"
           title={itemFlowTarget?.name || "Detail Barang"}
@@ -1444,7 +1502,7 @@ export default function Inventory() {
             {itemUsagePrintError && <small role="alert">{itemUsagePrintError}</small>}
           </form>
           {itemFlowLoading ? <LoadingState compact label="Memuat riwayat barang" note="Menelusuri tujuan pemakaian dan perpindahan stok…" rows={5} /> : <div className="inventory-item-flow">
-            <div className="inventory-item-flow-summary"><span><small>Total riwayat</small><strong>{itemFlowPagination.total}</strong></span><span><small>Stok saat ini</small><strong>{sumStocks(itemFlowTarget?.stocks)} {itemFlowTarget?.unit || ""}</strong></span></div>
+            <div className="inventory-item-flow-summary"><span><small>Total riwayat</small><strong>{itemFlowPagination.total}</strong></span><span><small>Stok saat ini</small><strong>{sumStocks((items.find(row => row.id === itemFlowTarget?.id) || itemFlowTarget)?.stocks)} {itemFlowTarget?.unit || ""}</strong></span></div>
             {itemFlowTarget?.isSerialized && (() => {
               const numberedUnits = itemFlowStockUnits.filter((unit) => unit.serialNumber || unit.barcode);
               const unnumberedByLocation = [...itemFlowStockUnits.filter((unit) => !unit.serialNumber && !unit.barcode).reduce((groups, unit) => {
@@ -1456,7 +1514,10 @@ export default function Inventory() {
               }, new Map()).values()];
               return <section className="inventory-item-flow-units"><div className="inventory-item-flow-section-head"><span><small>Unit tersedia di stok</small><strong>{itemFlowStockUnits.length} unit tersedia</strong></span><p>Unit tanpa nomor seri diringkas berdasarkan lokasi.</p></div>{itemFlowStockUnits.length ? <div className="inventory-item-flow-unit-grid">{unnumberedByLocation.map((group) => <article className="inventory-item-flow-unit-group" key={`unnumbered-${group.key}`}><span>Belum diberi nomor seri</span><strong>{group.count} unit</strong><small>{group.location} · nomor seri diisi saat dipasang</small></article>)}{numberedUnits.map((unit) => <article key={unit.id}><span>Nomor seri</span><strong>{unit.serialNumber || unit.barcode}</strong><small>{unit.location?.name || "Lokasi belum ditentukan"}{unit.barcode && unit.serialNumber ? ` · Barcode ${unit.barcode}` : ""}</small></article>)}</div> : <div className="inventory-item-flow-unit-empty">Tidak ada unit serial yang tersedia di stok.</div>}</section>;
             })()}
-            {itemFlowMovements.length ? <><div className="inventory-item-flow-table" style={tableWrap}><table style={table}><colgroup><col className="flow-type"/><col className="flow-qty"/><col className="flow-from"/><col className="flow-destination"/><col className="flow-unit"/><col className="flow-user"/><col className="flow-date"/></colgroup><thead><tr><th style={th}>Jenis</th><th style={th}>Jumlah</th><th style={th}>Dari</th><th style={th}>Ke / Tujuan</th><th style={th}>No. Seri / Servis</th><th style={th}>Petugas</th><th style={th}>Tanggal</th></tr></thead><tbody>{itemFlowMovements.map((movement) => { const serialOrService = [movement.stockUnit?.serialNumber || movement.stockUnit?.barcode, movement.maintenance?.title].filter(Boolean).join(" · ") || "—"; const assignmentTruck = movement.stockUnit?.assignments?.[0]?.truck; const destination = movement.toLocation?.name || movement.toTruck?.plateNumber || movement.maintenance?.truck?.plateNumber || assignmentTruck?.plateNumber || (movement.type === "OUT" ? "Pemakaian stok" : "—"); return <tr key={movement.id}><td style={td}><Pill variant={movement.type === "IN" ? "green" : movement.type === "OUT" ? "red" : "grey"}>{movement.type}</Pill></td><td style={td}>{movement.qty} {itemFlowTarget?.unit || ""}</td><td style={tdSoft}>{movement.fromLocation?.name || movement.fromTruck?.plateNumber || "—"}</td><td style={td}><strong>{destination}</strong>{movement.note && <small className="inventory-item-flow-note">{movement.note}</small>}</td><td style={tdSoft}><span className="inventory-item-flow-serial" title={serialOrService}>{serialOrService}</span></td><td style={tdSoft}>{movement.createdBy?.name || movement.createdBy?.email || "—"}</td><td style={tdSoft}>{fmtDate(movement.createdAt)}</td></tr>; })}</tbody></table></div><Pagination pagination={itemFlowPagination} onChange={(page) => itemFlowTarget && loadItemFlow(itemFlowTarget, page)} /></> : <div className="inventory-item-flow-empty">Belum ada riwayat pergerakan untuk barang ini.</div>}
+            {itemFlowMovements.length ? <><div className="inventory-item-flow-table" style={tableWrap}><table style={table}><colgroup><col className="flow-type"/><col className="flow-qty"/><col className="flow-from"/><col className="flow-destination"/><col className="flow-unit"/><col className="flow-user"/><col className="flow-date"/></colgroup><thead><tr><th style={th}>Jenis</th><th style={th}>Jumlah</th><th style={th}>Dari</th><th style={th}>Ke / Tujuan</th><th style={th}>No. Seri / Servis</th><th style={th}>Petugas</th><th style={th}>Tanggal</th></tr></thead><tbody>{itemFlowMovements.map((movement) => { const serialOrService = [movement.stockUnit?.serialNumber || movement.stockUnit?.barcode, movement.maintenance?.title].filter(Boolean).join(" · ") || "—"; const assignmentTruck = movement.stockUnit?.assignments?.[0]?.truck; const destination = movement.toLocation?.name || movement.toTruck?.plateNumber || movement.maintenance?.truck?.plateNumber || assignmentTruck?.plateNumber || (movement.type === "OUT" ? "Pemakaian stok" : "—"); return <tr key={movement.id}><td style={td}><Pill variant={movement.type === "IN" ? "green" : movement.type === "OUT" ? "red" : "grey"}>{movement.type}</Pill></td><td style={td}>{movement.qty} {itemFlowTarget?.unit || ""}</td><td style={tdSoft}>{movement.fromLocation?.name || movement.fromTruck?.plateNumber || "—"}</td><td style={td}><strong>{destination}</strong>{movement.note && <small className="inventory-item-flow-note">{movement.note}</small>}
+              {movement.returnableQty > 0 && <button type="button" style={{...btn, marginTop:6, height:"auto", padding:"7px 9px", color:BRAND.primary, fontSize:12, whiteSpace:"normal"}}
+                onClick={() => { setReturnError(""); setReturnRow(movement); }}>Kembalikan ke Inventory</button>}
+              </td><td style={tdSoft}><span className="inventory-item-flow-serial" title={serialOrService}>{serialOrService}</span></td><td style={tdSoft}>{movement.createdBy?.name || movement.createdBy?.email || "—"}</td><td style={tdSoft}>{fmtDate(movement.createdAt)}</td></tr>; })}</tbody></table></div><Pagination pagination={itemFlowPagination} onChange={(page) => itemFlowTarget && loadItemFlow(itemFlowTarget, page)} /></> : <div className="inventory-item-flow-empty">Belum ada riwayat pergerakan untuk barang ini.</div>}
           </div>}
         </Modal>
 

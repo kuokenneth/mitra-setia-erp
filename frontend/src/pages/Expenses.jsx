@@ -1,3 +1,4 @@
+import { filterExpenses } from "./expenseSearch";
 // src/pages/Expenses.jsx - Corporate Minimalist Design
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, getAccessToken, openPrintDocument } from "../api";
@@ -107,10 +108,7 @@ export default function Expenses() {
   const canUploadProof = role === "OWNER" || role === "ADMIN" || role === "STAFF";
   const canApprove = role === "OWNER";
 
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [pendingApprovalTotal, setPendingApprovalTotal] = useState(0);
-  const [statusCounts, setStatusCounts] = useState({ SUBMITTED: 0, PAID: 0, APPROVED: 0 });
+  const [periodItems, setItems] = useState([]);
   const [approveAllBusy, setApproveAllBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState({});
@@ -140,6 +138,13 @@ export default function Expenses() {
 
   const [q, setQ] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
+  const items = useMemo(() => filterExpenses(periodItems, q), [periodItems, q]);
+  const total = items.length;
+  const statusCounts = useMemo(() => items.reduce((counts, item) => {
+    counts[item.status] = (counts[item.status] || 0) + 1;
+    return counts;
+  }, { SUBMITTED: 0, PAID: 0, APPROVED: 0 }), [items]);
+  const pendingApprovalTotal = statusCounts.PAID;
   const loadSequenceRef = useRef(0);
 
   const [isMobile, setIsMobile] = useState(() =>
@@ -297,7 +302,6 @@ export default function Expenses() {
     setErr("");
     try {
       const params = new URLSearchParams();
-      if (q.trim()) params.set("q", q.trim());
       if (methodFilter) params.set("paymentMethod", methodFilter);
       const selectedMonth = normalizedExpenseMonth(reportMonth);
       if (selectedMonth) params.set("month", selectedMonth);
@@ -306,16 +310,13 @@ export default function Expenses() {
       const data = await api(`/expenses?${params.toString()}`);
       if (requestId !== loadSequenceRef.current) return;
       setItems(data.items || []);
-      setTotal(data.total || 0);
-      setPendingApprovalTotal(data.pendingApprovalTotal || 0);
-      setStatusCounts({ SUBMITTED: 0, PAID: 0, APPROVED: 0, ...(data.statusCounts || {}) });
     } catch (e) {
       if (requestId !== loadSequenceRef.current) return;
       setErr(e.message || "Gagal memuat expenses");
     } finally {
       if (requestId === loadSequenceRef.current) setLoading(false);
     }
-  }, [methodFilter, q, reportMonth]);
+  }, [methodFilter, reportMonth]);
 
   async function loadTrips(search = "") {
     setTripLoading(true);
@@ -446,11 +447,8 @@ export default function Expenses() {
 
   useEffect(() => {
     if (!allowed) return;
-    const t = setTimeout(() => {
-      load();
-    }, q.trim() ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [allowed, load, q]);
+    load();
+  }, [allowed, load]);
 
   useEffect(() => {
     if (!allowed) return;

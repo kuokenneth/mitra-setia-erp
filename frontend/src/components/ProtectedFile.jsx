@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { API_BASE, apiAssetUrl, getAccessToken } from "../api";
 
-async function fetchProtectedBlob(value) {
+async function fetchProtectedBlob(value, signal) {
   const url = apiAssetUrl(value);
   const token = getAccessToken();
   const response = await fetch(url, {
+    signal,
     credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
@@ -34,7 +35,11 @@ export async function openProtectedFile(value) {
   }
 }
 
-export function ProtectedImage({ url, alt, style }) {
+export function ProtectedImage(props) {
+  return <ImagePreview key={props.url} {...props} />;
+}
+
+function ImagePreview({ url, alt, style }) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState(false);
   const [open, setOpen] = useState(false);
@@ -42,30 +47,57 @@ export function ProtectedImage({ url, alt, style }) {
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const drag = useRef(null);
 
+  const placeholder = useRef(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl;
+    let timer;
+    let observer;
     let active = true;
-    let objectUrl = "";
-    Promise.resolve().then(() => {
-      if (active) {
-        setError(false);
-        setSrc("");
-      }
-    });
-    fetchProtectedBlob(url)
-      .then((blob) => {
+
+    async function load() {
+      timer = window.setTimeout(() => controller.abort(), 30000);
+      try {
+        const blob = await fetchProtectedBlob(url, controller.signal);
+        if (!active) return;
         if (!blob.type.startsWith("image/")) throw new Error("File bukan gambar");
         objectUrl = URL.createObjectURL(blob);
-        if (active) setSrc(objectUrl);
-      })
-      .catch(() => active && setError(true));
+        setSrc(objectUrl);
+      } catch {
+        if (active) setError(true);
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+
+    if (placeholder.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(entries => {
+        if (!active || !entries.some(entry => entry.isIntersecting)) return;
+        observer.disconnect();
+        load();
+      }, { rootMargin: "200px" });
+      observer.observe(placeholder.current);
+    } else {
+      load();
+    }
     return () => {
       active = false;
+      observer?.disconnect();
+      window.clearTimeout(timer);
+      controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [url]);
+  }, [url, attempt]);
 
-  if (error) return <div style={{ ...style, display: "grid", placeItems: "center", color: "#6B7280", fontSize: 12 }}>Preview tidak tersedia</div>;
-  if (!src) return <div style={{ ...style, display: "grid", placeItems: "center", color: "#6B7280", fontSize: 12 }}>Memuat...</div>;
+  if (error) return <button type="button" style={{ ...style, cursor: "pointer" }} onClick={event => {
+    event.stopPropagation();
+    setError(false);
+    setSrc("");
+    setAttempt(value => value + 1);
+  }}>Gambar gagal dimuat · Coba lagi</button>;
+  if (!src) return <div ref={placeholder} style={{ ...style, display: "grid", placeItems: "center", color: "#6B7280", fontSize: 12 }}>Memuat...</div>;
   function closeViewer() {
     setOpen(false);
     setScale(1);
@@ -112,7 +144,7 @@ export function ProtectedImage({ url, alt, style }) {
   );
 
   return <>
-    <button type="button" aria-label={`Perbesar ${alt}`} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpen(true); }} style={{ display: "block", padding: 0, overflow: "hidden", border: 0, background: "transparent", cursor: "zoom-in" }}><img src={src} alt={alt} style={style} /></button>
+    <button type="button" aria-label={`Perbesar ${alt}`} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpen(true); }} style={{ display: "block", padding: 0, overflow: "hidden", border: 0, background: "transparent", cursor: "zoom-in" }}><img src={src} alt={alt} onError={() => setError(true)} style={style} /></button>
     {viewer}
   </>;
 }

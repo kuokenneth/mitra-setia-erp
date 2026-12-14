@@ -91,10 +91,10 @@ router.get("/items/:id/usage-print", authRequired, requireRole(...inventoryAcces
     });
     if (!item) return res.status(404).json({ error: "Barang tidak ditemukan." });
 
-    const movements = await prisma.stockMovement.findMany({
+    const issued = await prisma.stockMovement.findMany({
       where: { itemId: item.id, type: "OUT", createdAt: { gte: start, lte: now } },
       select: {
-        createdAt: true, qty: true, note: true,
+        id: true, stockUnitId: true, maintenanceId: true, createdAt: true, qty: true, note: true,
         fromLocation: { select: { name: true } },
         fromTruck: { select: { plateNumber: true } },
         toLocation: { select: { name: true } },
@@ -105,6 +105,22 @@ router.get("/items/:id/usage-print", authRequired, requireRole(...inventoryAcces
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
+    const returns = await prisma.stockMovement.findMany({
+      where: { itemId: item.id, type: "IN", createdAt: { gte: start, lte: now }, OR: [
+        { note: { startsWith: "RETURN_OF:" } }, { note: { startsWith: "RETURN_ASSIGNMENT:" } },
+      ] },
+      select: { note: true, qty: true, stockUnitId: true, maintenanceId: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+    });
+    const byId = new Map(issued.map(m => [m.id, m]));
+    for (const r of returns) {
+      const original = r.note.startsWith("RETURN_OF:")
+        ? byId.get(r.note.split(/[ :]/)[1])
+        : issued.find(m => r.stockUnitId && m.stockUnitId === r.stockUnitId &&
+            m.maintenanceId === r.maintenanceId && m.qty > 0 && m.createdAt <= r.createdAt && m.fromLocation);
+      if (original) original.qty -= r.qty;
+    }
+    const movements = issued.filter(m => m.qty > 0 && !m.note?.startsWith("Retur pembelian "));
     const showOdometer = item.category === "OIL";
     const rows = movements.map((movement) => {
       const origin = movement.fromLocation?.name || movement.fromTruck?.plateNumber;
@@ -665,6 +681,43 @@ router.get(
       skip: (page - 1) * limit,
       take: limit,
     })]);
+
+    if (itemId && req.query.returnOptions === "true") {
+      const candidates = movements.filter(m => m.type === "OUT" && m.fromLocationId &&
+        ["OPEN", "DONE"].includes(m.maintenance?.status) &&
+        (!m.toTruckId || m.toTruckId === m.maintenance.truckId));
+      const bulk = candidates.filter(m => !m.stockUnitId && !m.item.isSerialized &&
+        (m.item.category !== "OIL" || m.toTruckId === m.maintenance.truckId));
+      if (bulk.length) {
+        // Prior returns can be on another page of the item's history.
+        const [returns, stocks] = await Promise.all([
+          prisma.stockMovement.findMany({
+            where: { itemId, maintenanceId: { in: bulk.map(m => m.maintenanceId) }, OR: [
+              { type: "IN", note: { startsWith: "RETURN_OF:" } },
+              { type: "ADJUST", note: { startsWith: "NON_SERIAL_REPAIR_OF:" } },
+            ] },
+            select: { note: true, qty: true },
+          }),
+          prisma.truckPartStock.findMany({
+            where: { itemId, truckId: { in: bulk.map(m => m.maintenance.truckId) } },
+            select: { truckId: true, qty: true },
+          }),
+        ]);
+        for (const m of bulk) {
+          const prior = returns.filter(r => r.note.split(/[ :]/)[1] === m.id).reduce((n, r) => n + r.qty, 0);
+          const stock = stocks.find(row => row.truckId === m.maintenance.truckId);
+          m.returnableQty = Math.max(0, Math.min(m.qty - prior, stock?.qty || 0));
+        }
+      }
+      for (const m of candidates) {
+        const assignment = m.stockUnit?.assignments[0];
+        if (m.stockUnit?.status === "ASSIGNED" && assignment && !assignment.removedAt &&
+            assignment.maintenanceId === m.maintenanceId && assignment.truckId === m.maintenance.truckId) {
+          m.returnAssignmentId = assignment.id;
+          m.returnableQty = 1;
+        }
+      }
+    }
 
     res.json({ ok: true, movements, pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } });
   }
