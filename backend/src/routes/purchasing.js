@@ -511,8 +511,10 @@ router.get("/receipts/monthly/print", async (req, res) => {
       const orderItem = line.purchaseOrderItem;
       const returned = line.condition === "RETURNED_TO_SUPPLIER" ? line.qty : line.returnedQty;
       const quantity = Math.max(0, line.qty - returned);
-      const price = line.originalUnitPrice ?? orderItem.unitPrice;
-      const amount = line.originalAmount != null && quantity === line.qty ? line.originalAmount : Math.round(quantity * price);
+      const gross = line.originalAmount ?? Math.round(line.qty * (line.originalUnitPrice ?? orderItem.unitPrice));
+      const net = gross - Math.round(gross * (line.discountBps || 0) / 10000);
+      const price = net / line.qty;
+      const amount = Math.round(net * quantity / line.qty);
       subtotal += amount;
       return `<tr><td class="center">${index + 1}</td><td>${esc(orderItem.item.sku)}</td><td>${esc(orderItem.item.name)}</td><td class="right">${fmtNum(line.qty)}</td><td class="right">${fmtNum(returned)}</td><td>${esc(line.purchaseUnit || orderItem.item.unit)}</td><td class="right">${money(price)}</td><td class="right">${money(amount)}</td></tr>`;
     }).join("");
@@ -583,8 +585,8 @@ function receiptPriceTable(receipts, ppnMode) {
       const qty = row.condition === "RETURNED_TO_SUPPLIER" ? 0 : row.qty - (row.returnedQty || 0);
       if (qty <= 0) return "";
       const amount = qty === row.qty ? original : Math.round(original * qty / row.qty);
-      const itemDiscount = Math.round(amount * discountBps / 10000);
-      const net = amount - itemDiscount;
+      const net = Math.round((original - Math.round(original * discountBps / 10000)) * qty / row.qty);
+      const itemDiscount = amount - net;
       subtotal += amount;
       itemDiscounts += itemDiscount;
       receiptNet += net;
@@ -1131,7 +1133,7 @@ router.patch("/orders/:id/cancel", requireRole("OWNER", "ADMIN"), async (req, re
     res.status(400).json({ error: error.message || "Gagal membatalkan Purchase Order" });
   }
 });
-async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDiscount = false } = {}) {
+async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchase = false } = {}) {
     if (typeof payload.deliveryNoteProofUrl !== "string" || !payload.deliveryNoteProofUrl.trim()) throw new Error("Foto bukti penerimaan barang wajib dilampirkan");
     if (!["image/jpeg", "image/png", "image/webp"].includes(payload.deliveryNoteMimeType)) throw new Error("Bukti penerimaan harus berupa foto JPG, PNG, atau WEBP");
     const { purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName, deliveryNoteMimeType, deliveryNoteSize, notes, supplierInvoiceNumber, supplierInvoiceDate, supplierInvoiceAmount, supplierInvoiceProofUrl, supplierInvoiceFileName, supplierInvoiceMimeType, supplierInvoiceSize, items = [] } = payload;
@@ -1147,7 +1149,7 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
     const directTruckId = directMaintenance?.truckId || (po.request?.purpose === "TRUCK" ? po.request.truckId : null);
     const orderTruck = directTruckId ? await tx.truck.findUnique({ where: { id: directTruckId }, select: { id: true, plateNumber: true } }) : null;
     if (po.request?.purpose === "TRUCK" && !orderTruck) throw new Error("Truk tujuan pembelian tidak ditemukan");
-    const truckIds = costAfterDiscount ? [...new Set(items.map(row => row.truckId).filter(Boolean))] : [];
+    const truckIds = bossPurchase ? [...new Set(items.map(row => row.truckId).filter(Boolean))] : [];
     const trucks = truckIds.length ? await tx.truck.findMany({ where: { id: { in: truckIds } }, select: { id: true, plateNumber: true } }) : [];
     let expenseSubtotal = 0;
     if (!locationId || !items.length) throw new Error("Lokasi dan item penerimaan wajib diisi");
@@ -1158,8 +1160,8 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
     const rec = await tx.goodsReceipt.create({ data: { number: await nextDailyNumber(tx, "goodsReceipt", "GR"), receivedAt, purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName: deliveryNoteFileName || null, deliveryNoteMimeType: deliveryNoteMimeType || null, deliveryNoteSize: Number.isFinite(Number(deliveryNoteSize)) ? Number(deliveryNoteSize) : null, notes, supplierInvoiceNumber: supplierInvoiceNumber ? String(supplierInvoiceNumber).trim() : null, supplierInvoiceDate: invoiceDate, supplierInvoiceAmount: invoiceAmount == null ? null : Math.round(invoiceAmount), supplierInvoiceProofUrl: supplierInvoiceProofUrl || null, supplierInvoiceFileName: supplierInvoiceFileName || null, supplierInvoiceMimeType: supplierInvoiceMimeType || null, supplierInvoiceSize: Number.isFinite(Number(supplierInvoiceSize)) ? Number(supplierInvoiceSize) : null, createdById: userId } });
     let receiptSubtotal = 0;
     for (const row of items) {
-      const directTruck = costAfterDiscount ? trucks.find(t => t.id === row.truckId) : orderTruck;
-      if (costAfterDiscount && row.truckId && directTruck?.plateNumber !== row.plateNumber) throw new Error("Truk tujuan berubah atau tidak ditemukan");
+      const directTruck = bossPurchase ? trucks.find(t => t.id === row.truckId) : orderTruck;
+      if (bossPurchase && row.truckId && directTruck?.plateNumber !== row.plateNumber) throw new Error("Truk tujuan berubah atau tidak ditemukan");
       const directToTruck = Boolean(directTruck);
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);
@@ -1176,16 +1178,18 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, costAfterDi
       }
       const includesPpn = row.includesPpn === undefined ? true : row.includesPpn;
       if (typeof includesPpn !== "boolean") throw new Error(`${poi.item.name}: pilihan PPN tidak valid`);
-      const netAmount = costAfterDiscount ? lineAmount - Math.round(lineAmount * discountBps / 10000) : lineAmount;
-      const share = costAfterDiscount ? row.serviceShare : null;
+      const netAmount = lineAmount - Math.round(lineAmount * discountBps / 10000);
+      // Keep the gross snapshot for printing. Stock and AP use the discounted value.
+      const useNetAmount = bossPurchase || discountBps > 0;
+      const share = bossPurchase ? row.serviceShare : null;
       const stockCost = netAmount + (share?.amount ?? 0);
-      const stockUnitPrice = costAfterDiscount ? netAmount / qty : unitPrice;
-      receiptSubtotal += costAfterDiscount ? netAmount : (totalAmount ?? qty * unitPrice);
-      if (costAfterDiscount && !row.shared && (directTruck || isRepairService(poi.item))) expenseSubtotal += stockCost;
+      const stockUnitPrice = useNetAmount ? netAmount / qty : unitPrice;
+      receiptSubtotal += useNetAmount ? netAmount : (totalAmount ?? qty * unitPrice);
+      if (bossPurchase && !row.shared && (directTruck || isRepairService(poi.item))) expenseSubtotal += stockCost;
       poi.unitPrice = stockUnitPrice + (share?.perUnit ?? 0);
-      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: costAfterDiscount ? (directTruck ? "BOSS_PURCHASE_TRUCK" : "BOSS_PURCHASE") : "RECEIPT_SNAPSHOT" } });
+      const receiptItem = await tx.goodsReceiptItem.create({ data: { receiptId: rec.id, purchaseOrderItemId: poi.id, qty, condition: row.condition || "GOOD", originalUnitPrice: unitPrice, originalAmount: totalAmount, discountBps, includesPpn, purchaseUnit: poi.item.unit, priceSource: bossPurchase ? (directTruck ? "BOSS_PURCHASE_TRUCK" : "BOSS_PURCHASE") : "RECEIPT_SNAPSHOT" } });
       if (isRepairService(poi.item)) {
-        if (!directTruck && !costAfterDiscount) throw new Error("Jasa perbaikan harus ditujukan ke armada");
+        if (!directTruck && !bossPurchase) throw new Error("Jasa perbaikan harus ditujukan ke armada");
         await tx.purchaseOrderItem.update({ where: { id: poi.id }, data: { receivedQty: { increment: qty }, unitPrice: stockUnitPrice } });
         continue;
       }
@@ -1422,7 +1426,7 @@ router.patch("/boss-purchases/:id/review", requireRole("OWNER"), async (req, res
           discountBps: line.discountBps, includesPpn: line.includesPpn,
           units: line.serials.map(serialNumber => ({ serialNumber })),
         })),
-      }, req.user.id, { receivedAt: parseJakartaDate(receivedDate), costAfterDiscount: true });
+      }, req.user.id, { receivedAt: parseJakartaDate(receivedDate), bossPurchase: true });
       await tx.bossPurchaseReceipt.update({ where: { id: entry.id }, data: { receiptId: received.id, payload: entry.payload } });
       return received;
     }, { timeout: 30000 });

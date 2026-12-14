@@ -86,7 +86,7 @@ test('batch receipt saves per-item PPN and discounts and rejects additional disc
   const router = require('../src/routes/purchasing');
   const saveBatch = router.stack.find(layer => layer.route?.path === '/receipts/batch').route.stack.at(-1).handle;
   const orderIds = ['one', 'two'];
-  const lines = [];
+  const lines = [], batches = [], movements = [], prices = [];
   const tx = {
     purchaseOrder: {
       findMany: async () => orderIds.map(id => ({ id, supplierId: 'supplier' })),
@@ -97,7 +97,7 @@ test('batch receipt saves per-item PPN and discounts and rejects additional disc
       }),
       update: async () => {},
     },
-    purchaseOrderItem: { findMany: async () => [{ qty: 1, receivedQty: 1 }], update: async () => {} },
+    purchaseOrderItem: { findMany: async () => [{ qty: 1, receivedQty: 1 }], update: async ({data}) => prices.push(data.unitPrice) },
     goodsReceipt: {
       findFirst: async () => null,
       create: async ({ data }) => ({ id: data.purchaseOrderId, discount: 0 }),
@@ -106,9 +106,9 @@ test('batch receipt saves per-item PPN and discounts and rejects additional disc
       lines.push(data);
       return { id: 'line' };
     } },
-    inventoryBatch: { create: async () => ({ id: 'batch' }) },
+    inventoryBatch: { create: async ({data}) => { batches.push(data.unitPrice); return { id: 'batch' }; } },
     inventoryStock: { upsert: async () => {} },
-    stockMovement: { create: async () => {} },
+    stockMovement: { create: async ({data}) => movements.push(data.totalCost) },
     journalEntry: { findUnique: async () => ({ id: 'journal' }) },
   };
   const transaction = prisma.$transaction;
@@ -130,6 +130,10 @@ test('batch receipt saves per-item PPN and discounts and rejects additional disc
   const accepted = await submit();
   assert.equal(accepted.status, 200);
   assert.deepEqual(accepted.body.receipts, [{ id: 'one', discount: 0 }, { id: 'two', discount: 0 }]);
+  assert.deepEqual(lines.map(line => line.originalAmount), [100, 200]);
+  assert.deepEqual(prices, [80, 196]);
+  assert.deepEqual(batches, [80, 196]);
+  assert.deepEqual(movements, [80, 196]);
   assert.deepEqual(lines.map(line => line.discountBps), [2000, 200]);
   assert.deepEqual(lines.map(line => line.includesPpn), [false, true]);
   assert.equal((await submit(100)).status, 400);

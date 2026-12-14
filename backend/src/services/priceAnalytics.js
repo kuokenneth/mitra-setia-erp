@@ -141,6 +141,8 @@ const LINE_SELECT = {
   qty: true,
   condition: true,
   originalUnitPrice: true,
+  originalAmount: true,
+  discountBps: true,
   purchaseUnit: true,
   priceSource: true,
   currency: true,
@@ -204,7 +206,11 @@ function normalizeLine(row) {
   }
   if (billedMilli > qtyMilli) return skip("OVER_INVOICED");
 
-  const receiptPrice = Number(row.originalUnitPrice) > 0 ? Number(row.originalUnitPrice) : null;
+  let receiptPrice = Number(row.originalUnitPrice) > 0 ? Number(row.originalUnitPrice) : null;
+  if (row.discountBps > 0 && (receiptPrice != null || row.originalAmount != null)) {
+    const gross = row.originalAmount ?? Math.round(receiptPrice * row.qty);
+    receiptPrice = (gross - Math.round(gross * row.discountBps / 10000)) / row.qty;
+  }
   const batchPrice = Number(row.inventoryBatch?.unitPrice) > 0 ? Number(row.inventoryBatch.unitPrice) : null;
   const provisional = receiptPrice ?? batchPrice;
   const remaining = qtyMilli - billedMilli;
