@@ -98,16 +98,12 @@ router.post("/returns", authRequired, async (req, res) => {
   if (!truck) return res.status(404).json({ error: "Armada tidak ditemukan" });
 
   const eligibleCategories = ["PANJAR", "TRIP_ALLOWANCE", "REMAINING_TRIP_ALLOWANCE", "FUEL_LOAN", "LOADING_LOAN"];
-  const [expenses,priorReturns]=await Promise.all([
-    prisma.expense.findMany({
-      where:{...parts.truckWhere(truckId),status:{in:["PAID","APPROVED"]}},
-      select:{category:true,components:true,amount:true},
-    }),
-    prisma.expenseReturn.aggregate({where:{truckId},_sum:{amount:true}}),
+  const [direct, tripExpenses, priorReturns] = await Promise.all([
+    prisma.expense.aggregate({ where: { truckId, status: { in: ["PAID", "APPROVED"] }, category: { in: eligibleCategories } }, _sum: { amount: true } }),
+    prisma.expense.aggregate({ where: { trip: { is: { truckId } }, status: { in: ["PAID", "APPROVED"] }, category: { in: eligibleCategories } }, _sum: { amount: true } }),
+    prisma.expenseReturn.aggregate({ where: { truckId }, _sum: { amount: true } }),
   ]);
-  const available=expenses.reduce((sum,x)=>sum+(x.components
-    ? x.components.reduce((n,c)=>n+(["advance","allowance","remainder"].includes(c.type)?c.amount:0),0)
-    : eligibleCategories.includes(x.category)?x.amount:0),0)-Number(priorReturns._sum.amount||0);
+  const available = Number(direct._sum.amount || 0) + Number(tripExpenses._sum.amount || 0) - Number(priorReturns._sum.amount || 0);
   if (amount > available) return res.status(400).json({ error: `Retur melebihi saldo panjar/uang jalan armada. Maksimal Rp${Math.max(0, available).toLocaleString("id-ID")}` });
 
   const created = await prisma.$transaction(async tx => {
@@ -182,71 +178,6 @@ function expenseFilterWhere({ q, paymentMethod, status, month } = {}) {
     ],
   };
 }
-
-const parts = require("../services/expenseComponents");
-const { reviewHtml } = require("../services/expenseReview");
-const serial = { isolationLevel: "Serializable" };
-
-router.get("/truck-review/:truckId", authRequired, async (req,res)=>{
-  if (!ensureRole(req,res)) return;
-  res.json(await parts.history(prisma,req.params.truckId));
-});
-
-router.patch("/trip-kind/:id", authRequired, async (req,res)=>{
-  if (!ensureRole(req,res)) return;
-  const { kind, agreement }=req.body;
-  parts.check([null,"OUT","BACK","CONTRACT"].includes(kind),"Jenis perjalanan tidak valid");
-  parts.check(agreement==null || (Number.isInteger(agreement)&&agreement>0&&agreement<=2147483647),"Nilai kesepakatan tidak valid");
-  await prisma.$transaction(async tx=>{
-    const trip=await tx.trip.findUnique({where:{id:req.params.id}});
-    parts.check(trip && !trip.salaryExpenseId && trip.status!=="CANCELLED","Trip sudah terikat gaji atau tidak tersedia");
-    parts.check(!kind || kind==="CONTRACT" || trip.purpose!=="EMPTY_RETURN","Perjalanan ini bukan angkutan reguler");
-    if(trip.payKind==="CONTRACT"){
-      const {trips}=await parts.history(tx,trip.truckId);
-      const t=trips.find(x=>x.id===trip.id);
-      const used=(t.paid||0)+(t.reserved||0);
-      parts.check(!used || (kind==="CONTRACT" && agreement>=used),"Periksa nominal dan pembayaran borongan yang sudah tercatat");
-    }
-    await tx.trip.update({where:{id:trip.id},data:{payKind:kind,contractAmount:kind==="CONTRACT"?agreement||null:null}});
-  },serial);
-  res.json({ok:true});
-});
-
-// Add detail to an existing transfer without creating a new cash or AR movement.
-router.post("/:id/components",authRequired,async(req,res)=>{
-  if(!ensureRole(req,res))return;
-  const result=await prisma.$transaction(async tx=>{
-    const current=await tx.expense.findUnique({where:{id:req.params.id}});
-    parts.check(current?.truckId && !current.components && current.currency==="IDR" &&
-      !["EMPLOYEE_RECEIVABLE","FINANCE_DEBT_PAYMENT"].includes(current.category),
-      "Pilih biaya mobil tanpa rincian");
-    parts.check(current.status!=="APPROVED" || req.user.role==="OWNER","Hanya owner dapat merinci transaksi yang disetujui");
-    const components=await parts.prepare(tx,current.truckId,req.body.components,current.amount);
-    parts.check(current.status==="SUBMITTED" || !components.some(p=>p.cut),"Potongan piutang harus dicatat sebelum pembayaran");
-    const updated=await tx.expense.update({where:{id:current.id},data:{components}});
-    await parts.claim(tx,updated);
-    return components;
-  },serial);
-  res.json({components:result});
-});
-
-router.get("/review-print",authRequired,async(req,res)=>{
-  if (!ensureRole(req,res)) return;
-  const {day,month,truckId}=req.query;
-  parts.check(truckId ? !day && typeof month==="string" : typeof day==="string" && !month, "Pilih satu jenis laporan");
-  const start=parseExpenseDate(day);
-  const period=truckId && /^\d{4}-\d{2}$/.test(month)?expenseMonthRange(month):
-    !truckId && start?{gte:start,lt:new Date(start.getTime()+86400000)}:null;
-  parts.check(period && (!truckId || typeof truckId==="string"),"Pilih tanggal atau mobil dan bulan");
-  const review=truckId?await parts.history(prisma,truckId):null;
-  const truck={select:{plateNumber:true,driverUser:{select:{name:true}}}};
-  const items=await prisma.expense.findMany({
-    where:{expenseDate:period,...(truckId?parts.truckWhere(truckId):{})},
-    include:{truck,trip:{include:{truck,driverUser:{select:{name:true}}}}},
-    orderBy:[{expenseDate:"asc"},{createdAt:"asc"}]
-  });
-  sendPrintable(res,reviewHtml(items,{...period,month},review,{category:categoryLabels,method:methodLabels,status:statusLabels}));
-});
 
 // List expenses
 router.get("/", authRequired, async (req, res) => {
@@ -744,7 +675,7 @@ router.post("/", authRequired, async (req, res) => {
   if (!EXPENSE_CATEGORIES.includes(category)) {
     return res.status(400).json({ error: "Kategori pengeluaran tidak valid" });
   }
-  if (!Number.isFinite(amount) || amount < 0 || (amount === 0 && !req.body.components)) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     return res.status(400).json({ error: "Amount must be greater than 0" });
   }
   if (!reason) {
@@ -788,9 +719,9 @@ router.post("/", authRequired, async (req, res) => {
     if (!trip) {
       return res.status(404).json({ error: "Trip not found" });
     }
-    if (trip.status === "CANCELLED") {
+    if (["COMPLETED", "CANCELLED"].includes(trip.status)) {
       return res.status(400).json({
-        error: "Perjalanan sudah dibatalkan",
+        error: "Pengeluaran hanya dapat ditambahkan sebelum perjalanan diselesaikan",
       });
     }
   }
@@ -800,16 +731,11 @@ router.post("/", authRequired, async (req, res) => {
   }
 
   const created = await prisma.$transaction(async tx => {
-    let components;
-    if (req.body.components) {
-      parts.check(truckId && currency==="IDR" && !["EMPLOYEE_RECEIVABLE","FINANCE_DEBT_PAYMENT"].includes(category),"Rincian ini hanya untuk biaya mobil dalam rupiah");
-      components=await parts.prepare(tx,truckId,req.body.components,amount);
-    }
     const createdParty = category === "EMPLOYEE_RECEIVABLE" && employeeName
       ? await tx.employeeReceivableParty.create({ data: { name: employeeName, phone: employeePhone || null, createdById: req.user?.id || null } })
       : null;
     const expense = await tx.expense.create({ data: {
-      status: "SUBMITTED", components,
+      status: "SUBMITTED",
       paymentMethod,
       bankName,
       accountName,
@@ -845,9 +771,8 @@ router.post("/", authRequired, async (req, res) => {
       proofUploadedBy: { select: { id: true, name: true, email: true } },
       approvedBy: { select: { id: true, name: true, email: true } },
     } });
-    await parts.claim(tx, expense);
     return expense;
-  }, serial);
+  });
 
   let duplicateFlag = false;
   if (trip?.id && trip?.driverUserId) {
@@ -930,8 +855,6 @@ router.patch("/:id", authRequired, async (req, res) => {
     return res.status(400).json({ error: "Amount must be greater than 0" });
   }
 
-  const target=await prisma.expense.findUnique({where:{id},select:{components:true}});
-  parts.check(!target?.components,"Rincian terkunci. Hapus dan buat ulang pengajuan sebelum dibayar.");
   const updated = await prisma.expense.update({
     where: { id },
     data: {
@@ -991,7 +914,7 @@ router.post("/:id/proof", authRequired, async (req, res) => {
   }
   const updated = await prisma.$transaction(async tx => {
     const paid = await tx.expense.update({
-      where: { id, status:"SUBMITTED" },
+      where: { id },
       data: {
         proofUrl,
         proofFileName,
@@ -1015,9 +938,9 @@ router.post("/:id/proof", authRequired, async (req, res) => {
       },
     });
     const debitCode = existing.category === "EMPLOYEE_RECEIVABLE" ? SYSTEM_ACCOUNTS.AR : existing.category === "FINANCE_DEBT_PAYMENT" ? SYSTEM_ACCOUNTS.FINANCE_AP : SYSTEM_ACCOUNTS.EXPENSE;
-    await postJournal(tx, { date: paid.components ? paid.expenseDate : paid.paidAt, description: paid.reason, sourceType: "EXPENSE_PAYMENT", sourceId: paid.id, createdById: req.user.id, lines: await parts.paymentLines(tx,paid,debitCode,req.user.id) });
+    await postJournal(tx, { date: paid.paidAt, description: paid.reason, sourceType: "EXPENSE_PAYMENT", sourceId: paid.id, createdById: req.user.id, lines: [{ code: debitCode, debit: paid.amount }, { code: cashCode(paid.paymentMethod), credit: paid.amount }] });
     return paid;
-  }, serial);
+  });
 
   res.json(updated);
 });
@@ -1119,14 +1042,8 @@ router.delete("/:id", authRequired, async (req, res) => {
   const existing = await prisma.expense.findUnique({ where: { id } });
   if (!existing) return res.status(404).json({ error: "Pengeluaran tidak ditemukan" });
   if (existing.status !== "SUBMITTED") return res.status(400).json({ error: "Pengeluaran yang sudah dibayar tidak dapat dihapus" });
-  await prisma.expense.delete({ where: { id, status:"SUBMITTED" } });
+  await prisma.expense.delete({ where: { id } });
   res.json({ ok: true });
-});
-
-router.use((error,req,res,next)=>{
-  if (error.status===400) return res.status(400).json({error:error.message});
-  if (error.code==="P2034") return res.status(409).json({error:"Data berubah, muat ulang dan periksa kembali."});
-  next(error);
 });
 
 module.exports = router;
