@@ -363,3 +363,77 @@ html.erp-app .erp-content .exp-page td.exp-empty { padding: 36px 16px !important
   .exp-c-pay .exp-meta::before { content: " · "; }
   .exp-c-pay .exp-title { color: var(--x-text-2); }
 }
+
+/* Detail pengeluaran */
+html.erp-app .exp-page .ms-dialog.exp-detail {
+  --ms-dialog-w: 560px;
+  border-radius: 18px !important;
+}
+.exp-detail-body {
+  display: grid;
+  gap: 20px;
+  padding: 20px;
+  flex: none;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: #17263c;
+}
+.exp-detail-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid #cce9dc;
+  border-radius: 12px;
+  background: linear-gradient(115deg, #e9f8ef, #f6fbfa);
+  color: #166344;
+  font-size: 13px;
+  font-weight: 600;
+}
+.exp-detail-summary strong {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(23px, 5vw, 29px);
+  letter-spacing: -.035em;
+  line-height: 1.2;
+  color: #104c36;
+}
+.exp-detail-summary p {
+  flex-basis: 100%;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid #cce9dc;
+  color: #243e36;
+  font-size: 14px; font-weight: 500; line-height: 1.5;
+  white-space: pre-line;
+}
+.exp-detail-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.exp-detail-group h3 svg { color: #107847; font-size: 17px; }
+.exp-detail-group dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin: 0;
+}
+.exp-detail-group dt { font-size: 12px; color: #61728a; }
+.exp-detail-group dd { margin: 4px 0 0; font-weight: 600; }
+.exp-detail-group + .exp-detail-group, .exp-detail-notes {
+  border-top: 1px solid #e4eaf0;
+  padding-top: 16px;
+}
+.exp-detail-notes div { margin-top: 6px; white-space: pre-wrap; line-height: 1.5; }
+@media (max-width: 480px) {
+  .exp-detail-body { padding: 15px; gap: 16px; }
+  .exp-detail-group dl { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .exp-detail-group dl > div { display: flex; justify-content: space-between; gap: 12px; }
+  .exp-detail-group dt { flex-shrink: 0; }
+  .exp-detail-group dd { text-align: right; margin: 0; }
+}

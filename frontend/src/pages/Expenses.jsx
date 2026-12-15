@@ -754,6 +754,12 @@ export default function Expenses() {
   const statusLabel = (status) => status === "APPROVED" ? "Disetujui" : status === "PAID" ? "Dibayar" : "Diajukan";
   const totalAmount = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
+  const trip = detailItem?.trip;
+  const route = [trip?.order?.fromText || trip?.fromText, trip?.order?.toText || trip?.toText].filter(Boolean).join(" → ");
+  const detailDate = value => value && new Date(value).toLocaleDateString("id-ID", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "long", year: "numeric",
+  });
+
   return (
     <div className="exp-page">
       <header className="exp-head">
@@ -1301,102 +1307,47 @@ export default function Expenses() {
 
       {detailOpen && detailItem && (
         <div className="ms-dialog-overlay" style={s.modalOverlay} onClick={() => setDetailOpen(false)}>
-          <div className="ms-dialog" style={s.modalCard} onClick={(e) => e.stopPropagation()}>
-            <div className="ms-dialog-head" style={s.modalHeader}>
-              <div style={s.modalTitle}>Detail Pengeluaran</div>
-              <button style={s.closeBtn} onClick={() => setDetailOpen(false)} aria-label="Close">
-                ✕
-              </button>
-            </div>
-            <div style={s.detailGrid}>
-              <div>
-                <div style={s.detailLabel}>Tanggal Pengeluaran</div>
-                <div style={s.detailValue}>{new Date(detailItem.expenseDate || detailItem.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" })}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Perjalanan</div>
-                <div style={s.detailValue}>{detailItem.trip?.id || "-"}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Indikasi Duplikat</div>
-                <div style={s.detailValue}>{detailItem.duplicateFlag ? "Yes" : "No"}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Rute</div>
-                <div style={s.detailValue}>
-                  {(detailItem.trip?.order?.fromText || detailItem.trip?.fromText || "-") +
-                    " → " +
-                    (detailItem.trip?.order?.toText || detailItem.trip?.toText || "-")}
-                </div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Pengemudi</div>
-                <div style={s.detailValue}>
-                  {detailItem.trip?.driverUser?.name || detailItem.trip?.driverNameSnap || "-"}
-                </div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Kendaraan</div>
-                <div style={s.detailValue}>
-                  {detailItem.trip?.truck?.plateNumber || detailItem.trip?.plateNumberSnap || detailItem.truck?.plateNumber || "-"}
-                </div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Kategori</div>
-                <div style={s.detailValue}>{EXPENSE_CATEGORIES[detailItem.category] || "Lainnya"}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Alasan</div>
-                <div style={s.detailValue}>{detailItem.reason || "-"}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Jumlah</div>
-                <div style={s.detailValue}>
-                  {new Intl.NumberFormat(undefined, {
-                    style: "currency",
-                    currency: detailItem.currency || "IDR",
-                    maximumFractionDigits: 0,
-                  }).format(detailItem.amount || 0)}
-                </div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Status</div>
-                <div style={s.detailValue}>{detailItem.status || "SUBMITTED"}</div>
-              </div>
-              {detailItem.status === "APPROVED" ? (
+          <div className="ms-dialog exp-detail" role="dialog" aria-modal="true" aria-labelledby="exp-detail-title" onClick={e => e.stopPropagation()}>
+            <header className="ms-dialog-head">
+              <div className="expense-modal-heading">
+                <span className="expense-modal-icon"><FiFileText /></span>
                 <div>
-                  <div style={s.detailLabel}>Disetujui oleh</div>
-                  <div style={s.detailValue}>{detailItem.approvedBy?.name || "-"}</div>
+                  <h2 id="exp-detail-title">Detail Pengeluaran</h2>
+                  <p>{detailDate(detailItem.expenseDate || detailItem.createdAt)}</p>
                 </div>
-              ) : null}
-              <div>
-                <div style={s.detailLabel}>Metode Pembayaran</div>
-                <div style={s.detailValue}>{detailItem.paymentMethod || "-"}</div>
               </div>
-              <div>
-                <div style={s.detailLabel}>Bank</div>
-                <div style={s.detailValue}>{detailItem.bankName || "-"}</div>
+              <button type="button" style={s.closeBtn} onClick={() => setDetailOpen(false)} aria-label="Tutup"><FiX /></button>
+            </header>
+            <div className="exp-detail-body">
+              <div className="exp-detail-summary">
+                <div>
+                  <span>{EXPENSE_CATEGORIES[detailItem.category] || "Lainnya"}</span>
+                  <strong>{money(detailItem.amount, detailItem.currency)}</strong>
+                </div>
+                <span className={`exp-pill is-${detailItem.status === "APPROVED" ? "approved" : detailItem.status === "PAID" ? "paid" : "submitted"}`}>{statusLabel(detailItem.status)}</span>
+                {detailItem.reason && <p>{detailItem.reason}</p>}
               </div>
-              <div>
-                <div style={s.detailLabel}>Nama Rekening</div>
-                <div style={s.detailValue}>{detailItem.accountName || "-"}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Nomor Rekening</div>
-                <div style={s.detailValue}>{detailItem.accountNumber || "-"}</div>
-              </div>
-              {detailItem.paymentMethod === "GIRO" && <><div><div style={s.detailLabel}>Tanggal Terbit Giro</div><div style={s.detailValue}>{detailItem.giroIssuedAt ? new Date(detailItem.giroIssuedAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta"}) : "-"}</div></div><div><div style={s.detailLabel}>Jatuh Tempo Giro</div><div style={s.detailValue}>{detailItem.giroDueAt ? new Date(detailItem.giroDueAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta"}) : "-"}</div></div></>}
-              <div>
-                <div style={s.detailLabel}>Klien</div>
-                <div style={s.detailValue}>{detailItem.clientName || "-"}</div>
-              </div>
-              <div>
-                <div style={s.detailLabel}>Catatan</div>
-                <div style={s.detailValue}>{detailItem.notes || "-"}</div>
-              </div>
+              <ExpenseDetailGroup title="Pembayaran" icon={<FiCreditCard />} fields={[
+                ["Metode", detailItem.paymentMethod && paymentLabel(detailItem.paymentMethod)],
+                ["Bank", detailItem.bankName],
+                ["Nama rekening", detailItem.accountName],
+                ["Nomor rekening", detailItem.accountNumber],
+                ["Tanggal terbit giro", detailItem.paymentMethod === "GIRO" && detailDate(detailItem.giroIssuedAt)],
+                ["Jatuh tempo giro", detailItem.paymentMethod === "GIRO" && detailDate(detailItem.giroDueAt)],
+                ["Disetujui oleh", detailItem.status === "APPROVED" && detailItem.approvedBy?.name],
+                ["Indikasi duplikat", detailItem.duplicateFlag ? <span className="exp-pill is-duplicate">Ya</span> : "Tidak"],
+              ]} />
+              <ExpenseDetailGroup title="Kendaraan dan perjalanan" icon={<FiTruck />} fields={[
+                ["Kendaraan", trip?.truck?.plateNumber || trip?.plateNumberSnap || detailItem.truck?.plateNumber],
+                ["Pengemudi", trip?.driverUser?.name || trip?.driverNameSnap],
+                ["Perjalanan", trip?.id],
+                ["Rute", route],
+                ["Klien", detailItem.clientName],
+              ]} />
+              {detailItem.notes && <div className="exp-detail-notes"><b>Catatan</b><div>{detailItem.notes}</div></div>}
               {detailItem.duplicateFlag && Array.isArray(detailItem.duplicates) ? (
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <div style={s.detailLabel}>Duplikat Dengan</div>
+                  <b>Transaksi serupa</b>
                   <div style={s.dupList}>
                     {detailItem.duplicates.map((d) => (
                       <div key={d.id} style={s.dupItem}>
@@ -1427,6 +1378,21 @@ export default function Expenses() {
         </div>
       )}
     </div>
+  );
+}
+
+function ExpenseDetailGroup({ title, icon, fields }) {
+  const visible = fields.filter(([, value]) => value && value !== "-");
+  if (!visible.length) return null;
+  return (
+    <section className="exp-detail-group">
+      <h3>{icon}{title}</h3>
+      <dl>
+        {visible.map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -1751,26 +1717,6 @@ function makeStyles(isMobile) {
       fontSize: 18,
       fontWeight: 600,
       color: BRAND.text,
-    },
-    detailGrid: {
-      display: "grid",
-      gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
-      gap: 16,
-      padding: 16,
-    },
-    detailLabel: {
-      fontSize: 12,
-      color: BRAND.textMuted,
-      textTransform: "none",
-      letterSpacing: "0.4px",
-      marginBottom: 4,
-    },
-    detailValue: {
-      fontSize: 14,
-      color: BRAND.text,
-      fontWeight: 600,
-      lineHeight: 1.4,
-      wordBreak: "break-word",
     },
     dupList: {
       display: "grid",
