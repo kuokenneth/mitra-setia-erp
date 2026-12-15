@@ -264,12 +264,12 @@ html.erp-app .erp-content .exp-page .exp-c-amount { color: var(--x-text); font-s
 .exp-proof img { display: block; border: 1px solid var(--x-line); }
 
 /* date groups */
-html.erp-app .erp-content .exp-page .exp-date-row td { padding: 0 !important; border-bottom: 1px solid var(--x-line-soft) !important; background: var(--x-head) !important; }
+html.erp-app .erp-content .exp-page .exp-date-row td { padding: 0 !important; border-bottom: 1px solid #bce8cf !important; background: #dcfce7 !important; }
 .exp-date { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; }
-.exp-date > span { display: flex; align-items: center; gap: 8px; color: var(--x-muted); }
-.exp-date strong { color: var(--x-text); font-size: 13px; font-weight: 600; }
-.exp-date small { padding: 0 7px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--x-line); color: var(--x-muted); font-size: 11.5px; line-height: 19px; }
-.exp-date b { color: var(--x-text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.exp-date > span { display: flex; align-items: center; gap: 8px; color: #15803d; }
+.exp-date strong { color: #14532d; font-size: 13px; font-weight: 600; }
+.exp-date small { padding: 0 7px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px #bce8cf; color: #166534; font-size: 11.5px; line-height: 19px; }
+.exp-date b { color: #166534; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 html.erp-app .erp-content .exp-page .exp-table tbody tr:last-child td { border-bottom: 0 !important; }
 
 .exp-empty { text-align: center; }

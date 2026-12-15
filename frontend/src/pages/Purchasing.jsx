@@ -25,6 +25,22 @@ const giroDueLabel = payment => payment.giroDueAt && ` · Jatuh tempo ${new Date
 const receiptDateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
 });
+// GR-YYYY-DD/MM-NNNN records entry order even for backdated receipts.
+function receiptEntryOrder(number) {
+  const match = /^GR-(\d{4})-(\d{2})\/(\d{2})-(\d+)$/.exec(number);
+  if (!match) return "";
+  const [, year, day, month, sequence] = match;
+  return year + month + day + sequence.padStart(10, "0");
+}
+
+function compareReceipts(a, b) {
+  const dateA = receiptDateFormat.format(new Date(a.receivedAt));
+  const dateB = receiptDateFormat.format(new Date(b.receivedAt));
+  return dateB.localeCompare(dateA)
+    || receiptEntryOrder(b.number).localeCompare(receiptEntryOrder(a.number))
+    || b.id.localeCompare(a.id);
+}
+
 const emptyReceiptFilters = { from: "", to: "", supplierId: "" };
 const localDateKey = value => {
   const date = new Date(value);
@@ -1018,6 +1034,7 @@ export default function Purchasing() {
     groups.set(key, group);
     return groups;
   }, new Map()).values()];
+  for (const group of receiptGroups) group.entries.sort((a, b) => compareReceipts(a.gr, b.gr));
   const receiptBucket = group => {
     const activeItems = group.entries.flatMap(({gr})=>gr.items.filter(isActiveReceiptItem));
     return activeItems.length > 0 && activeItems.every(isReceiptItemFullyBilled) ? "COMPLETED" : "PROCESSING";
@@ -1044,11 +1061,7 @@ export default function Purchasing() {
       gr.number, gr.deliveryNote, gr.notes, gr.location?.name, po.number, po.supplier?.name,
       gr.items.filter(isActiveReceiptItem).map(item => [item.purchaseOrderItem?.item?.name, item.purchaseOrderItem?.item?.sku]),
     ])))
-    .sort((a, b) => {
-      const dateA = Date.parse(firstActiveReceipt(a).gr.receivedAt) || 0;
-      const dateB = Date.parse(firstActiveReceipt(b).gr.receivedAt) || 0;
-      return dateB - dateA || a.key.localeCompare(b.key);
-    });
+    .sort((a, b) => compareReceipts(firstActiveReceipt(a).gr, firstActiveReceipt(b).gr));
   const pendingRepairOrders = data.orders.filter(po=>["SENT_TO_SUPPLIER","PARTIALLY_RECEIVED"].includes(po.status)&&po.items.some(item=>(item.tireRetreadId||item.partRepairId)&&item.receivedQty<item.qty)&&matchesQuery([po.number,po.supplier?.name,po.request?.number,po.items.map(item=>[item.item?.name,item.item?.sku,item.tireRetread?.stockUnit?.serialNumber,item.partRepair?.stockUnit?.serialNumber])]));
   const repairBucket = row => row.status === "COMPLETED" ? "COMPLETED" : "PROCESSING";
   const filteredRepairReceipts = (data.nonSerializedRepairQueue || []).filter(row=>statusMatches(repairBucket(row))&&matchesQuery([row.item?.sku,row.item?.name,row.maintenance?.number,row.maintenance?.title,row.maintenance?.truck?.plateNumber,row.status,row.note]));
