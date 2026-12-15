@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { FiCamera, FiPackage, FiPlus, FiUploadCloud, FiX } from "react-icons/fi";
 import { api, openPrintDocument, uploadFiles } from "../api";
+import { prepareBossProof } from "./bossPurchaseProof";
 import { ProtectedImage } from "../components/ProtectedFile";
 import { useLiveRefresh } from "../liveUpdates";
 import { confirmDialog } from "../ui/dialogService";
@@ -37,6 +38,8 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
   const owner = user?.role === "OWNER";
   const allowed = owner || ["ADMIN", "SPAREPART_ADMIN"].includes(user?.role);
   const fileInput = useRef(null);
+  const photoTask = useRef(null);
+  const [stage, setStage] = useState("");
   const [open, setOpen] = useState(false);
   const [selectedEntryId, setSelectedEntryId] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -85,6 +88,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
   }
 
   function start() {
+    photoTask.current = null;
     setOpen(true);
     setSelectedEntryId(null);
     setForm({ locationId: data.locations[0]?.id || "", supplierId: "", receivedDate: today(), deliveryNote: "", notes: "", photo: null, items: [newLine()] });
@@ -106,12 +110,16 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
 
   function selectPhoto(event) {
     const photo = event.target.files?.[0];
-    if (photo) setForm(current => ({ ...current, photo }));
+    if (photo) {
+      photoTask.current = { prepared: prepareBossProof(photo) };
+      setForm(current => ({ ...current, photo }));
+    }
     event.target.value = "";
   }
 
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -123,15 +131,44 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
         itemId, qty: Number(qty), unitPrice: Number(unitPrice), discountBps: Math.round(Number(discount) * 100),
         serials: serials.split("\n").map(value => value.trim()).filter(Boolean),
       }));
-      const [proof] = await uploadFiles([form.photo]);
+      const task = photoTask.current;
+      if (!task.proof) {
+        setStage("Menyiapkan foto…");
+        const file = await task.prepared;
+        setStage("Mengunggah foto 0%");
+        const [uploaded] = await uploadFiles([file], {
+          timeoutMs: 120000,
+          onProgress: percent => setStage(`Mengunggah foto ${percent}%`),
+          onSent: () => setStage("Menunggu konfirmasi foto…"),
+        });
+        if (!uploaded?.url) throw new Error("Foto belum tersimpan. Coba unggah kembali.");
+        task.proof = uploaded;
+      }
+      const proof = task.proof;
       const { supplierId, locationId, deliveryNote, receivedDate, notes } = form;
-      const { entry } = await api("/purchasing/boss-purchases", { method: "POST", body: JSON.stringify({ supplierId, locationId, deliveryNote, receivedDate, notes, items, proof }) });
+      let entry;
+      if (task.attempted) {
+        setStage("Memeriksa pengajuan…");
+        const result = await api("/purchasing/boss-purchases", { signal: AbortSignal.timeout(20000) });
+        entry = result.entries.find(row => row.payload.proof?.url === proof.url);
+      }
+      if (!entry) {
+        setStage("Menyimpan pesanan…");
+        task.attempted = true;
+        const result = await api("/purchasing/boss-purchases", {
+          method: "POST", signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({ supplierId, locationId, deliveryNote, receivedDate, notes, items, proof }),
+        });
+        entry = result.entry;
+      }
+      photoTask.current = null;
       setEntries(current => [entry, ...current.filter(row => row.id !== entry.id)]);
       setOpen(false);
       onSubmitted();
     } catch (err) {
-      setError(err.message);
+      setError(err.name === "TimeoutError" ? "Server belum merespons. Ajukan lagi untuk memeriksa apakah pesanan sudah tersimpan." : err.message);
     } finally {
+      setStage("");
       setBusy(false);
     }
   }
@@ -288,7 +325,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
             <strong style={{textAlign:"right"}}>Total setelah diskon {money(form.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)), 0))}</strong>
             <label>Catatan<textarea value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
           </div>
-          <footer className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy}>{busy ? "Mengirim…" : "Ajukan ke Owner"}</button></footer>
+          <footer className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy}>{busy ? stage || "Mengirim…" : "Ajukan ke Owner"}</button></footer>
         </> : <>
           <div className="po-form-body">
             {error && <div className="form-error" role="alert">{error}</div>}

@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const SEND_TIMEOUT_MS = 8000;
 const jwt = require("jsonwebtoken");
@@ -78,9 +79,18 @@ async function inlineProofAttachment(proof) {
   };
 }
 
-async function sendOwnerEmail({ event, title, details, path, actionLabel, proof }) {
+// Match Kenneth's configured notification address regardless of recipient order.
+// Never fall back to broadcasting supplier payment details to all owners.
+function kennethRecipient() {
+  const digest = "e1a508f4ad933d2b2a71a2d063e8448df327e7fec222d5e086a5806eadbfc974";
+  return recipients().find(address => createHash("sha256").update(address).digest("hex") === digest);
+}
+
+async function sendOwnerEmail({ event, title, details, path, actionLabel, proof, kennethOnly = false }) {
   if (!emailOwnerConfigured()) return { sent: false, reason: "disabled" };
 
+  const targets = kennethOnly ? [kennethRecipient()].filter(Boolean) : recipients();
+  if (!targets.length) throw new Error("Email notifikasi Kenneth belum dikonfigurasi");
   const link = frontendLink(path);
   const proofData = await inlineProofAttachment(proof).catch(error => {
     console.error("Email inline proof failed:", error.message);
@@ -112,7 +122,7 @@ async function sendOwnerEmail({ event, title, details, path, actionLabel, proof 
             <p style="font-size:11px;color:#849087;text-align:center">Email otomatis dari Mitra Setia ERP.</p>
           </div>`,
       };
-    const deliveries = await Promise.all(recipients().map(async recipient => {
+    const deliveries = await Promise.all(targets.map(async recipient => {
       const response = await fetch(RESEND_ENDPOINT, {
         method: "POST",
         signal: controller.signal,

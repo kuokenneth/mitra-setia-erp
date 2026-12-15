@@ -25,7 +25,7 @@ describe('supplier request bank statement date', () => {
       findUnique: async args => args.include ? { ...state, supplierBill: { supplier: { name: 'Test supplier' }, invoiceNumber: 'TEST', receipts: [], repairItems: [] } } : { ...state },
       updateMany: async ({ where, data }) => { if (where.status !== state.status) return { count: 0 }; state = { ...state, ...data }; writes++; return { count: 1 }; },
     },
-    supplierBill: { findUnique: async () => ({ id: 'bill', status: 'OPEN', amount: 1262250, payments: submittedPayments.length ? submittedPayments.map(row => row.id === state.id ? state : row) : writes ? [state] : [] }), update: async ({ data }) => { billStatus = data.status; } },
+    supplierBill: { findUnique: async () => ({ id: 'bill', supplier: { name: 'Test supplier' }, invoiceNumber: 'TEST', status: 'OPEN', amount: 1262250, payments: submittedPayments.length ? submittedPayments.map(row => row.id === state.id ? state : row) : writes ? [state] : [] }), update: async ({ data }) => { billStatus = data.status; } },
     expense: { findFirst: async () => null, create: async ({ data }) => { expense = data; return data; } },
   };
   beforeEach(() => { state = { id: 'pay', number: 'PAY-TEST', amount: 1262250, status: 'WAITING_PAYMENT_APPROVAL', method: 'BANK_TRANSFER', supplierBillId: 'bill', createdById: 'staff' }; journal = null; expense = null; writes = 0; submittedPayments = []; billStatus = null; });

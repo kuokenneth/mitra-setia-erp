@@ -1,3 +1,4 @@
+const { summarizeEmployeeReceivables } = require("../utils/employeeReceivables");
 const { invoiceDate, receiptDate } = require("../utils/invoiceDate");
 const express = require("express");
 const ExcelJS = require("exceljs");
@@ -220,32 +221,6 @@ function billingWeight(plannedKg, actualKg, tolerancePercent) {
   return { planned, actual, loss, tolerance, toleranceWeight, claimableLoss, withinTolerance, billable: Math.max(0, planned - claimableLoss) };
 }
 
-function summarizeEmployeeReceivables(expenses, payments, includeSettled = false) {
-  const groups = new Map();
-  for (const expense of expenses) {
-    const employee = expense.employee
-      ? { ...expense.employee, kind: "USER" }
-      : expense.employeeParty ? { ...expense.employeeParty, email: null, kind: "PARTY" } : null;
-    if (!employee) continue;
-    const key = `${employee.kind}:${employee.id}`;
-    const group = groups.get(key) || { employee, total: 0, paid: 0, balance: 0, expenses: [], payments: [] };
-    group.total += Number(expense.amount || 0);
-    group.expenses.push(expense);
-    groups.set(key, group);
-  }
-  for (const payment of payments) {
-    const key = payment.employeeId ? `USER:${payment.employeeId}` : payment.employeePartyId ? `PARTY:${payment.employeePartyId}` : "";
-    const group = groups.get(key);
-    if (!group) continue;
-    group.paid += Number(payment.amount || 0);
-    group.payments.push(payment);
-  }
-  return [...groups.values()]
-    .map(group => ({ ...group, balance: Math.max(0, group.total - group.paid) }))
-    .filter(group => includeSettled || group.balance > 0)
-    .sort((a, b) => (a.employee?.name || a.employee?.email || "").localeCompare(b.employee?.name || b.employee?.email || "", "id"));
-}
-
 function employeeReceivableQueries(debtor) {
   const where = debtor ?? { OR: [{ employeeId: { not: null } }, { employeePartyId: { not: null } }] };
   const people = {
@@ -285,7 +260,7 @@ router.get("/employee-debtors/:kind/:id/print", async (req, res) => {
   if (!["USER", "PARTY"].includes(kind)) return res.status(400).json({ error: "Jenis karyawan tidak valid" });
   const debtor = kind === "PARTY" ? { employeePartyId: id } : { employeeId: id };
   const [expenses, payments] = await Promise.all(employeeReceivableQueries(debtor));
-  const group = summarizeEmployeeReceivables(expenses, payments, true)
+  const group = summarizeEmployeeReceivables(expenses, payments)
     .find(row => row.employee.kind === kind && row.employee.id === id);
   if (!group) return res.status(404).json({ error: "Piutang karyawan tidak ditemukan" });
 
@@ -395,7 +370,7 @@ async function saveEmployeeReceivablePayment(req, res, kind, debtorId) {
       const payment = await tx.employeeReceivablePayment.create({ data: { number, employeeId: kind === "USER" ? employee.id : null, employeePartyId: kind === "PARTY" ? employee.id : null, amount: paymentAmount, method, reference: req.body.reference?.trim() || null, notes: req.body.notes?.trim() || null, receivedAt, createdById: req.user.id } });
       await postJournal(tx, { date: payment.receivedAt, description: `Pembayaran piutang karyawan ${employee.name || employee.email}`, sourceType: "EMPLOYEE_RECEIVABLE_PAYMENT", sourceId: payment.id, createdById: req.user.id, lines: [{ code: cashCode(payment.method), debit: payment.amount }, { code: SYSTEM_ACCOUNTS.AR, credit: payment.amount }] });
       return payment;
-    });
+    }, { isolationLevel: "Serializable" });
     res.status(201).json({ ok: true, payment: result });
   } catch (error) { res.status(400).json({ error: error.message || "Gagal mencatat pembayaran piutang karyawan" }); }
 }
@@ -429,6 +404,7 @@ router.get("/employee-payments/:id/voucher-print", async (req, res) => {
     include: { employee: { select: { name: true, email: true } }, employeeParty: { select: { name: true, phone: true } }, createdBy: { select: { name: true } } },
   });
   if (!payment) return res.status(404).send("Penerimaan kas tidak ditemukan");
+  if (payment.number.startsWith("GAJI-")) return res.status(400).send("Potongan gaji nonkas tidak memiliki bukti penerimaan kas");
   const employeeName = payment.employee?.name || payment.employee?.email || payment.employeeParty?.name || "-";
   const method = payment.method === "CASH" ? "Tunai" : payment.method === "BANK_TRANSFER" ? "Transfer bank" : "Lainnya";
   sendPrintable(res, cashVoucherHtml({ type: "IN", number: payment.number, date: payment.receivedAt, party: employeeName, amount: payment.amount, purpose: "Pembayaran piutang karyawan", method, notes: [payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [employeeName, payment.createdBy?.name, payment.createdBy?.name, ""] }));
@@ -452,7 +428,7 @@ router.get("/cash-receipts/vouchers-print", async (req, res) => {
     const methodLabel = method => method === "CASH" ? "Tunai" : method === "BANK_TRANSFER" ? "Transfer bank" : "Lainnya";
     const vouchers = [
       ...customerPayments.map(payment => { const pph = paymentPph23(payment.invoice, payment); const net = Math.max(0, payment.amount - pph - payment.claimAmount - payment.adminFee); const detail = [`Dibayar: ${money(payment.amount)}`, pph && `PPh 23: -${money(pph)}`, payment.claimAmount && `Klaim: -${money(payment.claimAmount)}`, payment.adminFee && `Biaya admin: -${money(payment.adminFee)}`].filter(Boolean).join(" · "); return { type: "IN", number: payment.number, date: payment.receivedAt, party: payment.invoice.customerName, amount: net, purpose: `Pembayaran invoice ${payment.invoice.number}`, method: methodLabel(payment.method), notes: [detail, payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [payment.invoice.customerName, payment.createdBy?.name, payment.createdBy?.name, ""] }; }),
-      ...employeePayments.map(payment => { const name = payment.employee?.name || payment.employee?.email || payment.employeeParty?.name || "-"; return { type: "IN", number: payment.number, date: payment.receivedAt, party: name, amount: payment.amount, purpose: "Pembayaran piutang karyawan", method: methodLabel(payment.method), notes: [payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [name, payment.createdBy?.name, payment.createdBy?.name, ""] }; }),
+      ...employeePayments.filter(payment => !payment.number.startsWith("GAJI-")).map(payment => { const name = payment.employee?.name || payment.employee?.email || payment.employeeParty?.name || "-"; return { type: "IN", number: payment.number, date: payment.receivedAt, party: name, amount: payment.amount, purpose: "Pembayaran piutang karyawan", method: methodLabel(payment.method), notes: [payment.reference && `Referensi: ${payment.reference}`, payment.notes].filter(Boolean).join(" · "), signatures: [name, payment.createdBy?.name, payment.createdBy?.name, ""] }; }),
     ].sort((a, b) => new Date(a.date) - new Date(b.date));
     const period = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", month: "long", year: "numeric" }).format(start);
     sendPrintable(res, cashVoucherBatchHtml(vouchers, `Bukti Penerimaan Kas ${period}`));
@@ -485,12 +461,16 @@ router.get("/report", async (req, res) => {
     const outstanding = active.reduce((sum, item) => sum + Number(item.balance || 0), 0);
     const labels = { DRAFT: "Draft", SENT: "Belum lunas", PARTIALLY_PAID: "Dibayar sebagian", PAID: "Lunas", VOID: "Dibatalkan" };
     const sourceText = item => String(item.manualData?.receipt || "").trim() || item.order?.orderNo || (item.singleTripLines?.length ? `${item.singleTripLines.length} trip tunggal` : "") || item.singleTrip?.tripNo || (item.materialInvoices?.length ? `${item.materialInvoices.length} faktur muatan` : "") || (item.sourceType?.startsWith("MANUAL_") ? "Kwitansi belum dicatat" : "-");
+    const billingRoute = (item, from, to) => [
+      item.manualData?.fromText || from,
+      item.manualData?.toText || to,
+    ].filter(Boolean).join(" → ");
     const tripDetails = item => {
       if (item.manualLines?.length) return item.manualLines.map(line => {
         const data = line.data || {};
         return { date: data.date || data.unloadingDate, document: data.documentNo || data.reference || "Tagihan tunggal", plate: data.plateNumber || line.truck?.plateNumber, route: [data.fromText || item.manualData?.fromText, data.toText || item.manualData?.toText].filter(Boolean).join(" → "), cargo: data.cargoName, qty: line.quantity, unit: line.unit, amount: line.amount };
       });
-      if (item.singleTripLines?.length) return item.singleTripLines.map(line => ({ date: line.trip?.completedAt, document: line.trip?.dispatchLetter?.number || line.trip?.tripNo, plate: line.trip?.truck?.plateNumber || line.trip?.plateNumberSnap, route: [line.trip?.fromText, line.trip?.toText].filter(Boolean).join(" → "), cargo: line.trip?.cargoNameSnap, qty: line.billableWeightKg ?? line.actualWeightKg, unit: "KG", amount: line.amount }));
+      if (item.singleTripLines?.length) return item.singleTripLines.map(line => ({ date: line.trip?.completedAt, document: line.trip?.dispatchLetter?.number || line.trip?.tripNo, plate: line.trip?.truck?.plateNumber || line.trip?.plateNumberSnap, route: billingRoute(item, line.trip?.fromText, line.trip?.toText), cargo: line.trip?.cargoNameSnap, qty: line.billableWeightKg ?? line.actualWeightKg, unit: "KG", amount: line.amount }));
       if (item.order) {
         const entries = item.order.tripAllocations?.length
           ? item.order.tripAllocations.map(allocation => ({ trip: allocation.trip, qty: allocation.qtyActual ?? allocation.qtyPlanned, unit: allocation.unitSnap || item.order.unit }))
@@ -505,10 +485,10 @@ router.get("/report", async (req, res) => {
           const rowStart = cursorKg;
           cursorKg += rowKg;
           return cursorKg > billingFromKg + 0.000001 && rowStart < billingToKg - 0.000001;
-        }).map(entry => ({ date: entry.trip?.completedAt, document: entry.trip?.dispatchLetter?.number || entry.trip?.tripNo || item.order.deliveryOrderNo, plate: entry.trip?.truck?.plateNumber || entry.trip?.plateNumberSnap, route: [entry.trip?.fromText || item.order.fromText, entry.trip?.toText || item.order.toText].filter(Boolean).join(" → "), cargo: entry.trip?.cargoNameSnap || item.order.cargoName, qty: entry.qty, unit: entry.unit }));
+        }).map(entry => ({ date: entry.trip?.completedAt, document: entry.trip?.dispatchLetter?.number || entry.trip?.tripNo || item.order.deliveryOrderNo, plate: entry.trip?.truck?.plateNumber || entry.trip?.plateNumberSnap, route: billingRoute(item, entry.trip?.fromText || item.order.fromText, entry.trip?.toText || item.order.toText), cargo: entry.trip?.cargoNameSnap || item.order.cargoName, qty: entry.qty, unit: entry.unit }));
       }
-      if (item.singleTrip) return [{ date: item.singleTrip.completedAt, document: item.singleTrip.dispatchLetter?.number || item.singleTrip.tripNo, plate: item.singleTrip.truck?.plateNumber || item.singleTrip.plateNumberSnap, route: [item.singleTrip.fromText, item.singleTrip.toText].filter(Boolean).join(" → "), cargo: item.singleTrip.cargoNameSnap, qty: item.billableQuantity || item.deliveredQuantity, unit: "KG", amount: item.contractSubtotal }];
-      return (item.materialInvoices || []).flatMap(materialInvoice => (materialInvoice.lines || []).map(line => ({ date: materialInvoice.issuedAt, document: materialInvoice.number, plate: materialInvoice.trip?.truck?.plateNumber, route: materialInvoice.destinationLocation?.name || materialInvoice.destinationText, cargo: line.itemName, qty: line.qty, unit: line.unit, amount: line.totalAmount })));
+      if (item.singleTrip) return [{ date: item.singleTrip.completedAt, document: item.singleTrip.dispatchLetter?.number || item.singleTrip.tripNo, plate: item.singleTrip.truck?.plateNumber || item.singleTrip.plateNumberSnap, route: billingRoute(item, item.singleTrip.fromText, item.singleTrip.toText), cargo: item.singleTrip.cargoNameSnap, qty: item.billableQuantity || item.deliveredQuantity, unit: "KG", amount: item.contractSubtotal }];
+      return (item.materialInvoices || []).flatMap(materialInvoice => (materialInvoice.lines || []).map(line => ({ date: materialInvoice.issuedAt, document: materialInvoice.number, plate: materialInvoice.trip?.truck?.plateNumber, route: billingRoute(item, item.manualData?.toText && materialInvoice.trip?.fromText, materialInvoice.destinationLocation?.name || materialInvoice.destinationText), cargo: line.itemName, qty: line.qty, unit: line.unit, amount: line.totalAmount })));
     };
     const rows = items.map((item, index) => {
       const details = tripDetails(item);
@@ -718,7 +698,11 @@ router.post("/invoices", async (req, res) => {
     if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) throw new Error("Pajak harus antara 0 sampai 100 persen");
     if (!Number.isFinite(pph23Rate) || pph23Rate < 0 || pph23Rate > 100) throw new Error("PPH23 harus antara 0 sampai 100 persen");
     const claim = 0;
-    const adjustmentMeta = { receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim };
+    const adjustmentMeta = {
+      fromText: String(req.body.fromText || "").trim(),
+      toText: String(req.body.toText || "").trim(),
+      receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim,
+    };
     const adjustments = subtotal => ({ tax: Math.round(subtotal * taxRate / 100), discount: Math.round(subtotal * pph23Rate / 100), total: subtotal - Math.round(subtotal * taxRate / 100) });
     const requestedTolerance = req.body.tolerancePercent === undefined || req.body.tolerancePercent === "" ? null : Number(req.body.tolerancePercent);
     const issuedAt = invoiceDate(req.body.issuedAt);
@@ -983,8 +967,11 @@ router.get("/invoices/:id/print", async (req, res) => {
     const totalTagihan = Math.max(0, invoice.total - invoice.discount);
     const trip = invoice.singleTripLines?.[0]?.trip || invoice.singleTrip;
     const material = invoice.materialInvoices.length === 1 ? invoice.materialInvoices[0] : null;
-    const from = invoice.manualData?.fromText || invoice.order?.fromText || (invoice.singleTripLines?.length > 1 ? null : trip?.fromText) || material?.trip?.fromText;
-    const to = invoice.manualData?.toText || invoice.order?.toText || (invoice.singleTripLines?.length > 1 ? null : trip?.toText) || material?.destinationLocation?.name || material?.destinationText;
+    const routeRows = invoice.manualData?.fromText || invoice.manualData?.toText
+      ? [...tripRows, ...materialRows] : [];
+    const locations = key => [...new Set(routeRows.map(row => row[key]).filter(Boolean))].join(", ");
+    const from = invoice.manualData?.fromText || invoice.order?.fromText || locations("from") || (invoice.singleTripLines?.length > 1 ? null : trip?.fromText) || material?.trip?.fromText;
+    const to = invoice.manualData?.toText || invoice.order?.toText || locations("to") || (invoice.singleTripLines?.length > 1 ? null : trip?.toText) || material?.destinationLocation?.name || material?.destinationText;
     const cargo = invoice.order?.cargoName || (invoice.singleTripLines?.length > 1 ? null : trip?.cargoNameSnap) || (material?.lines?.length === 1 ? material.lines[0].itemName : null);
     const cover = invoiceReceiptHtml({
       number: invoice.manualData?.receipt,

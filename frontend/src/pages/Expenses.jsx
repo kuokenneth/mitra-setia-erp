@@ -1,3 +1,5 @@
+import { TruckReview, ExpenseParts, PartsForm, ExistingParts } from "./ExpenseReview";
+import { printReview } from "./printExpenseReview";
 import { filterExpenses } from "./expenseSearch";
 // src/pages/Expenses.jsx - Corporate Minimalist Design
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -138,7 +140,12 @@ export default function Expenses() {
 
   const [q, setQ] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
-  const items = useMemo(() => filterExpenses(periodItems, q), [periodItems, q]);
+  const [review,setReview] = useState(false);
+  const [reviewTruck,setReviewTruck] = useState("");
+  const [parts,setParts] = useState([]);
+  const [formError,setFormError] = useState("");
+  const truckItems = useMemo(()=>review && reviewTruck ? periodItems.filter(x=>x.truckId===reviewTruck || x.trip?.truckId===reviewTruck) : [],[periodItems,review,reviewTruck]);
+  const items = useMemo(() => filterExpenses(review?truckItems:periodItems, q), [review,truckItems,periodItems,q]);
   const total = items.length;
   const statusCounts = useMemo(() => items.reduce((counts, item) => {
     counts[item.status] = (counts[item.status] || 0) + 1;
@@ -243,6 +250,7 @@ export default function Expenses() {
   }
 
   function resetForm() {
+    setParts([]);
     setAllocationMode("GENERAL");
     setTripSearch("");
     setTruckSearch("");
@@ -272,6 +280,7 @@ export default function Expenses() {
   }
 
   function selectAllocationMode(mode) {
+    setParts([]);
     setAllocationMode(mode);
     setForm((current) => ({
       ...current,
@@ -324,7 +333,7 @@ export default function Expenses() {
       const params = new URLSearchParams();
       if (search.trim()) params.set("q", search.trim());
       const data = await api(`/trips?${params.toString()}`);
-      setTrips((data.items || []).filter((trip) => !["COMPLETED", "CANCELLED"].includes(trip.status)));
+      setTrips((data.items || []).filter((trip) => !["CANCELLED"].includes(trip.status)));
     } catch (e) {
       setErr(e.message || "Gagal memuat trips");
     } finally {
@@ -461,12 +470,14 @@ export default function Expenses() {
 
   async function onSubmit(e) {
     e.preventDefault();
+    setFormError("");
     setSubmitting(true);
     try {
       await api("/expenses", {
         method: "POST",
         body: JSON.stringify({
           expenseDate: form.expenseDate,
+          components: parts.length ? parts.map(p=>({...p,amount:Number(p.amount),cut:Number(p.cut||0)})) : undefined,
           tripId: form.tripId || undefined,
           truckId: form.truckId || undefined,
           category: form.category,
@@ -493,7 +504,7 @@ export default function Expenses() {
       loadFinanceDebts();
       setShowModal(false);
     } catch (e) {
-      setErr(e.message || "Gagal membuat expense");
+      setFormError(e.message || "Gagal membuat pengeluaran");
     } finally {
       setSubmitting(false);
     }
@@ -769,7 +780,7 @@ export default function Expenses() {
               onChange={(e) => setReportMonth(e.target.value)}
             />
             <button type="button" className={`expense-report-button ${reportBusy ? "is-busy" : ""}`} style={s.secondaryBtn} disabled={reportBusy || exportBusy} onClick={() => openMonthlyReport(false)} title="Buka laporan bulanan untuk dicetak">
-              <FiFileText /> {reportBusy ? "Menyiapkan…" : "Cetak laporan"}
+              <FiFileText /> {reportBusy ? "Menyiapkan…" : "Cetak bulanan"}
             </button>
             <details className="expense-export-menu">
               <summary className="expense-report-button" style={s.secondaryBtn} aria-label="Pilihan export Excel"><FiDownload /> {exportBusy ? "Mengunduh…" : "Export Excel"} <FiChevronDown /></summary>
@@ -792,6 +803,15 @@ export default function Expenses() {
         </ActionToolbar>
       </PageHeader>
 
+      <div className="er-tabs">
+        <button type="button" aria-pressed={!review} onClick={()=>setReview(false)}>Pengeluaran Harian</button>
+        <button type="button" aria-pressed={review} onClick={()=>{setReview(true);setMethodFilter("");setQ("")}}>Cek per Mobil</button>
+        {review&&<select aria-label="Mobil untuk diperiksa" value={reviewTruck} onChange={e=>setReviewTruck(e.target.value)}>
+          <option value="">Pilih mobil</option>
+          {expenseTrucks.map(t=><option key={t.id} value={t.id}>{t.plateNumber}</option>)}
+        </select>}
+      </div>
+      {review&&<TruckReview key={reviewTruck} truckId={reviewTruck} month={reportMonth} items={truckItems} refresh={periodItems} onError={setErr}/>}
       {/* Stats */}
       <div style={s.statsRow} className="expense-stats">
         <div style={s.statCard} className="expense-stat-card expense-stat-waiting">
@@ -824,7 +844,7 @@ export default function Expenses() {
       <div style={s.panel} className="expense-panel">
         <div className="expense-panel-heading">
           <div><div className="expense-eyebrow">Daftar transaksi</div><h2>Riwayat pengeluaran</h2></div>
-          <div className="expense-panel-heading-actions">{canApprove && pendingApprovalTotal > 0 && <button type="button" className="expense-approve-all" disabled={approveAllBusy} onClick={onApproveAll} title={`Hanya menyetujui pengeluaran pada ${expenseMonthLabel(reportMonth)}`}><FiCheckCircle /> {approveAllBusy ? "Menyetujui…" : `Setujui ${expenseMonthLabel(reportMonth)} (${pendingApprovalTotal})`}</button>}<button type="button" className="expense-print-all" disabled={!total || !reportMonth} onClick={printAllCashVouchers} title="Cetak seluruh bukti kas pada bulan yang dipilih di atas"><FiPrinter /> Cetak Semua Kas per Bulan</button><span className="expense-result-count">{total ? `${total} transaksi` : "0 transaksi"}</span></div>
+          <div className="expense-panel-heading-actions">{!review && canApprove && pendingApprovalTotal > 0 && <button type="button" className="expense-approve-all" disabled={approveAllBusy} onClick={onApproveAll} title={`Hanya menyetujui pengeluaran pada ${expenseMonthLabel(reportMonth)}`}><FiCheckCircle /> {approveAllBusy ? "Menyetujui…" : `Setujui ${expenseMonthLabel(reportMonth)} (${pendingApprovalTotal})`}</button>}<button type="button" hidden={review} className="expense-print-all" disabled={!total || !reportMonth} onClick={printAllCashVouchers} title="Cetak seluruh bukti kas pada bulan yang dipilih di atas"><FiPrinter /> Cetak Semua Kas per Bulan</button><span className="expense-result-count">{total ? `${total} transaksi` : "0 transaksi"}</span></div>
         </div>
         {/* Filters */}
         <div style={s.filtersRow} className="expense-filters">
@@ -874,10 +894,10 @@ export default function Expenses() {
                 const dateGroup = expenseDateGroups.get(dateKey);
                 return (
                 <Fragment key={x.id}>
-                {dateGroup?.firstIndex === index ? <tr key={`date-${dateKey}`} className="expense-date-group-row"><td colSpan={7}><div className="expense-date-group-content"><div className="expense-date"><FiCalendar /><strong>{(x.expenseDate || x.createdAt) ? new Date(x.expenseDate || x.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "long", year: "numeric" }) : "-"}</strong></div><span>{dateGroup.count} transaksi</span><b>{new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(dateGroup.total)}</b></div></td></tr> : null}
+                {dateGroup?.firstIndex === index ? <tr key={`date-${dateKey}`} className="expense-date-group-row"><td colSpan={7}><div className="expense-date-group-content"><div className="expense-date"><FiCalendar /><strong>{(x.expenseDate || x.createdAt) ? new Date(x.expenseDate || x.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "long", year: "numeric" }) : "-"}</strong></div><span>{dateGroup.count} transaksi</span>{!review&&<button type="button" className="er-print" title="Cetak seluruh transaksi tanggal ini tanpa filter" onClick={()=>printReview({day:dateKey},setErr)}>Cetak harian</button>}<b>{new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(dateGroup.total)}</b></div></td></tr> : null}
                 <tr key={x.id} style={s.rowClickable} onClick={() => openDetail(x)}>
                   <td style={s.td} className="expense-date-spacer" aria-hidden="true"></td>
-                  <td style={s.td}><div className="expense-row-title">{x.reason || "Tanpa keterangan"}</div><div className="expense-row-meta">{EXPENSE_CATEGORIES[x.category] || "Lainnya"}{x.employee?.name ? ` · ${x.employee.name}` : x.employeeParty?.name ? ` · ${x.employeeParty.name}` : x.financeDebt ? ` · ${x.financeDebt.leasingName}` : x.clientName ? ` · ${x.clientName}` : ""}</div></td>
+                  <td style={s.td}><div className="expense-row-title">{x.reason || "Tanpa keterangan"}</div><div className="expense-row-meta">{EXPENSE_CATEGORIES[x.category] || "Lainnya"}{x.employee?.name ? ` · ${x.employee.name}` : x.employeeParty?.name ? ` · ${x.employeeParty.name}` : x.financeDebt ? ` · ${x.financeDebt.leasingName}` : x.clientName ? ` · ${x.clientName}` : ""}</div>{x.components?.length>0&&<small>{x.components.map(p=>p.label).join(" + ")}</small>}</td>
                   <td style={s.td}><div className="expense-allocation"><span><FiTruck /></span><div><strong>{x.allocationLabel || x.trip?.truck?.plateNumber || x.truck?.plateNumber || "Umum"}</strong><small>{x.allocationLabel ? "Pembayaran gabungan armada dan persediaan" : x.trip?.driverUser?.name || x.trip?.driverNameSnap || x.truck?.driverUser?.name || (x.trip ? "Tanpa nama pengemudi" : x.truck ? "Tanpa nama pengemudi" : "Operasional umum")}</small>{!x.allocationLabel && x.trip ? <small>{x.trip.order?.orderNo || "Perjalanan"}</small> : !x.allocationLabel && x.truck ? <small>Biaya armada</small> : null}</div></div></td>
                   <td style={s.td}><div className="expense-row-title">{x.paymentMethod === "BANK_TRANSFER" ? "Transfer bank" : x.paymentMethod === "CASH" ? "Tunai" : x.paymentMethod === "GIRO" ? "Giro" : "Lainnya"}</div><div className="expense-row-meta">{x.bankName || "—"}</div>{["BANK_TRANSFER","GIRO"].includes(x.paymentMethod) ? <div className="expense-row-meta">{x.paymentMethod === "GIRO" ? `No. ${x.accountNumber || "-"} · ${x.accountName || "Penerima belum diisi"}` : `a.n. ${x.accountName || "Nama rekening belum diisi"}`}</div> : null}</td>
                   <td style={s.tdStrong} className="expense-currency-cell">{new Intl.NumberFormat("id-ID", { style: "currency", currency: x.currency || "IDR", maximumFractionDigits: 0 }).format(x.amount || 0)}</td>
@@ -1076,7 +1096,7 @@ export default function Expenses() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 8 }}>
                     <div>
                       <label style={{ ...s.label, marginBottom: 3 }}>Pilih perjalanan</label>
-                      <div style={{ color: BRAND.textMuted, fontSize: 11 }}>Trip dapat dipilih sampai status Tiba; trip Selesai tidak ditampilkan.</div>
+                      <div style={{ color: BRAND.textMuted, fontSize: 11 }}>Trip selesai juga bisa dipilih untuk pencatatan susulan.</div>
                     </div>
                     <button type="button" onClick={openEmptyReturn} style={{ ...s.secondaryBtn, padding: "9px 13px", whiteSpace: "nowrap" }}>
                       + Kembali kosong
@@ -1137,7 +1157,7 @@ export default function Expenses() {
                   {selectedExpenseTruck ? <div className="expense-truck-selected">
                     <i><FiTruck /></i>
                     <div><strong>{selectedExpenseTruck.plateNumber}</strong><span>{[selectedExpenseTruck.brand, selectedExpenseTruck.model].filter(Boolean).join(" ") || "Armada"}</span></div>
-                    <button type="button" onClick={() => { setForm((current) => ({ ...current, truckId: "" })); setTruckSearch(""); }}><FiX /> Ganti</button>
+                    <button type="button" onClick={() => { setForm((current) => ({ ...current, truckId: "" })); setTruckSearch(""); setParts([]); }}><FiX /> Ganti</button>
                   </div> : <>
                     <div className="expense-truck-search"><FiSearch /><input
                       autoFocus
@@ -1239,6 +1259,7 @@ export default function Expenses() {
                   />
                 </div>
 
+                {form.truckId&&<PartsForm truckId={form.truckId} category={form.category} parts={parts} setParts={setParts} amount={form.amount} setAmount={v=>onChangeForm("amount",v)}/>}
                 <div className="expense-form-section-title"><span>03</span><div><strong>Rincian pengeluaran</strong><small>Berikan kategori dan keterangan agar mudah ditelusuri.</small></div></div>
                 <div>
                   <label style={s.label}>Kategori Pengeluaran</label>
@@ -1309,7 +1330,7 @@ export default function Expenses() {
                 </div>
               </div>
               <div style={s.formActions} className="expense-create-actions">
-                <div className="expense-submit-note"><FiCheckCircle /> Disimpan sebagai pengajuan pengeluaran</div>
+                <div className="expense-submit-note">{formError?<span role="alert">{formError}</span>:<><FiCheckCircle /> Disimpan sebagai pengajuan pengeluaran</>}</div>
                 <button style={s.secondaryBtn} type="button" onClick={() => setShowModal(false)}>Batal</button>
                 <button style={s.primaryBtn} disabled={submitting}>
                   {submitting ? "Menyimpan..." : "Simpan pengeluaran"}
@@ -1329,6 +1350,14 @@ export default function Expenses() {
                 ✕
               </button>
             </div>
+            <ExpenseParts parts={detailItem.components}/>
+            {detailItem.truckId && !detailItem.components && detailItem.currency==="IDR" &&
+              !["EMPLOYEE_RECEIVABLE","FINANCE_DEBT_PAYMENT"].includes(detailItem.category) &&
+              (canApprove || detailItem.status!=="APPROVED") &&
+              <ExistingParts key={detailItem.id} item={detailItem} onSaved={result=>{
+                updateRow(detailItem.id,result);
+                setDetailItem({...detailItem,...result});
+              }}/>}
             <div style={s.detailGrid}>
               <div>
                 <div style={s.detailLabel}>Tanggal Pengeluaran</div>
@@ -1353,7 +1382,7 @@ export default function Expenses() {
               <div>
                 <div style={s.detailLabel}>Pengemudi</div>
                 <div style={s.detailValue}>
-                  {detailItem.trip?.driverUser?.name || detailItem.trip?.driverNameSnap || "-"}
+                  {detailItem.trip?.driverUser?.name || detailItem.trip?.driverNameSnap || detailItem.truck?.driverUser?.name || "-"}
                 </div>
               </div>
               <div>

@@ -1684,25 +1684,43 @@ router.post("/payments", async (req, res) => {
     res.status(400).json({ error: error.message });
   }
 });
-router.patch("/payments/:id/approve", requireRole("OWNER", "ADMIN"), async (req, res) => {
-  const payment = await prisma.$transaction(async tx => {
+router.patch("/payments/:id/approve", async (req, res) => {
+  if (!["OWNER", "ADMIN"].includes(req.user.role) && !req.user.canApproveSupplierPayments) {
+    return res.status(403).json({ error: "Anda tidak memiliki akses untuk menyetujui pembayaran supplier" });
+  }
+  const { updated: payment, supplier, invoiceNumber } = await prisma.$transaction(async tx => {
     const current = await tx.purchasePayment.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, paidAt: true } });
     if (!current) throw new Error("Pembayaran supplier tidak ditemukan");
-    if (current.status === "PAID") throw new Error("Pembayaran supplier sudah disetujui");
+    if (current.status !== "WAITING_PAYMENT_APPROVAL") throw new Error("Pembayaran supplier tidak lagi menunggu persetujuan");
     const claimed = await tx.purchasePayment.updateMany({ where: { id: req.params.id, status: current.status }, data: { status: "PAID", paidAt: current.paidAt || new Date(), approvedAt: new Date(), approvedById: req.user.id } });
     if (claimed.count !== 1) throw new Error("Pembayaran supplier sudah diproses. Muat ulang halaman.");
     const updated = await tx.purchasePayment.findUnique({ where: { id: req.params.id } });
     await postJournal(tx, { date: updated.paidAt, description: `Pembayaran supplier ${updated.number}`, sourceType: "SUPPLIER_PAYMENT", sourceId: updated.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.AP, debit: updated.amount }, { code: cashCode(updated.method), credit: updated.amount }] });
+    let supplier, invoiceNumber;
     if (updated.supplierBillId) {
-      const bill = await tx.supplierBill.findUnique({ where: { id: updated.supplierBillId }, include: { payments: true } });
+      const bill = await tx.supplierBill.findUnique({ where: { id: updated.supplierBillId }, include: { payments: true, supplier: { select: { name: true } } } });
+      supplier = bill.supplier.name;
+      invoiceNumber = bill.invoiceNumber;
       const paid = bill.payments.filter(row => row.status === "PAID").reduce((sum, row) => sum + row.amount, 0);
       const pending = bill.payments.some(row => row.status === "WAITING_PAYMENT_APPROVAL");
       const status = paid >= bill.amount ? "PAID" : pending ? "WAITING_PAYMENT_APPROVAL" : "PARTIALLY_PAID";
       await tx.supplierBill.update({ where: { id: bill.id }, data: { status } });
     }
     await syncSupplierPaymentExpense(tx, updated.id, req.user.id);
-    return updated;
+    return { updated, supplier, invoiceNumber };
   }, { isolationLevel: "Serializable" });
+  if (req.user.canApproveSupplierPayments) await notifyOwnerSafely({
+    kennethOnly: true,
+    event: "Pembayaran supplier disetujui",
+    title: `${supplier || "Supplier"} · Rp${payment.amount.toLocaleString("id-ID")}`,
+    details: [
+      `Disetujui oleh ${req.user.name} pada ${payment.approvedAt.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`,
+      `Tagihan ${invoiceNumber || "-"}`,
+      `Pembayaran ${payment.number} (${payment.method})`,
+      `Tanggal rekening koran ${payment.paidAt.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" })}`,
+    ].join("\n"),
+    path: "/purchasing",
+  });
   res.json({ ok: true, payment });
 });
 module.exports = router;
