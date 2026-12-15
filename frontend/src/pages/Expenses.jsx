@@ -7,8 +7,7 @@ import { useLiveRefresh } from "../liveUpdates";
 import { ProtectedFilePreview } from "../components/ProtectedFile";
 import LoadingState from "../components/LoadingState";
 import useDialogLifecycle from "../components/useDialogLifecycle";
-import PageHeader, { ActionGroup, ActionToolbar } from "../components/PageHeader";
-import { FiChevronDown, FiArrowRight, FiCalendar, FiCheckCircle, FiClipboard, FiClock, FiCornerUpLeft, FiCreditCard, FiDownload, FiFileText, FiPlus, FiPrinter, FiSearch, FiTruck, FiX } from "react-icons/fi";
+import { FiChevronDown, FiArrowRight, FiCalendar, FiCheckCircle, FiClipboard, FiCornerUpLeft, FiCreditCard, FiDownload, FiFileText, FiPlus, FiPrinter, FiSearch, FiTruck, FiX } from "react-icons/fi";
 import "./Expenses.css";
 import { confirmDialog } from "../ui/dialogService";
 
@@ -750,17 +749,21 @@ export default function Expenses() {
     return groups;
   }, new Map());
 
+  const money = (value, currency = "IDR") => new Intl.NumberFormat("id-ID", { style: "currency", currency: currency || "IDR", maximumFractionDigits: 0 }).format(value || 0);
+  const paymentLabel = (method) => method === "BANK_TRANSFER" ? "Transfer bank" : method === "CASH" ? "Tunai" : method === "GIRO" ? "Giro" : "Lainnya";
+  const statusLabel = (status) => status === "APPROVED" ? "Disetujui" : status === "PAID" ? "Dibayar" : "Diajukan";
+  const totalAmount = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
   return (
-    <div style={s.page} className="expense-page">
-      {/* Header */}
-      <PageHeader
-        className="expense-hero"
-        eyebrow="KEUANGAN OPERASIONAL"
-        title="Pengeluaran"
-        description="Kelola biaya perjalanan, armada, dan operasional dalam satu tempat."
-      >
-        <ActionToolbar className="expense-header-toolbar" ariaLabel="Aksi pengeluaran">
-          <ActionGroup className="expense-report-group" purpose="reports">
+    <div className="exp-page">
+      <header className="exp-head">
+        <div className="exp-head-copy">
+          <h1>Pengeluaran</h1>
+          <p>Kelola biaya perjalanan, armada, dan operasional dalam satu tempat.</p>
+        </div>
+        <div className="exp-head-actions" role="toolbar" aria-label="Aksi pengeluaran">
+          <label className="exp-month">
+            <FiCalendar aria-hidden="true" />
             <input
               type="month"
               aria-label="Filter bulan pengeluaran"
@@ -768,72 +771,64 @@ export default function Expenses() {
               value={reportMonth}
               onChange={(e) => setReportMonth(e.target.value)}
             />
-            <button type="button" className={`expense-report-button ${reportBusy ? "is-busy" : ""}`} style={s.secondaryBtn} disabled={reportBusy || exportBusy} onClick={() => openMonthlyReport(false)} title="Buka laporan bulanan untuk dicetak">
-              <FiFileText /> {reportBusy ? "Menyiapkan…" : "Cetak laporan"}
+          </label>
+          <button type="button" className="exp-btn" onClick={openFinanceDebts} aria-expanded={financeDebtOpen}><FiTruck aria-hidden="true" /> <span>Utang Finance</span></button>
+          <button type="button" className="exp-btn" onClick={openReturn} aria-expanded={returnOpen}><FiCornerUpLeft aria-hidden="true" /> <span>Retur Pengeluaran</span></button>
+          <button type="button" className="exp-btn primary" onClick={() => setShowModal(true)}>
+            <FiPlus aria-hidden="true" /> <span>Pengeluaran baru</span>
+          </button>
+        </div>
+      </header>
+
+      <section className="exp-stats" aria-label="Ringkasan bulan terpilih">
+        <div className="exp-stat is-total">
+          <span className="exp-stat-label"><FiFileText aria-hidden="true" /> Total pengeluaran</span>
+          <strong>{money(totalAmount)}</strong>
+          <small>{total} transaksi · {expenseMonthLabel(reportMonth)}</small>
+        </div>
+        <div className="exp-stat is-waiting">
+          <span className="exp-stat-label"><i aria-hidden="true" /> Diajukan</span>
+          <strong>{statusCounts.SUBMITTED}</strong>
+          <small>Periode bulan terpilih</small>
+        </div>
+        <div className="exp-stat is-paid">
+          <span className="exp-stat-label"><i aria-hidden="true" /> Dibayar</span>
+          <strong>{statusCounts.PAID}</strong>
+          <small>Periode bulan terpilih</small>
+        </div>
+        <div className="exp-stat is-approved">
+          <span className="exp-stat-label"><i aria-hidden="true" /> Disetujui</span>
+          <strong>{statusCounts.APPROVED}</strong>
+          <small>Periode bulan terpilih</small>
+        </div>
+      </section>
+
+      <section className="exp-panel" aria-labelledby="exp-list-title">
+        <div className="exp-panel-head">
+          <div>
+            <h2 id="exp-list-title">Riwayat pengeluaran</h2>
+            <p><span className="exp-count">{total ? `${total} transaksi` : "0 transaksi"}</span> · {expenseMonthLabel(reportMonth)}</p>
+          </div>
+          <div className="exp-panel-actions">
+            {canApprove && pendingApprovalTotal > 0 && <button type="button" className="exp-btn approve" disabled={approveAllBusy} onClick={onApproveAll} title={`Hanya menyetujui pengeluaran pada ${expenseMonthLabel(reportMonth)}`}><FiCheckCircle aria-hidden="true" /> {approveAllBusy ? "Menyetujui…" : `Setujui ${expenseMonthLabel(reportMonth)} (${pendingApprovalTotal})`}</button>}
+            <button type="button" className={`exp-btn ${reportBusy ? "is-busy" : ""}`} disabled={reportBusy || exportBusy} onClick={() => openMonthlyReport(false)} title="Buka laporan bulanan untuk dicetak">
+              <FiFileText aria-hidden="true" /> {reportBusy ? "Menyiapkan…" : "Cetak laporan"}
             </button>
-            <details className="expense-export-menu">
-              <summary className="expense-report-button" style={s.secondaryBtn} aria-label="Pilihan export Excel"><FiDownload /> {exportBusy ? "Mengunduh…" : "Export Excel"} <FiChevronDown /></summary>
-              <div className="expense-export-options">
+            <details className="exp-menu">
+              <summary className="exp-btn" aria-label="Pilihan export Excel"><FiDownload aria-hidden="true" /> {exportBusy ? "Mengunduh…" : "Export Excel"} <FiChevronDown aria-hidden="true" /></summary>
+              <div className="exp-menu-list">
                 <button type="button" disabled={reportBusy || exportBusy} onClick={(event) => { event.currentTarget.closest("details").open = false; exportPeriodExpenses("standard"); }}>Export Excel Biasa</button>
                 <button type="button" disabled={reportBusy || exportBusy} onClick={(event) => { event.currentTarget.closest("details").open = false; exportPeriodExpenses("grouped"); }}>Export Excel Terbagi</button>
               </div>
             </details>
-            <span className={`expense-report-feedback ${reportFeedback ? "visible" : ""}`} role="status" aria-live="polite">{reportFeedback}</span>
-          </ActionGroup>
-          <ActionGroup purpose="secondary">
-            <button type="button" className="expense-finance-button" style={s.secondaryBtn} onClick={openFinanceDebts} aria-expanded={financeDebtOpen}><FiTruck /> Utang Finance</button>
-            <button type="button" className="expense-return-button" style={s.secondaryBtn} onClick={openReturn} aria-expanded={returnOpen}><FiCornerUpLeft /> Retur Pengeluaran</button>
-          </ActionGroup>
-          <ActionGroup purpose="primary">
-            <button className="expense-new-button" style={s.primaryBtn} onClick={() => setShowModal(true)}>
-              <FiPlus /> Pengeluaran baru
-            </button>
-          </ActionGroup>
-        </ActionToolbar>
-      </PageHeader>
+            <button type="button" className="exp-btn" disabled={!total || !reportMonth} onClick={printAllCashVouchers} title="Cetak seluruh bukti kas pada bulan yang dipilih di atas"><FiPrinter aria-hidden="true" /> Cetak Semua Kas per Bulan</button>
+          </div>
+        </div>
+        <span className={`exp-feedback ${reportFeedback ? "visible" : ""}`} role="status" aria-live="polite">{reportFeedback}</span>
 
-      {/* Stats */}
-      <div style={s.statsRow} className="expense-stats">
-        <div style={s.statCard} className="expense-stat-card expense-stat-waiting">
-          <span className="expense-stat-icon"><FiClock /></span>
-          <div style={s.statLabel}>Diajukan</div>
-          <div style={s.statValue}>{statusCounts.SUBMITTED}</div>
-          <div className="expense-stat-note">Periode bulan terpilih</div>
-        </div>
-        <div style={s.statCard} className="expense-stat-card expense-stat-paid">
-          <span className="expense-stat-icon"><FiCreditCard /></span>
-          <div style={s.statLabel}>Dibayar</div>
-          <div style={s.statValue}>{statusCounts.PAID}</div>
-          <div className="expense-stat-note">Periode bulan terpilih</div>
-        </div>
-        <div style={s.statCard} className="expense-stat-card expense-stat-approved">
-          <span className="expense-stat-icon"><FiCheckCircle /></span>
-          <div style={s.statLabel}>Disetujui</div>
-          <div style={s.statValue}>{statusCounts.APPROVED}</div>
-          <div className="expense-stat-note">Periode bulan terpilih</div>
-        </div>
-        <div style={s.statCard} className="expense-stat-card expense-stat-total">
-          <span className="expense-stat-icon"><FiFileText /></span>
-          <div style={s.statLabel}>Total transaksi</div>
-          <div style={s.statValue}>{total}</div>
-          <div className="expense-stat-note">Periode bulan terpilih</div>
-        </div>
-      </div>
-
-      {/* Main Panel */}
-      <div style={s.panel} className="expense-panel">
-        <div className="expense-panel-heading">
-          <div><div className="expense-eyebrow">Daftar transaksi</div><h2>Riwayat pengeluaran</h2></div>
-          <div className="expense-panel-heading-actions">{canApprove && pendingApprovalTotal > 0 && <button type="button" className="expense-approve-all" disabled={approveAllBusy} onClick={onApproveAll} title={`Hanya menyetujui pengeluaran pada ${expenseMonthLabel(reportMonth)}`}><FiCheckCircle /> {approveAllBusy ? "Menyetujui…" : `Setujui ${expenseMonthLabel(reportMonth)} (${pendingApprovalTotal})`}</button>}<button type="button" className="expense-print-all" disabled={!total || !reportMonth} onClick={printAllCashVouchers} title="Cetak seluruh bukti kas pada bulan yang dipilih di atas"><FiPrinter /> Cetak Semua Kas per Bulan</button><span className="expense-result-count">{total ? `${total} transaksi` : "0 transaksi"}</span></div>
-        </div>
-        {/* Filters */}
-        <div style={s.filtersRow} className="expense-filters">
-          <div className="expense-search-wrap"><FiSearch /><input style={s.searchInput} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari pengeluaran" placeholder="Cari nomor polisi (BK), keperluan, referensi, atau bank..." /></div>
-          <select
-            value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
-            style={s.selectPill}
-          >
+        <div className="exp-filters">
+          <label className="exp-search"><FiSearch aria-hidden="true" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari pengeluaran" placeholder="Cari nomor polisi (BK), keperluan, referensi, atau bank..." /></label>
+          <select className="exp-select" aria-label="Metode pembayaran" value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)}>
             <option value="">Semua metode</option>
             <option value="BANK_TRANSFER">Transfer Bank</option>
             <option value="CASH">Tunai</option>
@@ -842,64 +837,46 @@ export default function Expenses() {
           </select>
         </div>
 
-        {err ? <div style={s.alertErr} className="expense-error">{err}</div> : null}
+        {err ? <div className="exp-alert" role="alert">{err}</div> : null}
 
-        {/* Table */}
-        <div style={s.tableWrap} className="expense-table-wrap">
-          <table style={s.table} className="expense-table erp-data-table">
-            <colgroup>
-              <col className="expense-col-date" />
-              <col className="expense-col-description" />
-              <col className="expense-col-allocation" />
-              <col className="expense-col-payment" />
-              <col className="expense-col-amount" />
-              <col className="expense-col-status" />
-              <col className="expense-col-actions" />
-            </colgroup>
+        <div className="exp-table-wrap">
+          <table className="exp-table" data-keep-table>
             <thead>
               <tr>
-                <th style={s.th} className="expense-date-spacer-heading" aria-label="Tanggal"></th>
-                <th style={s.th}>Pengeluaran</th>
-                <th style={s.th}>Alokasi</th>
-                <th style={s.th}>Pembayaran</th>
-                <th style={s.th}>Nominal</th>
-                <th style={s.th}>Status</th>
-                <th style={s.th}>Tindakan</th>
+                <th>Pengeluaran</th>
+                <th>Alokasi</th>
+                <th>Pembayaran</th>
+                <th className="num">Nominal</th>
+                <th>Status</th>
+                <th className="exp-th-actions">Tindakan</th>
               </tr>
             </thead>
             <tbody>
-              {loading && items.length === 0 && <tr><td colSpan={7} style={{ padding: 14 }}><LoadingState compact label="Memuat pengeluaran" note="Mengambil transaksi dan status pembayaran…" rows={3} /></td></tr>}
+              {loading && items.length === 0 && <tr className="exp-row-plain"><td colSpan={6}><LoadingState compact label="Memuat pengeluaran" note="Mengambil transaksi dan status pembayaran…" rows={3} /></td></tr>}
               {items.map((x, index) => {
                 const dateKey = expenseDateKey(x);
                 const dateGroup = expenseDateGroups.get(dateKey);
+                const hasActions = (x.paymentMethod === "GIRO" && (x.notes?.startsWith("AUTO_SUPPLIER_PAYMENT:") || expenseDateKey({ expenseDate: x.giroIssuedAt || x.expenseDate }) >= "2026-11-01"))
+                  || x.proofUrl || (canUploadProof && ["SUBMITTED", "PAID"].includes(x.status)) || (canApprove && x.status === "PAID") || x.status === "SUBMITTED";
                 return (
                 <Fragment key={x.id}>
-                {dateGroup?.firstIndex === index ? <tr key={`date-${dateKey}`} className="expense-date-group-row"><td colSpan={7}><div className="expense-date-group-content"><div className="expense-date"><FiCalendar /><strong>{(x.expenseDate || x.createdAt) ? new Date(x.expenseDate || x.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "long", year: "numeric" }) : "-"}</strong></div><span>{dateGroup.count} transaksi</span><b>{new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(dateGroup.total)}</b></div></td></tr> : null}
-                <tr key={x.id} style={s.rowClickable} onClick={() => openDetail(x)}>
-                  <td style={s.td} className="expense-date-spacer" aria-hidden="true"></td>
-                  <td style={s.td}><div className="expense-row-title">{x.reason || "Tanpa keterangan"}</div><div className="expense-row-meta">{EXPENSE_CATEGORIES[x.category] || "Lainnya"}{x.employee?.name ? ` · ${x.employee.name}` : x.employeeParty?.name ? ` · ${x.employeeParty.name}` : x.financeDebt ? ` · ${x.financeDebt.leasingName}` : x.clientName ? ` · ${x.clientName}` : ""}</div></td>
-                  <td style={s.td}><div className="expense-allocation"><span><FiTruck /></span><div><strong>{x.allocationLabel || x.trip?.truck?.plateNumber || x.truck?.plateNumber || "Umum"}</strong><small>{x.allocationLabel ? "Pembayaran gabungan armada dan persediaan" : x.trip?.driverUser?.name || x.trip?.driverNameSnap || x.truck?.driverUser?.name || (x.trip ? "Tanpa nama pengemudi" : x.truck ? "Tanpa nama pengemudi" : "Operasional umum")}</small>{!x.allocationLabel && x.trip ? <small>{x.trip.order?.orderNo || "Perjalanan"}</small> : !x.allocationLabel && x.truck ? <small>Biaya armada</small> : null}</div></div></td>
-                  <td style={s.td}><div className="expense-row-title">{x.paymentMethod === "BANK_TRANSFER" ? "Transfer bank" : x.paymentMethod === "CASH" ? "Tunai" : x.paymentMethod === "GIRO" ? "Giro" : "Lainnya"}</div><div className="expense-row-meta">{x.bankName || "—"}</div>{["BANK_TRANSFER","GIRO"].includes(x.paymentMethod) ? <div className="expense-row-meta">{x.paymentMethod === "GIRO" ? `No. ${x.accountNumber || "-"} · ${x.accountName || "Penerima belum diisi"}` : `a.n. ${x.accountName || "Nama rekening belum diisi"}`}</div> : null}</td>
-                  <td style={s.tdStrong} className="expense-currency-cell">{new Intl.NumberFormat("id-ID", { style: "currency", currency: x.currency || "IDR", maximumFractionDigits: 0 }).format(x.amount || 0)}</td>
-                  <td style={s.td}>
-                    <div style={s.statusStack}>
-                      <span style={{ ...s.statusPill, ...statusVariant(x.status) }}>
-                        {x.status === "APPROVED" ? "Disetujui" : x.status === "PAID" ? "Dibayar" : "Diajukan"}
-                      </span>
-                      {x.status === "APPROVED" && x.approvedBy?.name ? (
-                        <small style={s.approverText}>Oleh {x.approvedBy.name}</small>
-                      ) : null}
-                      {x.duplicateFlag ? (
-                        <span style={{ ...s.statusPill, ...s.dupPill }}>
-                          Duplikat{typeof x.duplicateCount === "number" ? ` ×${x.duplicateCount}` : ""}
-                        </span>
-                      ) : null}
+                {dateGroup?.firstIndex === index ? <tr key={`date-${dateKey}`} className="exp-date-row"><td colSpan={6}><div className="exp-date"><span><FiCalendar aria-hidden="true" /><strong>{(x.expenseDate || x.createdAt) ? new Date(x.expenseDate || x.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "2-digit", month: "long", year: "numeric" }) : "-"}</strong><small>{dateGroup.count} transaksi</small></span><b>{money(dateGroup.total)}</b></div></td></tr> : null}
+                <tr key={x.id} className="exp-row" tabIndex={0} onClick={() => openDetail(x)} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) openDetail(x); }}>
+                  <td className="exp-c-desc"><div className="exp-title">{x.reason || "Tanpa keterangan"}</div><div className="exp-meta">{EXPENSE_CATEGORIES[x.category] || "Lainnya"}{x.employee?.name ? ` · ${x.employee.name}` : x.employeeParty?.name ? ` · ${x.employeeParty.name}` : x.financeDebt ? ` · ${x.financeDebt.leasingName}` : x.clientName ? ` · ${x.clientName}` : ""}</div></td>
+                  <td className="exp-c-alloc"><div className="exp-alloc"><span className="exp-alloc-icon" aria-hidden="true"><FiTruck /></span><div><strong>{x.allocationLabel || x.trip?.truck?.plateNumber || x.truck?.plateNumber || "Umum"}</strong><small>{x.allocationLabel ? "Pembayaran gabungan armada dan persediaan" : x.trip?.driverUser?.name || x.trip?.driverNameSnap || x.truck?.driverUser?.name || (x.trip ? "Tanpa nama pengemudi" : x.truck ? "Tanpa nama pengemudi" : "Operasional umum")}</small>{!x.allocationLabel && x.trip ? <small>{x.trip.order?.orderNo || "Perjalanan"}</small> : !x.allocationLabel && x.truck ? <small>Biaya armada</small> : null}</div></div></td>
+                  <td className="exp-c-pay"><div className="exp-title">{paymentLabel(x.paymentMethod)}</div><div className="exp-meta">{x.bankName || "—"}</div>{["BANK_TRANSFER","GIRO"].includes(x.paymentMethod) ? <div className="exp-meta">{x.paymentMethod === "GIRO" ? `No. ${x.accountNumber || "-"} · ${x.accountName || "Penerima belum diisi"}` : `a.n. ${x.accountName || "Nama rekening belum diisi"}`}</div> : null}</td>
+                  <td className="exp-c-amount num">{money(x.amount, x.currency)}</td>
+                  <td className="exp-c-status">
+                    <div className="exp-status-stack">
+                      <span className={`exp-pill is-${x.status === "APPROVED" ? "approved" : x.status === "PAID" ? "paid" : "submitted"}`}>{statusLabel(x.status)}</span>
+                      {x.status === "APPROVED" && x.approvedBy?.name ? <small>Oleh {x.approvedBy.name}</small> : null}
+                      {x.duplicateFlag ? <span className="exp-pill is-duplicate">Duplikat{typeof x.duplicateCount === "number" ? ` ×${x.duplicateCount}` : ""}</span> : null}
                     </div>
                   </td>
-                  <td style={s.td} className="expense-actions-cell">
-                    <div style={s.actionsRow} className="expense-actions">
+                  <td className={`exp-c-actions ${hasActions ? "" : "is-empty"}`}>
+                    <div className="exp-actions">
                       {x.paymentMethod === "GIRO" && (x.notes?.startsWith("AUTO_SUPPLIER_PAYMENT:") || expenseDateKey({ expenseDate: x.giroIssuedAt || x.expenseDate }) >= "2026-11-01") && (
-                        <button type="button" className="expense-action-button expense-giro-button" onClick={(event) => {
+                        <button type="button" className="exp-btn sm" onClick={(event) => {
                           event.stopPropagation();
                           setGiroError("");
                           setGiroDate(x.giroDueAt ? expenseDateKey({ expenseDate: x.giroDueAt }) : "");
@@ -907,32 +884,33 @@ export default function Expenses() {
                         }}><FiCalendar aria-hidden="true" /><span>Jatuh tempo</span></button>
                       )}
                       {x.proofUrl ? (
-                        <div onClick={(e) => e.stopPropagation()}>
-                          <ProtectedFilePreview url={x.proofUrl} mimeType={x.proofMimeType} fileName={x.proofFileName || "Bukti expense"} imageStyle={{ width: 68, height: 46, objectFit: "cover", borderRadius: 7 }} onError={(e) => setErr(e.message)} />
+                        <div className="exp-proof" onClick={(e) => e.stopPropagation()}>
+                          <ProtectedFilePreview url={x.proofUrl} mimeType={x.proofMimeType} fileName={x.proofFileName || "Bukti expense"} imageStyle={{ width: 56, height: 40, objectFit: "cover", borderRadius: 6 }} onError={(e) => setErr(e.message)} />
                         </div>
                       ) : null}
                       {canUploadProof && ["SUBMITTED", "PAID"].includes(x.status) && (
-                        <button type="button" className="expense-action-button expense-paste-button" disabled={Boolean(actionBusy[x.id])} onClick={(event) => {
+                        <button type="button" className="exp-btn sm" disabled={Boolean(actionBusy[x.id])} onClick={(event) => {
                           event.stopPropagation();
                           setPasteError("");
                           setPasteTarget(x);
-                        }}><FiClipboard /> {actionBusy[x.id] ? "Mengunggah…" : "Bukti Pembayaran"}</button>
+                        }}><FiClipboard aria-hidden="true" /> {actionBusy[x.id] ? "Mengunggah…" : "Bukti Pembayaran"}</button>
                       )}
                       {canApprove && x.status === "PAID" && (
                         <button
-                          style={s.approveBtn}
-                          className={`expense-action-button expense-action-approve ${actionBusy[x.id] ? "is-busy" : ""}`}
+                          type="button"
+                          className={`exp-btn sm approve ${actionBusy[x.id] ? "is-busy" : ""}`}
                           disabled={Boolean(actionBusy[x.id])}
                           onClick={(e) => {
                             e.stopPropagation();
                             onApprove(x.id);
                           }}
                         >
-                          {actionBusy[x.id] === "approve" ? "Menyetujui…" : "Setujui"}
+                          <FiCheckCircle aria-hidden="true" /> {actionBusy[x.id] === "approve" ? "Menyetujui…" : "Setujui"}
                         </button>
                       )}
                       {x.status === "SUBMITTED" && <button
-                        style={s.deleteBtn}
+                        type="button"
+                        className="exp-btn sm danger"
                         onClick={(e) => {
                           e.stopPropagation();
                           onDelete(x.id);
@@ -948,17 +926,18 @@ export default function Expenses() {
               })}
 
               {!loading && items.length === 0 ? (
-                <tr>
-                  <td style={s.empty} className="expense-empty-cell" colSpan={7}>
-                    Belum ada pengeluaran yang sesuai.
+                <tr className="exp-row-plain">
+                  <td className="exp-empty" colSpan={6}>
+                    <FiFileText aria-hidden="true" />
+                    <strong>Belum ada pengeluaran yang sesuai.</strong>
+                    <span>Ubah bulan, kata kunci, atau metode pembayaran.</span>
                   </td>
                 </tr>
               ) : null}
             </tbody>
           </table>
         </div>
-
-      </div>
+      </section>
 
       {giroTarget && (
         <div className="ms-dialog-overlay" style={s.modalOverlay} onClick={closeGiro}>
@@ -1030,7 +1009,7 @@ export default function Expenses() {
       {financeDebtOpen && (
         <div className="ms-dialog-overlay" style={s.modalOverlay} onClick={() => setFinanceDebtOpen(false)}>
           <div className="ms-dialog" style={{ ...s.modalCard, width: "min(920px, calc(100vw - 28px))" }} onClick={(e) => e.stopPropagation()}>
-            <div className="ms-dialog-head" style={s.modalHeader}><div><div className="expense-eyebrow">Kewajiban leasing</div><div style={s.modalTitle}>Utang Usaha Finance</div><p>Catat pokok utang awal per leasing. Pembayaran dibuat melalui Pengeluaran.</p></div><button style={s.closeBtn} onClick={() => setFinanceDebtOpen(false)}><FiX /></button></div>
+            <div className="ms-dialog-head" style={s.modalHeader}><div><div className="expense-eyebrow">Kewajiban leasing</div><div style={s.modalTitle}>Utang Usaha Finance</div><p>Catat pokok utang awal per leasing. Pembayaran dibuat melalui Pengeluaran.</p></div><button type="button" style={s.closeBtn} onClick={() => setFinanceDebtOpen(false)} aria-label="Tutup"><FiX /></button></div>
             <div style={{ padding: 22, display: "grid", gap: 18 }}>
               <form onSubmit={createFinanceDebt} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12, padding: 16, background: BRAND.secondary, borderRadius: 12 }}>
                 <label style={s.label}>Nama Leasing<input required style={{ ...s.input, marginTop: 6 }} value={financeDebtForm.leasingName} onChange={(e) => setFinanceDebtForm((form) => ({ ...form, leasingName: e.target.value }))} placeholder="Contoh: BCA Finance" /></label>
@@ -1912,14 +1891,4 @@ function makeStyles(isMobile) {
       whiteSpace: "nowrap",
     },
   };
-}
-
-function statusVariant(status) {
-  if (status === "PAID") {
-    return { background: BRAND.infoLight, color: BRAND.info, border: `1px solid ${BRAND.info}30` };
-  }
-  if (status === "APPROVED") {
-    return { background: BRAND.accent, color: BRAND.primary, border: `1px solid ${BRAND.primary}30` };
-  }
-  return { background: BRAND.warningLight, color: "#92400E", border: `1px solid ${BRAND.warning}30` };
 }

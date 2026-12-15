@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FiDownload, FiFileText, FiPrinter, FiTruck } from "react-icons/fi";
+import { FiChevronRight, FiDownload, FiFileText, FiInfo, FiPrinter, FiTruck } from "react-icons/fi";
 import { api, API_BASE, getAccessToken, openPrintDocument } from "../api";
 import { openProtectedFile } from "../components/ProtectedFile";
-import { Button, Card, Modal, SelectField, StatCard } from "../ui";
+import { Button, Modal, SelectField } from "../ui";
 import "./VehicleExpenses.css";
 
 const route = "/expenses/vehicle";
@@ -31,7 +31,7 @@ function TruckPicker({ trucks, value, onChange }) {
   const choices = selected && !matches.some(truck => truck.id === value) ? [selected, ...matches] : matches;
 
   return <div className="ve-truck-filter">
-    <label className="ui-field">
+    <label className="ui-field ve-truck-select">
       <span className="ui-field__label">Nomor Polisi (BK)</span>
       <SelectField value={value} disabled={!trucks.length} onChange={event => {
         onChange(event.target.value);
@@ -59,7 +59,7 @@ function BarChart({ data, label }) {
   const max = Math.max(1, ...data.map(item => Math.abs(item.total)));
   return <div className="ve-chart-scroll" tabIndex={0} aria-label={label}>
     <ol className="ve-bars">
-      {data.map(({ key, caption, total }) => <li key={key} title={`${caption} · ${rupiah(total)}`}>
+      {data.map(({ key, caption, total }) => <li key={key} title={`${caption} · ${rupiah(total)}`} className={total && Math.abs(total) === max ? "is-peak" : total ? "" : "is-zero"}>
         <span className="ve-sr">{rupiah(total)}</span>
         <div aria-hidden="true" className={`ve-bar-track${total < 0 ? " is-negative" : ""}`}>
           <i style={{ height: `${Math.abs(total) / max * 100}%` }} />
@@ -78,9 +78,9 @@ function Composition({ categories, label }) {
     const end = start + item.total / total * 100;
     return `${colors[index % colors.length]} ${start}% ${end}%`;
   });
-  return <>
+  return <div className="ve-comp">
     {total > 0 && <div className="ve-donut" aria-hidden="true" style={{ backgroundImage: `conic-gradient(${stops.join(",")})` }} />}
-    <p>{positive.length ? <>Terbesar <strong>{label(positive[0].category)}</strong> · {rupiah(positive[0].total)}</> : "Belum ada kategori dengan nilai positif."}</p>
+    <p className="ve-comp-top">{positive.length ? <>Terbesar <strong>{label(positive[0].category)}</strong> · {rupiah(positive[0].total)}</> : "Belum ada kategori dengan nilai positif."}</p>
     <ul className="ve-legend">
       {categories.map(({ category, total: value }, index) => <li key={category}>
         <i style={{ background: value > 0 ? colors[index % colors.length] : "var(--ui-border, #d8e4dc)" }} />
@@ -88,35 +88,38 @@ function Composition({ categories, label }) {
       </li>)}
     </ul>
     {categories.some(item => item.total < 0) && <small>Diagram menampilkan kategori bernilai positif. Retur tercantum pada daftar.</small>}
-  </>;
+  </div>;
 }
 
 function Transactions({ report, hideEmpty, setHideEmpty, label, showDetail, showProof }) {
   let index = 0;
   const visible = report.days.filter(day => !hideEmpty || day.rows.length);
-  return <Card title="Rincian transaksi" flush action={
-    <label className="ve-checkbox"><input type="checkbox" checked={hideEmpty} onChange={event => setHideEmpty(event.target.checked)} /> Sembunyikan tanggal kosong</label>
-  }>
+  return <section className="ve-panel ve-transactions" aria-labelledby="ve-trx-title">
+    <div className="ve-panel-head">
+      <div><h2 id="ve-trx-title">Rincian transaksi</h2><p>{report.count} transaksi · total {rupiah(report.total)}</p></div>
+      <label className="ve-checkbox"><input type="checkbox" checked={hideEmpty} onChange={event => setHideEmpty(event.target.checked)} /> Sembunyikan tanggal kosong</label>
+    </div>
     <div className="ve-table-scroll" tabIndex={0} role="region" aria-label="Tabel pengeluaran bulanan">
       <table className="ve-table" data-keep-table>
         <thead><tr>{["No.", "Tanggal", "Nomor transaksi", "Kategori", "Keterangan", "Jumlah (Rp)", "Sumber transaksi", "Status", "Bukti transaksi", "Aksi"].map(heading =>
-          <th key={heading} scope="col">{heading}</th>)}</tr></thead>
+          <th key={heading} scope="col" className={heading === "Jumlah (Rp)" ? "ve-money" : undefined}>{heading}</th>)}</tr></thead>
         <tbody>
           {visible.map(day => <Fragment key={day.date}>
-            {day.rows.length ? day.rows.map(row => <tr key={row.id}>
-              <td>{++index}</td><td>{day.date}</td><td>{row.number}</td><td>{label(row.category)}</td>
-              <td>{row.description}</td><td className="ve-money">{rupiah(row.amount)}</td><td>{row.source}</td><td>{statusLabels[row.status] || "—"}</td>
-              <td>{row.proofUrl ? <Button size="sm" onClick={() => showProof(row)}>Buka bukti</Button> : "—"}</td>
-              <td><Button size="sm" onClick={() => showDetail(row)}>Lihat detail</Button></td>
-            </tr>) : <tr><td>—</td><td>{day.date}</td><td colSpan={3}>Tidak ada pengeluaran</td><td className="ve-money">{rupiah(0)}</td><td colSpan={4}>—</td></tr>}
+            {day.rows.length ? day.rows.map(row => <tr key={row.id} className="ve-row">
+              <td className="ve-c-no">{++index}</td><td className="ve-c-date">{day.date}</td><td className="ve-c-number">{row.number}</td><td className="ve-c-cat"><span className="ve-cat">{label(row.category)}</span></td>
+              <td className="ve-c-desc">{row.description}</td><td className="ve-money ve-c-amount">{rupiah(row.amount)}</td><td className="ve-c-source">{row.source}</td>
+              <td className="ve-c-status">{statusLabels[row.status] ? <span className={`ve-status is-${String(row.status).toLowerCase()}`}>{statusLabels[row.status]}</span> : "—"}</td>
+              <td className="ve-c-proof">{row.proofUrl ? <Button size="sm" onClick={() => showProof(row)}>Buka bukti</Button> : <span className="ve-dash">—</span>}</td>
+              <td className="ve-c-action"><Button size="sm" onClick={() => showDetail(row)}>Lihat detail</Button></td>
+            </tr>) : <tr className="ve-empty-day"><td>—</td><td>{day.date}</td><td colSpan={3}>Tidak ada pengeluaran</td><td className="ve-money">{rupiah(0)}</td><td colSpan={4}>—</td></tr>}
             {day.rows.length > 0 && <tr className="ve-subtotal"><th scope="row" colSpan={5}>Subtotal {day.date}</th><td className="ve-money">{rupiah(day.total)}</td><td colSpan={4} /></tr>}
           </Fragment>)}
-          {!visible.length && <tr><td colSpan={10}>Tidak ada pengeluaran sesuai filter.</td></tr>}
+          {!visible.length && <tr className="ve-none"><td colSpan={10}>Tidak ada pengeluaran sesuai filter.</td></tr>}
         </tbody>
         <tfoot><tr><th scope="row" colSpan={5}>Grand total bulanan</th><td className="ve-money">{rupiah(report.total)}</td><td colSpan={4} /></tr></tfoot>
       </table>
     </div>
-  </Card>;
+  </section>;
 }
 
 async function downloadReport(path, format, month) {
@@ -213,10 +216,13 @@ export default function VehicleExpenses() {
     }
   }
 
-  return <div className="ui-page ve-page">
-    <header className="ui-page-header">
-      <div className="ui-page-header__copy"><h1 className="ui-page-header__title">Pengeluaran per Mobil</h1></div>
-      <div className="ui-page-header__actions ve-actions">
+  return <div className="ve-page">
+    <header className="ve-head">
+      <div className="ve-head-copy">
+        <h1>Pengeluaran per Mobil</h1>
+        <p>Laporan bulanan biaya per kendaraan: tren, komposisi kategori, dan rincian transaksi.</p>
+      </div>
+      <div className="ve-head-actions">
         <Button disabled={!report || loading || !!exporting} loading={exporting === "xlsx"} icon={<FiDownload />} onClick={() => exportReport("xlsx")}>Export Excel</Button>
         <Button disabled={!report || loading || !!exporting} loading={exporting === "pdf"} icon={<FiFileText />} onClick={() => exportReport("pdf")}>Export PDF</Button>
         <Button variant="primary" disabled={!report || loading || !!exporting} loading={exporting === "print"} icon={<FiPrinter />} onClick={() => exportReport("print")}>Print Laporan</Button>
@@ -227,7 +233,7 @@ export default function VehicleExpenses() {
       {!options && <Button onClick={() => { setError(""); retryOptions(attempt => attempt + 1); }}>Muat ulang filter</Button>}
       {reportError && <Button onClick={() => { setError(""); setResult(null); retryReport(attempt => attempt + 1); }}>Muat ulang laporan</Button>}
     </div>}
-    {options && <Card className="ve-filter-panel">
+    {options && <section className="ve-panel ve-filter-panel" aria-label="Filter laporan">
       <div className="ve-filters">
         <TruckPicker trucks={options.trucks} value={truckId} onChange={setTruckId} />
         <ReportSelect label="Bulan" value={month} onChange={value => setPeriod(`${year}-${value}`)}>
@@ -244,43 +250,58 @@ export default function VehicleExpenses() {
           <option value="">Semua kategori</option>
           {activeView?.categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
         </ReportSelect>
-        <label className="ui-field"><span className="ui-field__label">Pencarian</span>
+        <label className="ui-field ve-search-field"><span className="ui-field__label">Pencarian</span>
           <input type="search" className="ui-input" placeholder="Keterangan, nomor, atau barang" maxLength={160} value={q} onChange={event => setQ(event.target.value)} />
         </label>
       </div>
-      <p className="ve-note">{activeView?.note}</p>
-    </Card>}
-    {!options && !error && <p role="status">Memuat filter laporan…</p>}
-    {options && !options.trucks.length && <Card><p>Belum ada kendaraan yang bisa ditampilkan.</p></Card>}
-    {loading && <p role="status">Memuat laporan…</p>}
+      {activeView?.note && <p className="ve-note"><FiInfo aria-hidden="true" /> {activeView.note}</p>}
+    </section>}
+    {!options && !error && <p className="ve-status-line" role="status">Memuat filter laporan…</p>}
+    {options && !options.trucks.length && <section className="ve-panel ve-pad"><p>Belum ada kendaraan yang bisa ditampilkan.</p></section>}
+    {loading && <p className="ve-status-line" role="status">Memuat laporan…</p>}
     {!loading && report && <>
-      <Card title={report.truck.plateNumber} action={<FiTruck aria-hidden="true" />}>
+      <section className="ve-panel ve-summary" aria-label="Ringkasan kendaraan">
         <div className="ve-identity">
-          <span>Tipe kendaraan <strong>{truckType(report.truck) || "—"}</strong></span>
-          <span>Supir aktif <strong>{report.truck.driver || "—"}</strong></span>
-          <span>Periode <strong>{months[Number(month) - 1]} {year}</strong></span>
+          <span className="ve-truck-icon" aria-hidden="true"><FiTruck /></span>
+          <div>
+            <h2>{report.truck.plateNumber}</h2>
+            <div className="ve-identity-meta">
+              <span>Tipe kendaraan <strong>{truckType(report.truck) || "—"}</strong></span>
+              <span>Supir aktif <strong>{report.truck.driver || "—"}</strong></span>
+              <span>Periode <strong>{months[Number(month) - 1]} {year}</strong></span>
+            </div>
+          </div>
         </div>
-      </Card>
-      <div className="ve-stats">
-        <StatCard label="Bulan terpilih" value={rupiah(report.total)} />
-        <StatCard label="Bulan sebelumnya" value={rupiah(report.previous)}
-          sub={previousPeriod ? "Lihat transaksi bulan sebelumnya" : undefined}
-          onClick={previousPeriod ? () => { setPeriod(previousPeriod); setHideEmpty(true); } : undefined} />
-        <StatCard label="Perubahan bulanan" value={report.change == null ? "—" : `${report.change > 0 ? "+" : ""}${number.format(report.change)}%`} sub={report.change == null ? "Total bulan sebelumnya Rp0" : undefined} />
-        <StatCard label="Jumlah transaksi" value={number.format(report.count)} />
-        <StatCard label="Rata-rata per hari kalender" value={rupiah(report.average)} />
-      </div>
-      {report.unpriced > 0 && <p role="status">{report.unpriced} transaksi belum memiliki harga dan tidak masuk total.</p>}
+        <div className="ve-stats">
+          <div className="ve-stat is-main"><span>Bulan terpilih</span><strong>{rupiah(report.total)}</strong></div>
+          {previousPeriod
+            ? <button type="button" className="ve-stat is-link" onClick={() => { setPeriod(previousPeriod); setHideEmpty(true); }}><span>Bulan sebelumnya</span><strong>{rupiah(report.previous)}</strong><small>Lihat transaksi bulan sebelumnya <FiChevronRight aria-hidden="true" /></small></button>
+            : <div className="ve-stat"><span>Bulan sebelumnya</span><strong>{rupiah(report.previous)}</strong></div>}
+          <div className="ve-stat"><span>Perubahan bulanan</span><strong className={report.change > 0 ? "is-up" : report.change < 0 ? "is-down" : undefined}>{report.change == null ? "—" : `${report.change > 0 ? "+" : ""}${number.format(report.change)}%`}</strong>{report.change == null && <small>Total bulan sebelumnya Rp0</small>}</div>
+          <div className="ve-stat"><span>Jumlah transaksi</span><strong>{number.format(report.count)}</strong></div>
+          <div className="ve-stat"><span>Rata-rata per hari kalender</span><strong>{rupiah(report.average)}</strong></div>
+        </div>
+      </section>
+      {report.unpriced > 0 && <p className="ve-warning" role="status">{report.unpriced} transaksi belum memiliki harga dan tidak masuk total.</p>}
       <div className="ve-charts">
-        <Card title="Pengeluaran harian" className="ve-daily">
-          <BarChart label="Grafik harian" data={report.days.map(day => ({ key: day.date, caption: Number(day.date.slice(-2)), total: day.total }))} />
-        </Card>
-        <Card title="Pengeluaran enam bulan">
-          <BarChart label="Grafik enam bulan" data={report.trend.map(item => ({
-            key: item.month, caption: `${months[Number(item.month.slice(-2)) - 1].slice(0, 3)} '${item.month.slice(2, 4)}`, total: item.total,
-          }))} />
-        </Card>
-        <Card title="Komposisi kategori"><Composition categories={report.categories} label={label} /></Card>
+        <section className="ve-panel ve-daily" aria-label="Pengeluaran harian">
+          <div className="ve-panel-head"><div><h2>Pengeluaran harian</h2><p>{months[Number(month) - 1]} {year}</p></div></div>
+          <div className="ve-pad">
+            <BarChart label="Grafik harian" data={report.days.map(day => ({ key: day.date, caption: Number(day.date.slice(-2)), total: day.total }))} />
+          </div>
+        </section>
+        <section className="ve-panel" aria-label="Pengeluaran enam bulan">
+          <div className="ve-panel-head"><div><h2>Pengeluaran enam bulan</h2><p>Tren total per bulan</p></div></div>
+          <div className="ve-pad">
+            <BarChart label="Grafik enam bulan" data={report.trend.map(item => ({
+              key: item.month, caption: `${months[Number(item.month.slice(-2)) - 1].slice(0, 3)} '${item.month.slice(2, 4)}`, total: item.total,
+            }))} />
+          </div>
+        </section>
+        <section className="ve-panel ve-composition" aria-label="Komposisi kategori">
+          <div className="ve-panel-head"><div><h2>Komposisi kategori</h2><p>Pembagian biaya bulan ini</p></div></div>
+          <div className="ve-pad"><Composition categories={report.categories} label={label} /></div>
+        </section>
       </div>
       <Transactions report={report} hideEmpty={hideEmpty} setHideEmpty={setHideEmpty} label={label} showDetail={setDetail} showProof={showProof} />
     </>}

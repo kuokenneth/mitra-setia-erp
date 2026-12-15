@@ -137,3 +137,229 @@
 .expense-export-options > button { display: block; width: 100%; padding: 12px; border: 0; border-radius: 6px; background: transparent; text-align: left; font: inherit; color: #18233b; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease; }
 .expense-hero .expense-export-options > button:not(:disabled):hover, .expense-hero .expense-export-options > button:focus-visible { background: #eef6f1 !important; color: #107948 !important; box-shadow: inset 0 0 0 1px #b6dac8; }
 .expense-export-options > button:disabled { opacity: .5; cursor: wait; }
+
+/* =================================================================
+   Pengeluaran — page redesign (Citra Jaya language on --ms-* tokens).
+   Header → stat strip → panel (toolbar, filters, date-grouped list).
+   Phone (<744px): each expense becomes a compact card.
+   ================================================================= */
+.exp-page {
+  --x-text: var(--ms-fg, #0f1729); --x-text-2: var(--ms-fg-2, #334155); --x-muted: var(--ms-muted-fg, #607085); --x-soft: var(--ms-subtle-fg, #8a96a8);
+  --x-line: var(--ms-border, #dde4ee); --x-line-soft: var(--ms-border-soft, #e9eef5); --x-head: #f8fafc; --x-bg-soft: var(--ms-muted, #f3f6fa);
+  --x-green: var(--ms-primary, #138b53); --x-green-h: var(--ms-primary-hover, #0f7646); --x-green-7: var(--ms-primary-active, #0b603a);
+  --x-green-50: var(--ms-primary-50, #f0f9f5); --x-green-200: var(--ms-primary-200, #bfe3d1); --x-ring: var(--ms-primary-ring, rgba(19,139,83,.28));
+  --x-r: var(--ms-radius, 8px); --x-r-sm: var(--ms-radius-md, 6px);
+  width: 100%; max-width: var(--ms-page-max, 1600px); margin: 0 auto; padding: 20px var(--ms-page-x, 20px) 40px;
+  color: var(--x-text); font-size: 14px; line-height: 1.45;
+}
+.exp-page *, .exp-page *::before, .exp-page *::after { box-sizing: border-box; }
+.exp-page :where(h1, h2, p) { margin: 0; }
+
+/* buttons */
+html.erp-app .exp-page .exp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; margin: 0; padding: 0 12px;
+  border: 1px solid var(--ms-input, #d7dfea); border-radius: var(--x-r-sm); background: #fff; color: var(--x-text); box-shadow: none;
+  font: inherit; font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; list-style: none;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+html.erp-app .exp-page .exp-btn::-webkit-details-marker { display: none; }
+html.erp-app .exp-page .exp-btn svg { flex: none; font-size: 15px; }
+html.erp-app .exp-page .exp-btn:hover:not(:disabled) { background: var(--x-bg-soft); }
+html.erp-app .exp-page .exp-btn:disabled { opacity: .5; cursor: default; }
+html.erp-app .exp-page .exp-btn:focus-visible, .exp-page .exp-row:focus-visible { outline: 2px solid var(--x-ring); outline-offset: 2px; }
+html.erp-app .exp-page .exp-btn.primary { border-color: var(--x-green); background: var(--x-green); color: #fff; }
+html.erp-app .exp-page .exp-btn.primary:hover:not(:disabled) { background: var(--x-green-h); }
+html.erp-app .exp-page .exp-btn.approve { border-color: var(--x-green-200); background: var(--x-green-50); color: var(--x-green-7); }
+html.erp-app .exp-page .exp-btn.approve:hover:not(:disabled) { border-color: var(--x-green); background: var(--x-green); color: #fff; }
+html.erp-app .exp-page .exp-btn.danger { border-color: var(--ms-danger-border, #fecaca); background: #fff; color: var(--ms-danger-fg, #b91c1c); }
+html.erp-app .exp-page .exp-btn.danger:hover:not(:disabled) { background: var(--ms-danger-bg, #fef2f2); }
+html.erp-app .exp-page .exp-btn.sm { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+html.erp-app .exp-page .exp-btn.sm svg { font-size: 13px; }
+
+/* header */
+.exp-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; }
+.exp-head-copy h1 { font-size: 20px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; }
+.exp-head-copy p { margin-top: 2px; color: var(--x-muted); }
+.exp-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.exp-month { position: relative; display: inline-flex; align-items: center; }
+.exp-month > svg { position: absolute; left: 11px; color: var(--x-muted); pointer-events: none; }
+html.erp-app .exp-page .exp-month input {
+  height: 36px; min-height: 36px; margin: 0; padding: 0 10px 0 32px; border: 1px solid var(--ms-input, #d7dfea); border-radius: var(--x-r-sm);
+  background: #fff; color: var(--x-text); box-shadow: none; font: inherit; font-size: 13px; font-weight: 500;
+}
+
+/* stat strip */
+.exp-stats { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); margin-bottom: 16px; overflow: hidden; border: 1px solid var(--x-line); border-radius: var(--x-r); background: #fff; }
+.exp-stat { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; }
+.exp-stat + .exp-stat { box-shadow: inset 1px 0 0 var(--x-line-soft); }
+.exp-stat-label { display: flex; align-items: center; gap: 7px; color: var(--x-muted); font-size: 12.5px; font-weight: 500; }
+.exp-stat-label i { width: 8px; height: 8px; border-radius: 50%; background: var(--x-soft); }
+.exp-stat-label svg { color: var(--x-green); font-size: 14px; }
+.exp-stat.is-waiting i { background: #f59e0b; }
+.exp-stat.is-paid i { background: #3b82f6; }
+.exp-stat.is-approved i { background: var(--x-green); }
+.exp-stat strong { font-size: 22px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
+.exp-stat small { color: var(--x-muted); font-size: 12px; }
+
+/* panel */
+.exp-panel { border: 1px solid var(--x-line); border-radius: var(--x-r); background: #fff; box-shadow: 0 1px 2px rgba(15,23,41,.03); }
+.exp-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px 12px; }
+.exp-panel-head h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.exp-panel-head p { margin-top: 2px; color: var(--x-muted); font-size: 13px; }
+.exp-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.exp-feedback { display: none; margin: 0 16px 10px; padding: 8px 12px; border-radius: var(--x-r-sm); background: var(--x-green-50); color: var(--x-green-7); font-size: 13px; }
+.exp-feedback.visible { display: block; }
+.exp-menu { position: relative; }
+.exp-menu-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; display: grid; min-width: 200px; padding: 4px; border: 1px solid var(--x-line); border-radius: var(--x-r); background: #fff; box-shadow: 0 12px 30px rgba(15,23,41,.14); }
+html.erp-app .exp-page .exp-menu-list button { min-height: 38px; margin: 0; padding: 0 12px; border: 0; border-radius: var(--x-r-sm); background: none; color: var(--x-text); box-shadow: none; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+html.erp-app .exp-page .exp-menu-list button:hover:not(:disabled) { background: var(--x-bg-soft); }
+
+.exp-filters { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 8px; padding: 0 16px 12px; }
+.exp-search { position: relative; display: flex; align-items: center; }
+.exp-search > svg { position: absolute; left: 12px; color: var(--x-muted); pointer-events: none; }
+html.erp-app .exp-page :is(.exp-search input, .exp-select) {
+  width: 100%; height: 38px; min-height: 38px; margin: 0; border: 1px solid var(--ms-input, #d7dfea); border-radius: var(--x-r-sm);
+  background-color: #fff; color: var(--x-text); box-shadow: none; font: inherit; font-size: 13.5px;
+}
+html.erp-app .exp-page .exp-search input { padding: 0 12px 0 36px; }
+html.erp-app .exp-page .exp-select { padding: 0 10px; }
+html.erp-app .exp-page :is(.exp-search input, .exp-select, .exp-month input):focus { border-color: var(--x-green); outline: 2px solid var(--x-ring); outline-offset: 0; }
+.exp-alert { margin: 0 16px 12px; padding: 10px 12px; border: 1px solid var(--ms-danger-border, #fecaca); border-radius: var(--x-r-sm); background: var(--ms-danger-bg, #fef2f2); color: var(--ms-danger-fg, #b91c1c); font-size: 13px; }
+
+/* table */
+.exp-table-wrap { overflow-x: auto; border-top: 1px solid var(--x-line-soft); }
+.exp-table { width: 100%; min-width: 980px; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+html.erp-app .erp-content .exp-page .exp-table th {
+  padding: 9px 12px !important; border-bottom: 1px solid var(--x-line) !important;
+  background: var(--x-head) !important; color: var(--x-muted) !important; font-size: 12px !important; font-weight: 500 !important;
+  text-align: left; text-transform: none !important; letter-spacing: 0 !important; white-space: nowrap;
+}
+html.erp-app .erp-content .exp-page .exp-table td { padding: 11px 12px !important; border-bottom: 1px solid var(--x-line-soft) !important; vertical-align: top; color: var(--x-text-2); font-size: 13px !important; background: #fff; }
+html.erp-app .erp-content .exp-page .exp-table :is(th, td):first-child { padding-left: 16px !important; }
+html.erp-app .erp-content .exp-page .exp-table :is(th, td):last-child { padding-right: 16px !important; }
+.exp-table .num { text-align: right !important; white-space: nowrap; }
+.exp-table .exp-th-actions { width: 196px; text-align: right; }
+.exp-row { cursor: pointer; }
+html.erp-app .erp-content .exp-page .exp-row:hover td { background: var(--x-head); }
+.exp-c-desc { width: 28%; }
+.exp-title { color: var(--x-text); font-weight: 600; line-height: 1.35; }
+.exp-meta { margin-top: 2px; color: var(--x-muted); font-size: 12px; }
+.exp-alloc { display: flex; gap: 10px; align-items: flex-start; }
+.exp-alloc-icon { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: 6px; background: var(--x-green-50); color: var(--x-green); font-size: 14px; }
+.exp-alloc > div { display: grid; gap: 1px; min-width: 0; }
+.exp-alloc strong { color: var(--x-text); font-weight: 600; }
+.exp-alloc small { color: var(--x-muted); font-size: 12px; }
+html.erp-app .erp-content .exp-page .exp-c-amount { color: var(--x-text); font-size: 14px !important; font-weight: 600; }
+.exp-status-stack { display: grid; justify-items: start; gap: 4px; }
+.exp-status-stack small { color: var(--x-muted); font-size: 11.5px; }
+.exp-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid transparent; border-radius: 99px; font-size: 12px; font-weight: 500; line-height: 1.6; white-space: nowrap; }
+.exp-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.exp-pill.is-submitted { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.exp-pill.is-paid { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+.exp-pill.is-approved { border-color: var(--x-green-200); background: var(--x-green-50); color: var(--x-green-7); }
+.exp-pill.is-duplicate { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.exp-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.exp-c-actions.is-empty .exp-actions::before { content: "—"; color: var(--x-soft); }
+.exp-proof { display: inline-flex; }
+.exp-proof img { display: block; border: 1px solid var(--x-line); }
+
+/* date groups */
+html.erp-app .erp-content .exp-page .exp-date-row td { padding: 0 !important; border-bottom: 1px solid var(--x-line-soft) !important; background: var(--x-head) !important; }
+.exp-date { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; }
+.exp-date > span { display: flex; align-items: center; gap: 8px; color: var(--x-muted); }
+.exp-date strong { color: var(--x-text); font-size: 13px; font-weight: 600; }
+.exp-date small { padding: 0 7px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--x-line); color: var(--x-muted); font-size: 11.5px; line-height: 19px; }
+.exp-date b { color: var(--x-text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+html.erp-app .erp-content .exp-page .exp-table tbody tr:last-child td { border-bottom: 0 !important; }
+
+.exp-empty { text-align: center; }
+html.erp-app .erp-content .exp-page td.exp-empty { padding: 36px 16px !important; }
+.exp-empty svg { display: block; margin: 0 auto 8px; color: var(--x-soft); font-size: 22px; }
+.exp-empty strong { display: block; color: var(--x-text); font-weight: 600; }
+.exp-empty span { color: var(--x-muted); font-size: 13px; }
+
+/* iPad / laptop */
+@media (max-width: 1279px) {
+  .exp-head { align-items: flex-start; }
+  .exp-head-actions { width: 100%; }
+  .exp-head-actions .primary { margin-left: auto; }
+  .exp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .exp-stat.is-total { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 4px 16px; border-bottom: 1px solid var(--x-line-soft); }
+  .exp-stat.is-total small { justify-self: end; }
+  .exp-stat.is-waiting { box-shadow: none; }
+}
+@media (max-width: 1279px), (pointer: coarse) {
+  html.erp-app .exp-page .exp-btn, html.erp-app .exp-page .exp-month input, html.erp-app .exp-page :is(.exp-search input, .exp-select) { min-height: 44px; height: 44px; }
+  html.erp-app .exp-page .exp-btn.sm { min-height: 38px; height: auto; }
+  html.erp-app .exp-page :is(.exp-search input, .exp-select, .exp-month input) { font-size: 16px; }
+}
+@media (max-width: 1023px) {
+  .exp-panel-actions { width: 100%; }
+}
+
+@media (max-width: 1023px) {
+  .exp-table-wrap { overflow: visible; }
+  .exp-table { min-width: 0; }
+  .exp-table thead { display: none; }
+  .exp-table, .exp-table tbody { display: block; }
+  .exp-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; grid-template-areas: "desc alloc amount" "pay pay status" "actions actions actions"; gap: 10px 16px; padding: 12px 16px; border-bottom: 1px solid var(--x-line-soft); background: #fff; }
+  html.erp-app .erp-content .exp-page .exp-row td,
+  html.erp-app .erp-content .exp-page .exp-row td:first-child,
+  html.erp-app .erp-content .exp-page .exp-row td:last-child { display: block; min-width: 0; width: auto; padding: 0 !important; border: 0 !important; background: none !important; }
+  .exp-row:active { background: var(--x-head); }
+  .exp-c-desc { grid-area: desc; }
+  html.erp-app .erp-content .exp-page .exp-c-amount { grid-area: amount; font-size: 15px !important; }
+  .exp-c-alloc { grid-area: alloc; }
+  .exp-alloc { padding: 8px 10px; border-radius: var(--x-r-sm); background: var(--x-head); }
+  .exp-alloc-icon { width: 24px; height: 24px; background: #fff; }
+  .exp-c-pay { grid-area: pay; }
+  .exp-c-pay .exp-title { font-size: 12.5px; font-weight: 500; }
+  .exp-c-status { grid-area: status; }
+  .exp-status-stack { justify-items: end; }
+  .exp-c-actions { grid-area: actions; }
+  .exp-c-actions.is-empty { display: none !important; }
+  .exp-actions { justify-content: flex-start; min-width: 0; padding-top: 8px; border-top: 1px dashed var(--x-line); }
+  html.erp-app .exp-page .exp-actions .exp-btn { flex: 1 1 0; min-width: max-content; min-height: 40px; }
+  .exp-date-row, .exp-date-row td { display: block; }
+  .exp-date { padding: 8px 12px; }
+  .exp-date strong { font-size: 12.5px; }
+  .exp-row-plain, .exp-row-plain td { display: block; }
+}
+/* phone: cards */
+@media (max-width: 743px) {
+  .exp-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "desc amount" "alloc alloc" "pay status" "actions actions"; gap: 8px 12px; padding: 12px; }
+  .exp-date { padding: 8px 12px; }
+  .exp-page { padding: 14px 12px 32px; }
+  .exp-head { gap: 10px; margin-bottom: 12px; }
+  .exp-head-copy h1 { font-size: 18px; }
+  .exp-head-copy p { font-size: 13px; }
+  .exp-head-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .exp-month { grid-column: 1 / -1; }
+  html.erp-app .exp-page .exp-month input { width: 100%; }
+  .exp-head-actions .primary { grid-column: 1 / -1; grid-row: 1; margin: 0; }
+  html.erp-app .exp-page .exp-head-actions .exp-btn { width: 100%; padding: 0 8px; }
+
+  .exp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+  .exp-stat { padding: 10px 12px; }
+  .exp-stat.is-total { grid-template-columns: 1fr; gap: 2px; }
+  .exp-stat.is-total small { justify-self: start; }
+  .exp-stat strong { font-size: 18px; }
+  .exp-stat:not(.is-total) small { display: none; }
+
+  .exp-panel { border-radius: var(--x-r); }
+  .exp-panel-head { padding: 12px; }
+  .exp-panel-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  html.erp-app .exp-page .exp-panel-actions .exp-btn { width: 100%; padding: 0 8px; font-size: 12.5px; white-space: normal; text-align: center; line-height: 1.2; }
+  .exp-panel-actions .approve, .exp-panel-actions .expense-print-all { grid-column: 1 / -1; }
+  .exp-menu-list { left: 0; right: auto; }
+  .exp-filters { grid-template-columns: 1fr; padding: 0 12px 12px; }
+  .exp-alert { margin: 0 12px 12px; }
+
+}
+
+@media (min-width: 1024px) { .exp-c-actions .exp-actions { flex-direction: column; align-items: stretch; } .exp-c-actions .exp-proof { justify-content: flex-end; } }
+@media (max-width: 1023px) {
+  .exp-c-pay > div { display: inline; }
+  .exp-c-pay .exp-meta::before { content: " · "; }
+  .exp-c-pay .exp-title { color: var(--x-text-2); }
+}

@@ -625,3 +625,20 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
 }
 .boss-receipt-photo > button:first-child { justify-self: start; }
 .boss-receipt-photo > button:not(:first-child) { width: 100%; }
+
+.supplier-bill-items {
+  list-style: none;
+  margin: 0 18px 14px;
+  padding: 0;
+  font-size: 13px;
+  color: #34445d;
+}
+.supplier-bill-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.supplier-bill-items li + li { border-top: 1px solid #edf1f6; }
+.supplier-bill-items strong { flex-shrink: 0; max-width: 45%; text-align: right; }

@@ -35,6 +35,27 @@ const label = s => ({ OPEN: "Belum dibayar", WAITING_APPROVAL: "Menunggu approva
 const poTotal = po => po.items.reduce((sum, i) => sum + i.qty * i.unitPrice, 0) + po.tax + po.shippingCost - po.discount;
 const poRequestNumbers = po => (po.requestLinks?.length ? po.requestLinks.map(link => link.request?.number) : [po.request?.number]).filter(Boolean);
 const isCountedPurchaseOrder = po => !["REJECTED", "CANCELLED"].includes(po.status) && !["REJECTED", "CANCELLED"].includes(po.request?.status);
+function billPriority(bill) {
+  if (bill.status === "PAID") return 2;
+  return bill.status === "WAITING_PAYMENT_APPROVAL" ? 1 : 0;
+}
+
+function SupplierBillItems({ bill }) {
+  const lines = [...(bill.items || []), ...(bill.repairItems || [])];
+  if (!lines.length) return null;
+
+  return <ul className="supplier-bill-items" aria-label="Rincian tagihan">
+    {lines.map(line => {
+      const item = line.receiptItem?.purchaseOrderItem?.item || line.movement?.item;
+      const unit = line.receiptItem?.purchaseUnit || item?.unit;
+      return <li key={line.id}>
+        <span>{line.movement && "Jasa perbaikan · "}{item?.name || "Tanpa nama"}</span>
+        <strong>{line.qty.toLocaleString("id-ID", { maximumFractionDigits: 6 })} {unit}</strong>
+      </li>;
+    })}
+  </ul>;
+}
+
 function remainingPurchaseValue(orders, bills) {
   const paidByOrder = new Map();
   for (const bill of bills) {
@@ -1012,7 +1033,8 @@ export default function Purchasing() {
   const repairBucket = row => row.status === "COMPLETED" ? "COMPLETED" : "PROCESSING";
   const filteredRepairReceipts = (data.nonSerializedRepairQueue || []).filter(row=>statusMatches(repairBucket(row))&&matchesQuery([row.item?.sku,row.item?.name,row.maintenance?.number,row.maintenance?.title,row.maintenance?.truck?.plateNumber,row.status,row.note]));
   const billBucket = row => row.status === "PAID" ? "COMPLETED" : "PROCESSING";
-  const filteredBills = data.bills.filter(row => statusMatches(billBucket(row)) && matchesQuery([row.number,row.invoiceNumber,row.status,row.supplier?.name,row.receipts.map(item=>item.receipt?.number),row.items?.map(item=>item.receiptItem?.purchaseOrderItem?.item?.name)]));
+  const filteredBills = data.bills.filter(row => statusMatches(billBucket(row)) && matchesQuery([row.number,row.invoiceNumber,row.status,row.supplier?.name,row.receipts.map(item=>item.receipt?.number),row.items?.map(item=>item.receiptItem?.purchaseOrderItem?.item?.name)]))
+    .sort((a, b) => billPriority(a) - billPriority(b));
   const activeRows = ({ requests: data.requests, orders: data.orders, receipts: matchingReceiptGroups, repairReceipts: data.nonSerializedRepairQueue || [], payments: data.bills })[activeListKey] || [];
   const activeBucket = ({ requests: requestBucket, orders: orderBucket, receipts: receiptBucket, repairReceipts: repairBucket, payments: billBucket })[activeListKey];
   const statusCounts = activeRows.reduce((counts,row)=>{const bucket=activeBucket(row);counts[bucket]=(counts[bucket]||0)+1;return counts;},{PROCESSING:0,COMPLETED:0});
@@ -1124,7 +1146,9 @@ export default function Purchasing() {
           <FiPrinter aria-hidden="true" /> {receiptPrintBusy ? "Menyiapkan…" : "Cetak per Penerimaan"}
         </button>
       </form>
-      <div className="supplier-bill-list">{pagedBills.map(bill=>{const paid=bill.payments.filter(row=>row.status==="PAID").reduce((sum,row)=>sum+row.amount,0);const remaining=Math.max(0,bill.amount-paid);const waiting=bill.payments.filter(row=>row.status==="WAITING_PAYMENT_APPROVAL");const approvals=bill.payments.filter(pay=>pay.status==="PAID"&&pay.approvedBy?.name);return <article className="supplier-bill-card" key={bill.id}><header className="supplier-bill-head"><div className="supplier-bill-mark"><FiFileText/></div><div className="supplier-bill-identity"><div><span className={`status ${bill.status}`}>{label(bill.status)}</span><time>{new Date(bill.invoiceDate).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}</time></div><h3>{bill.invoiceNumber||"Tanpa nomor invoice"}</h3><p>{bill.supplier.name}</p></div></header><div className="supplier-bill-values"><div><small>Total tagihan</small><strong>{money(bill.amount)}</strong></div><div><small>Sudah dibayar</small><strong>{money(paid)}</strong></div><div className={remaining>0?"has-balance":"is-settled"}><small>{paid>bill.amount?"Kredit supplier":"Sisa tagihan"}</small><strong>{money(paid>bill.amount?paid-bill.amount:remaining)}</strong></div></div><div className="supplier-bill-meta"><span><FiPackage/><b>{bill.receipts.length}</b> penerimaan</span><span><FiCheck/><b>{bill.items?.length||0}</b> barang dicocokkan</span></div>{approvals.length>0&&<div className="supplier-bill-approvals">{approvals.map(pay=><span key={pay.id}><FiCheck/> {money(pay.amount)}{pay.method === "GIRO" && pay.reference && ` · Giro ${pay.reference}`}{giroDueLabel(pay)} disetujui oleh <b>{pay.approvedBy.name}</b></span>)}</div>}<footer className="supplier-bill-actions"><div className="receipt-print-actions" role="group" aria-label="Cetak Faktur Pembelian">
+      <div className="supplier-bill-list">{pagedBills.map(bill=>{const paid=bill.payments.filter(row=>row.status==="PAID").reduce((sum,row)=>sum+row.amount,0);const remaining=Math.max(0,bill.amount-paid);const waiting=bill.payments.filter(row=>row.status==="WAITING_PAYMENT_APPROVAL");const approvals=bill.payments.filter(pay=>pay.status==="PAID"&&pay.approvedBy?.name);return <article className="supplier-bill-card" key={bill.id}><header className="supplier-bill-head"><div className="supplier-bill-mark"><FiFileText/></div><div className="supplier-bill-identity"><div><span className={`status ${bill.status}`}>{label(bill.status)}</span><time>{new Date(bill.invoiceDate).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}</time></div><h3>{bill.invoiceNumber||"Tanpa nomor invoice"}</h3><p>{bill.supplier.name}</p></div></header><div className="supplier-bill-values"><div><small>Total tagihan</small><strong>{money(bill.amount)}</strong></div><div><small>Sudah dibayar</small><strong>{money(paid)}</strong></div><div className={remaining>0?"has-balance":"is-settled"}><small>{paid>bill.amount?"Kredit supplier":"Sisa tagihan"}</small><strong>{money(paid>bill.amount?paid-bill.amount:remaining)}</strong></div></div><div className="supplier-bill-meta"><span><FiPackage/><b>{bill.receipts.length}</b> penerimaan</span><span><FiCheck/><b>{(bill.items?.length || 0) + (bill.repairItems?.length || 0)}</b> item dicocokkan</span></div>
+        <SupplierBillItems bill={bill}/>
+        {approvals.length>0&&<div className="supplier-bill-approvals">{approvals.map(pay=><span key={pay.id}><FiCheck/> {money(pay.amount)}{pay.method === "GIRO" && pay.reference && ` · Giro ${pay.reference}`}{giroDueLabel(pay)} disetujui oleh <b>{pay.approvedBy.name}</b></span>)}</div>}<footer className="supplier-bill-actions"><div className="receipt-print-actions" role="group" aria-label="Cetak Faktur Pembelian">
         <button type="button" className="bill-print" onClick={() => printSupplierBill(bill.id, "shown")}><FiPrinter aria-hidden="true" /> Cetak dengan PPN</button>
         <button type="button" className="bill-print" onClick={() => printSupplierBill(bill.id, "hidden")}><FiPrinter aria-hidden="true" /> Cetak tanpa PPN</button>
         <button type="button" className="bill-print" onClick={() => printSupplierBill(bill.id, "exclusive")}><FiPrinter aria-hidden="true" /> Cetak belum PPN</button>
