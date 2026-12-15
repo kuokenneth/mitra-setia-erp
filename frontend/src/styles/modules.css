@@ -61,7 +61,7 @@ html.erp-app .erp-content :is(.orders-v3-summary,.trips-v3-summary,.fleet-v2-sum
 html.erp-app .erp-content :is(.orders-v3-summary,.trips-v3-summary,.fleet-v2-summary,.fleet-map-stats,.material-summary,.inventory-summary,.maintenance-stats,.p-stats,.expense-stats,.ar-stats,.acct-overview,.fp-summary,.audit-summary,.pa-kpis,.location-summary-strip) > * :is(i,[class*="icon"]) svg { width: 16px !important; height: 16px !important; }
 
 /* ---------- §4 Surfaces: cards, panels, boards (Citra Card) ---------- */
-html.erp-app .erp-content :is(.db-panel,.orders-v3-board,.trips-v3-board,.fleet-v2-card,.fleet-map-card,.google-map-card,.fleet-city-section,.location-master-workspace,.location-list-card,.location-editor-card,.material-stock-card,.material-board,.inventory-workspace,.maintenance-card,.p-panel,.receipt-card,.supplier-bill-card,.direct-order-card,.expense-panel,.ar-panel,.ar-employee-panel,.acct-panel,.acct-ledger,.acct-period-card,.fp-panel,.fp-period-card,.audit-workspace,.audit-card,.trip-detail-v3-card,.trip-allocation-card,.trip-expense-panel,.staff-form-card,.staff-side-card,.users-card,.order-create-card,.maintenance-request-card,.maintenance-proof-card,.moving-fleet-panel,[class^="pa-panel"]:not(.pa-panel-foot):not(.pa-panel-head)) {
+html.erp-app .erp-content :is(.db-panel,.orders-v3-board,.trips-v3-board,.fleet-v2-card,.fleet-map-card,.google-map-card,.fleet-city-section,.location-master-workspace,.location-list-card,.location-editor-card,.material-stock-card,.material-board,.inventory-workspace,.maintenance-card,.p-panel,.receipt-card,.supplier-bill-card,.direct-order-card,.expense-panel,.ar-panel,.ar-employee-panel,.acct-panel,.acct-ledger,.acct-period-card,.fp-panel,.fp-period-card,.audit-workspace,.audit-card,.trip-detail-v3-card,.trip-allocation-card,.trip-expense-panel,.staff-form-card,.staff-side-card,.users-card,.order-create-card,.maintenance-request-card,.maintenance-proof-card,.moving-fleet-panel) {
   border: 1px solid var(--ms-border) !important; border-radius: var(--ms-radius) !important; background: var(--ms-surface) !important; box-shadow: none !important;
 }
 html.erp-app .erp-content :is(.po-card,.fleet-city-grid>article,.acct-groups>article,.fp-detail-section) { border: 1px solid var(--ms-border) !important; border-radius: var(--ms-radius) !important; background: var(--ms-surface) !important; box-shadow: none !important; }
@@ -86,7 +86,7 @@ html.erp-app .erp-content :is(.inventory-tabs,.p-tabs,.receipt-subtabs,.p-status
 html.erp-app .erp-content .p-tabs > button.refresh { margin-left: auto; }
 
 /* ---------- §6 Toolbars, search, inputs ---------- */
-html.erp-app .erp-content :is(.orders-v3-tools,.trips-filter-grid,.fleet-map-toolbar,.fleet-v2-toolbar,.inventory-toolbar,.inventory-movement-filters,.maintenance-filter-grid,.p-list-tools,.expense-filter-bar,.expense-filters,.ar-tools,.acct-toolbar,.fp-filters,.audit-filters,.pa-filters,.fleet-movement-filters,.users-toolbar,.supplier-billing-toolbar,.repair-receipt-toolbar) {
+html.erp-app .erp-content :is(.orders-v3-tools,.trips-filter-grid,.fleet-map-toolbar,.fleet-v2-toolbar,.inventory-toolbar,.inventory-movement-filters,.maintenance-filter-grid,.p-list-tools,.expense-filter-bar,.expense-filters,.ar-tools,.acct-toolbar,.fp-filters,.audit-filters,.fleet-movement-filters,.users-toolbar,.supplier-billing-toolbar,.repair-receipt-toolbar) {
   gap: 8px !important; border-radius: var(--ms-radius) !important; box-shadow: none !important; background: transparent !important;
 }
 html.erp-app .erp-content :is(.orders-v3-tools,.trips-filter-grid,.maintenance-filter-grid,.audit-filters,.expense-filter-bar,.ar-tools,.users-toolbar) { padding: 10px !important; border: 1px solid var(--ms-border) !important; background: var(--ms-surface) !important; }
@@ -104,16 +104,16 @@ html.erp-app .erp-content :is([class*="search-box"],.orders-v3-search,.inventory
 html.erp-app .erp-content :is([class*="search-box"],.orders-v3-search,.inventory-search,.expense-search-wrap,.fleet-v2-search,.audit-search,.ar-search,.location-list-search,.order-trip-search,.p-list-tools>label,.fleet-map-toolbar>label):focus-within { border-color: var(--ms-primary) !important; box-shadow: 0 0 0 3px var(--ms-primary-ring) !important; }
 
 /* ---------- §7 Buttons (Citra buttonVariants) ---------- */
-html.erp-app .erp-content :is(.orders-v3-create,.trips-v3-create,.inventory-action--in,.maintenance-primary,.p-new-request,.ar-primary,.expense-primary,.expense-new-button,button.primary,.pa-btn.primary,.btn-primary) {
+html.erp-app .erp-content :is(.orders-v3-create,.trips-v3-create,.inventory-action--in,.maintenance-primary,.p-new-request,.ar-primary,.expense-primary,.expense-new-button,button.primary,.btn-primary) {
   min-height: var(--ms-control) !important; padding: 0 14px !important; border: 1px solid var(--ms-primary) !important; border-radius: var(--ms-radius-md) !important; background: var(--ms-primary) !important; color: var(--ms-primary-fg) !important; box-shadow: none !important;
   font-size: var(--ms-text-base) !important; font-weight: var(--ms-weight-medium) !important; letter-spacing: 0 !important;
 }
 html.erp-app .erp-content :is(.orders-v3-create,.trips-v3-create,.inventory-action--in,.maintenance-primary,.p-new-request,.ar-primary,.expense-primary,.expense-new-button,button.primary,.btn-primary):hover { background: var(--ms-primary-hover) !important; border-color: var(--ms-primary-hover) !important; }
-html.erp-app .erp-content :is(.orders-v3-customer-create,.inventory-action--soft,.inventory-action--out,.inventory-action:not(.inventory-action--in),.p-direct-order,button.secondary,.secondary-btn,.expense-secondary,.expense-report-button,.expense-finance-button,.expense-return-button,.expense-paste-button,.ar-manual-button,.fp-print-button,.pa-btn:not(.primary),.view-po-btn,.btn-secondary,.db-icon-btn) {
+html.erp-app .erp-content :is(.orders-v3-customer-create,.inventory-action--soft,.inventory-action--out,.inventory-action:not(.inventory-action--in),.p-direct-order,button.secondary,.secondary-btn,.expense-secondary,.expense-report-button,.expense-finance-button,.expense-return-button,.expense-paste-button,.ar-manual-button,.fp-print-button,.view-po-btn,.btn-secondary,.db-icon-btn) {
   min-height: var(--ms-control) !important; border: 1px solid var(--ms-input) !important; border-radius: var(--ms-radius-md) !important; background: var(--ms-surface) !important; color: var(--ms-fg) !important; box-shadow: var(--ms-shadow-xs) !important;
   font-size: var(--ms-text-base) !important; font-weight: var(--ms-weight-medium) !important; letter-spacing: 0 !important;
 }
-html.erp-app .erp-content :is(.orders-v3-customer-create,.inventory-action--soft,.inventory-action--out,.inventory-action:not(.inventory-action--in),.p-direct-order,button.secondary,.secondary-btn,.expense-secondary,.expense-report-button,.expense-finance-button,.expense-return-button,.expense-paste-button,.ar-manual-button,.fp-print-button,.pa-btn:not(.primary),.view-po-btn,.btn-secondary,.db-icon-btn):hover { background: var(--ms-accent) !important; color: var(--ms-fg) !important; border-color: var(--ms-input) !important; }
+html.erp-app .erp-content :is(.orders-v3-customer-create,.inventory-action--soft,.inventory-action--out,.inventory-action:not(.inventory-action--in),.p-direct-order,button.secondary,.secondary-btn,.expense-secondary,.expense-report-button,.expense-finance-button,.expense-return-button,.expense-paste-button,.ar-manual-button,.fp-print-button,.view-po-btn,.btn-secondary,.db-icon-btn):hover { background: var(--ms-accent) !important; color: var(--ms-fg) !important; border-color: var(--ms-input) !important; }
 html.erp-app .erp-content :is(.orders-v3-create,.trips-v3-create,.inventory-action,.maintenance-primary,.p-new-request,.p-direct-order,.ar-primary,.ar-manual-button,.secondary,.secondary-btn,button.primary,.expense-new-button,.expense-report-button,.expense-finance-button) svg { width: 16px !important; height: 16px !important; }
 html.erp-app .erp-content :is(.danger,.btn-danger,.expense-action-reject,[class*="-danger"]:is(button)) { border-radius: var(--ms-radius-md) !important; }
 /* Unstyled buttons inside content get the Citra outline look (pages that style their own are unaffected). */
@@ -126,7 +126,7 @@ html.erp-app .erp-content :is(.status,.urg,.fp-badge,.audit-action,.ar-status,.d
 }
 
 /* ---------- §9 Tables (Citra Table) ---------- */
-html.erp-app .erp-content :is(.table-wrap,.acct-table,.audit-table-wrap,.ar-table-wrap,.inventory-table-wrap,.maintenance-table-wrap,.fp-table-wrap,.users-table-wrap,.fleet-v2-table-wrap,.fleet-movement-table-wrap,.expense-table-wrap,.pa-table-wrap) { border: 1px solid var(--ms-border) !important; border-radius: var(--ms-radius) !important; background: var(--ms-surface) !important; box-shadow: none !important; }
+html.erp-app .erp-content :is(.table-wrap,.acct-table,.audit-table-wrap,.ar-table-wrap,.inventory-table-wrap,.maintenance-table-wrap,.fp-table-wrap,.users-table-wrap,.fleet-v2-table-wrap,.fleet-movement-table-wrap,.expense-table-wrap) { border: 1px solid var(--ms-border) !important; border-radius: var(--ms-radius) !important; background: var(--ms-surface) !important; box-shadow: none !important; }
 html.erp-app .erp-content table thead { background: color-mix(in srgb, var(--ms-muted) 70%, transparent) !important; }
 html.erp-app .erp-content table th { height: var(--ms-table-head-h) !important; padding: 0 var(--ms-table-cell-x) !important; border-bottom: 1px solid var(--ms-border) !important; background: transparent !important; color: var(--ms-muted-fg) !important; font-size: var(--ms-text-xs) !important; font-weight: var(--ms-weight-medium) !important; letter-spacing: 0 !important; text-transform: none !important; }
 html.erp-app .erp-content table td { padding: var(--ms-table-cell-y) var(--ms-table-cell-x) !important; border-bottom: 1px solid var(--ms-border) !important; color: var(--ms-fg); font-size: var(--ms-text-sm) !important; line-height: 1.45; }
@@ -134,7 +134,7 @@ html.erp-app .erp-content table tbody tr:last-child td { border-bottom: 0 !impor
 html.erp-app .erp-content table tbody tr:hover td { background: color-mix(in srgb, var(--ms-muted) 55%, transparent) !important; }
 html.erp-app .erp-content table td :is(small) { color: var(--ms-muted-fg); }
 html.erp-app .erp-content table td :is(button):not(.primary):not([class*="primary"]) { min-height: 30px; border-radius: var(--ms-radius-md) !important; font-size: var(--ms-text-xs) !important; }
-html.erp-app .erp-content :is(.audit-pagination,.p-list-pager,.fleet-movement-pagination,.inventory-pagination,.ar-pagination,.users-pagination,.pa-panel-foot) { min-height: 0 !important; padding: 8px 12px !important; border-color: var(--ms-border) !important; background: transparent !important; color: var(--ms-muted-fg) !important; font-size: var(--ms-text-xs) !important; }
+html.erp-app .erp-content :is(.audit-pagination,.p-list-pager,.fleet-movement-pagination,.inventory-pagination,.ar-pagination,.users-pagination) { min-height: 0 !important; padding: 8px 12px !important; border-color: var(--ms-border) !important; background: transparent !important; color: var(--ms-muted-fg) !important; font-size: var(--ms-text-xs) !important; }
 
 /* ---------- §11 Forms ---------- */
 html.erp-app .erp-content form label, html.erp-app .erp-content :is(.field,.form-field,[class*="-field"]) > :is(label,span:first-child) { color: color-mix(in srgb, var(--ms-fg) 80%, transparent); font-size: var(--ms-text-xs) !important; font-weight: var(--ms-weight-medium) !important; letter-spacing: 0 !important; text-transform: none !important; }
@@ -634,26 +634,6 @@ html.erp-app .erp-content .expense-header-toolbar .erp-action-group > :is(input,
   box-sizing: border-box; height: 42px !important; min-height: 42px !important;
   margin-block: 0 !important; padding-block: 0 !important;
 }
-
-/* Compact price search with room for suggestions below. */
-html.erp-app .erp-content .pa-header .pa-hero { width: 100%; max-width: 600px; min-width: 0; }
-html.erp-app .erp-content .pa-page .pa-search .pa-search-box {
-  box-sizing: border-box; height: 40px !important; min-height: 40px !important;
-  padding: 0 10px !important; gap: 8px; border-radius: var(--ms-radius-md);
-  box-shadow: var(--ms-shadow-xs);
-}
-html.erp-app .erp-content .pa-page .pa-search-box input {
-  height: 100% !important; min-height: 0 !important; padding: 0 !important;
-  border: 0 !important; box-shadow: none !important; font-size: 13px !important;
-  font-weight: 400;
-}
-html.erp-app .erp-content .pa-search-icon { width: 16px; height: 16px; flex: 0 0 16px; }
-html.erp-app .erp-content .pa-page .pa-search-clear { width: 28px; height: 28px; min-height: 0; }
-html.erp-app .erp-content .pa-page .pa-header-tools .pa-icon-btn {
-  width: 36px !important; height: 36px !important; min-width: 36px !important;
-  min-height: 36px !important; padding: 0 !important; display: grid; place-items: center;
-}
-html.erp-app .erp-content .pa-page .pa-header { align-items: center !important; margin-bottom: 14px !important; }
 
 /* Orders: aligned columns and a quiet loading surface within one board. */
 html.erp-app .erp-content .orders-v3-board > header {

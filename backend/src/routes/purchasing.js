@@ -1134,6 +1134,12 @@ router.patch("/orders/:id/cancel", requireRole("OWNER", "ADMIN"), async (req, re
   }
 });
 async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchase = false } = {}) {
+    if (!receivedAt && payload.receivedDate !== undefined) {
+      const date = parseJakartaDate(payload.receivedDate);
+      const now = new Date();
+      if (!date || payload.receivedDate > statementDateKey(now)) throw new Error("Tanggal terima harus valid dan tidak boleh melebihi hari ini.");
+      receivedAt = payload.receivedDate === statementDateKey(now) ? now : date;
+    }
     if (typeof payload.deliveryNoteProofUrl !== "string" || !payload.deliveryNoteProofUrl.trim()) throw new Error("Foto bukti penerimaan barang wajib dilampirkan");
     if (!["image/jpeg", "image/png", "image/webp"].includes(payload.deliveryNoteMimeType)) throw new Error("Bukti penerimaan harus berupa foto JPG, PNG, atau WEBP");
     const { purchaseOrderId, locationId, deliveryNote, deliveryNoteProofUrl, deliveryNoteFileName, deliveryNoteMimeType, deliveryNoteSize, notes, supplierInvoiceNumber, supplierInvoiceDate, supplierInvoiceAmount, supplierInvoiceProofUrl, supplierInvoiceFileName, supplierInvoiceMimeType, supplierInvoiceSize, items = [] } = payload;

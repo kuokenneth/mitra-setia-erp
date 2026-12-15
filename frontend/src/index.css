@@ -241,6 +241,8 @@ table { border-collapse: collapse; }
 html, body {
   width: 100%;
   overflow-x: hidden;
+  /* clip (not hidden) so body does not become a scroll box: keeps position: sticky working */
+  overflow-x: clip;
 }
 
 /* Tap-friendly inputs (avoid iOS zoom) */

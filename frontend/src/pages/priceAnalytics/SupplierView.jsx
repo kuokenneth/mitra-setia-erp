@@ -5,6 +5,11 @@ import { ChangeBadge, EmptyState, ErrorState, Kpi, Pagination, Panel, Segment, S
 import { PERIODS, dateLabel, periodRange, pctPlain, qty as fmtQty, query, rupiah } from "./format";
 import { MonthlyBars } from "./charts";
 
+const SUPPLIER_SECTIONS = [
+  { id: "pa-sup-items", label: "Sparepart" },
+  { id: "pa-sup-changes", label: "Perubahan harga" },
+  { id: "pa-sup-latest", label: "Pembelian terbaru" },
+];
 const SORTS = [
   { key: "value", label: "Nilai" },
   { key: "frequency", label: "Frekuensi" },
@@ -31,7 +36,7 @@ export default function SupplierView({ supplierId, onBack, onOpenItem }) {
       <section className="pa-item-head">
         {!data ? <div className="pa-item-head-skel"><span className="pa-skel" style={{ width: "40%", height: 28 }} /></div> : (
           <div className="pa-item-id">
-            <span className="pa-eyebrow">Analitik supplier</span>
+            <span className="pa-cat">Analitik supplier</span>
             <h1>{data.supplier.name}</h1>
             <div className="pa-item-tags">
               {data.supplier.phone && <span><FiPhone aria-hidden="true" /> {data.supplier.phone}</span>}
@@ -42,12 +47,17 @@ export default function SupplierView({ supplierId, onBack, onOpenItem }) {
         )}
       </section>
 
-      <div className="pa-detail-toolbar">
-        <div><span className="pa-toolbar-label">Periode</span><Segment options={PERIODS} value={period} onChange={(key) => { setPeriod(key); setPage(1); }} label="Periode analisis supplier" /></div>
-        <small>{range.from ? `${dateLabel(range.from)} – ${dateLabel(range.to)}` : "Seluruh riwayat"}{res.loading && data ? " · memperbarui…" : ""}</small>
+      <div className="pa-sectionbar">
+        <nav className="pa-sectionnav" aria-label="Bagian halaman">
+          {SUPPLIER_SECTIONS.map((sec) => <a key={sec.id} href={`#${sec.id}`} onClick={(event) => { const t = document.getElementById(sec.id); if (t) { event.preventDefault(); t.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>{sec.label}</a>)}
+        </nav>
+        <div className="pa-sectionbar-period">
+          <Segment options={PERIODS} value={period} onChange={(key) => { setPeriod(key); setPage(1); }} label="Periode analisis supplier" />
+          <small>{range.from ? `${dateLabel(range.from)} – ${dateLabel(range.to)}` : "Seluruh riwayat"}{res.loading && data ? " · memperbarui…" : ""}</small>
+        </div>
       </div>
 
-      <section className="pa-kpis five" aria-label="Ringkasan supplier">
+      <section className="pa-stats" aria-label="Ringkasan supplier">
         <Kpi icon={<FiBox />} label="Jenis sparepart dipasok" value={k ? k.itemCount.toLocaleString("id-ID") : ""} loading={!k} />
         <Kpi icon={<FiDollarSign />} label="Total nilai pembelian" value={k ? rupiah(k.totalValue) : ""} loading={!k} detail={k ? "sebelum pajak & ongkos PO" : ""} />
         <Kpi icon={<FiFileText />} label="Jumlah pembelian" value={k ? `${k.purchaseCount} PO` : ""} loading={!k} detail={k ? `${k.receiptCount} penerimaan` : ""} tone="info" />
@@ -59,7 +69,7 @@ export default function SupplierView({ supplierId, onBack, onOpenItem }) {
         <Panel><div className="pa-pad"><EmptyState title="Belum ada pembelian dari supplier ini dalam periode ini">Pilih periode yang lebih panjang.</EmptyState></div></Panel>
       ) : (
         <div className="pa-supplier-grid">
-          <Panel title="Daftar Sparepart dari Supplier Ini" subtitle="Klik sparepart untuk membuka riwayat harganya" className="pa-span-2"
+          <Panel id="pa-sup-items" title="Daftar Sparepart dari Supplier Ini" subtitle="Klik sparepart untuk membuka riwayat harganya" className="pa-span-2"
             actions={<Segment options={SORTS} value={sort} onChange={(key) => { setSort(key); setPage(1); }} label="Urutkan" />}>
             {!data ? <SkeletonRows rows={6} columns={6} /> : (
               <div className={`pa-table-wrap ${res.loading ? "is-loading" : ""}`}>
@@ -113,7 +123,7 @@ export default function SupplierView({ supplierId, onBack, onOpenItem }) {
             </Panel>
           </div>
 
-          <Panel title="Perubahan harga dari supplier ini" subtitle="Dibandingkan dengan pembelian sebelumnya dari supplier yang sama">
+          <Panel id="pa-sup-changes" title="Perubahan harga dari supplier ini" subtitle="Dibandingkan dengan pembelian sebelumnya dari supplier yang sama">
             {!data ? <SkeletonRows rows={4} columns={3} /> : data.priceChanges.length === 0 ? <div className="pa-pad"><EmptyState icon={<FiTrendingUp />} title="Belum ada perubahan harga" compact /></div> : (
               <ul className="pa-list">
                 {data.priceChanges.map((row) => (
@@ -122,7 +132,7 @@ export default function SupplierView({ supplierId, onBack, onOpenItem }) {
               </ul>
             )}
           </Panel>
-          <Panel title="Pembelian terbaru">
+          <Panel id="pa-sup-latest" title="Pembelian terbaru">
             {!data ? <SkeletonRows rows={4} columns={3} /> : (
               <ul className="pa-list">
                 {data.latest.map((row) => (

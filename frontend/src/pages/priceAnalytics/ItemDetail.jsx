@@ -177,6 +177,28 @@ function DocumentDialog({ line, unit, onClose }) {
 }
 
 const HISTORY_COLUMNS = 7;
+const MOBILE_SORTS = [
+  { value: "date:desc", label: "Tanggal terbaru" },
+  { value: "date:asc", label: "Tanggal terlama" },
+  { value: "price:desc", label: "Harga tertinggi" },
+  { value: "price:asc", label: "Harga terendah" },
+  { value: "total:desc", label: "Total terbesar" },
+  { value: "qty:desc", label: "Jumlah terbanyak" },
+  { value: "supplier:asc", label: "Supplier A–Z" },
+  { value: "change:desc", label: "Kenaikan terbesar" },
+];
+const SECTIONS = [
+  { id: "pa-sec-summary", label: "Ringkasan harga" },
+  { id: "pa-sec-chart", label: "Grafik" },
+  { id: "pa-suppliers", label: "Supplier" },
+  { id: "pa-history", label: "Riwayat pembelian" },
+];
+function jumpTo(event, id) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  event.preventDefault();
+  target.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 export default function ItemDetail({ itemId, onBack, onSelectItem, onOpenSupplier }) {
   const [period, setPeriod] = useState("1y");
@@ -250,7 +272,7 @@ export default function ItemDetail({ itemId, onBack, onSelectItem, onOpenSupplie
         ) : (
           <>
             <div className="pa-item-id">
-              <span className="pa-eyebrow">{CATEGORY_LABEL[item.category] || item.category}</span>
+              <span className="pa-cat">{CATEGORY_LABEL[item.category] || item.category}</span>
               <h1>{item.name}</h1>
               <div className="pa-item-tags">
                 <span><FiTag aria-hidden="true" /> {item.sku}</span>
@@ -271,16 +293,21 @@ export default function ItemDetail({ itemId, onBack, onSelectItem, onOpenSupplie
         )}
       </section>
 
-      <div className="pa-detail-toolbar">
-        <div><span className="pa-toolbar-label">Periode analisis</span><Segment options={PERIODS} value={period} onChange={changePeriod} label="Periode analisis" /></div>
-        <small>{range.from ? `${dateLabel(range.from)} – ${dateLabel(range.to)}` : "Seluruh riwayat"}{detail.loading && data ? " · memperbarui…" : ""}</small>
+      <div className="pa-sectionbar">
+        <nav className="pa-sectionnav" aria-label="Bagian halaman">
+          {SECTIONS.map((sec) => <a key={sec.id} href={`#${sec.id}`} onClick={(event) => jumpTo(event, sec.id)}>{sec.label}</a>)}
+        </nav>
+        <div className="pa-sectionbar-period">
+          <Segment options={PERIODS} value={period} onChange={changePeriod} label="Periode analisis" />
+          <small>{range.from ? `${dateLabel(range.from)} – ${dateLabel(range.to)}` : "Seluruh riwayat"}{detail.loading && data ? " · memperbarui…" : ""}</small>
+        </div>
       </div>
 
       {data && item.transactionCount === 0 ? (
         <Panel><div className="pa-pad"><EmptyState icon={<FiPackage />} title="Belum ada riwayat pembelian untuk sparepart ini">Riwayat muncul setelah barang dari PO diterima di menu Pembelian. Tidak ada harga yang diperkirakan.</EmptyState></div></Panel>
       ) : (
         <>
-          <div className="pa-price-cards">
+          <div className="pa-price-cards pa-anchor" id="pa-sec-summary">
             <PriceCard label="Harga Pembelian Terakhir" icon={<FiShoppingBag />} footer={latest ? <>{latest.supplierName}<br />{dateLabel(latest.date)} · {latest.poNumber} <StatusTag status={latest.priceStatus} /></> : null}>
               {data ? <strong>{latest ? rupiah(latest.unitPrice) : "—"}<small>/{unit}</small></strong> : <span className="pa-skel pa-skel-value" />}
               {data && !latest && <p className="pa-muted">Tidak ada pembelian dalam periode ini.</p>}
@@ -300,7 +327,7 @@ export default function ItemDetail({ itemId, onBack, onSelectItem, onOpenSupplie
           </div>
 
           <div className="pa-detail-grid">
-            <Panel title="Riwayat harga satuan" subtitle={`Setiap titik = satu penerimaan barang · ${periodLabel === "Semua" ? "seluruh riwayat" : periodLabel}`} className="pa-chart-panel">
+            <Panel id="pa-sec-chart" title="Riwayat harga satuan" subtitle={`Setiap titik = satu penerimaan barang · ${periodLabel === "Semua" ? "seluruh riwayat" : periodLabel}`} className="pa-chart-panel">
               <div className="pa-pad">
                 {!data ? <div className="pa-skel" style={{ height: 300 }} /> : (
                   <PriceChart points={data.points} supplierOrder={supplierOrder} average={summary.averagePrice} reference={data.reference} />
@@ -333,6 +360,11 @@ export default function ItemDetail({ itemId, onBack, onSelectItem, onOpenSupplie
               {supplierOrder.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
+          <label className="pa-field pa-mobile-only"><span>Urutkan</span>
+            <select value={`${history.sort.field}:${history.sort.order}`} onChange={(event) => { const [field, order] = event.target.value.split(":"); setHistory((h) => ({ ...h, page: 1, sort: { field, order } })); }}>
+              {MOBILE_SORTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
           <label className="pa-field"><span>Dari</span><input type="date" value={history.from} max={history.to || undefined} onChange={(event) => setHistory((h) => ({ ...h, from: event.target.value, page: 1 }))} /></label>
           <label className="pa-field"><span>Sampai</span><input type="date" value={history.to} min={history.from || undefined} onChange={(event) => setHistory((h) => ({ ...h, to: event.target.value, page: 1 }))} /></label>
         </div>
@@ -361,13 +393,13 @@ export default function ItemDetail({ itemId, onBack, onSelectItem, onOpenSupplie
               <tbody>
                 {historyRows.map((line) => (
                   <tr key={line.id} className="is-clickable" tabIndex={0} onClick={() => setDocLine(line)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setDocLine(line); } }}>
-                    <td data-label="Tanggal" className="nowrap">{dateLabel(line.date)}</td>
-                    <td data-label="Supplier"><span className="pa-supplier-name"><i style={{ background: supplierColor(supplierOrder, line.supplierId) }} aria-hidden="true" />{line.supplierName}</span></td>
-                    <td data-label="No. PO"><span className="pa-docref">{line.poNumber}<small>{line.receiptNumber}{line.invoices?.length ? ` · ${line.invoices.map((i) => i.invoiceNumber).join(", ")}` : ""}</small></span></td>
-                    <td data-label="Jumlah" className="num nowrap">{fmtQty(line.qty)} <small>{line.unit}</small>{!line.comparable && <span className="pa-tag muted">Satuan beda</span>}</td>
-                    <td data-label="Harga satuan" className="num nowrap"><b>{rupiah(line.unitPrice)}</b><StatusTag status={line.priceStatus} /></td>
-                    <td data-label="Total" className="num nowrap">{rupiah(line.amount)}</td>
-                    <td data-label="Perubahan" className="num"><ChangeBadge value={line.change} size="sm" title={line.previousPrice != null ? `Sebelumnya ${rupiah(line.previousPrice)} (${line.previousSupplierName})` : undefined} /></td>
+                    <td data-label="Tanggal" className="nowrap pa-h-date">{dateLabel(line.date)}</td>
+                    <td data-label="Supplier" className="pa-h-sup"><span className="pa-supplier-name"><i style={{ background: supplierColor(supplierOrder, line.supplierId) }} aria-hidden="true" />{line.supplierName}</span></td>
+                    <td data-label="No. PO" className="pa-h-po"><span className="pa-docref">{line.poNumber}<small>{line.receiptNumber}{line.invoices?.length ? ` · ${line.invoices.map((i) => i.invoiceNumber).join(", ")}` : ""}</small></span></td>
+                    <td data-label="Jumlah" className="num nowrap pa-h-qty">{fmtQty(line.qty)} <small>{line.unit}</small>{!line.comparable && <span className="pa-tag muted">Satuan beda</span>}</td>
+                    <td data-label="Harga satuan" className="num nowrap pa-h-price"><b>{rupiah(line.unitPrice)}</b><StatusTag status={line.priceStatus} /></td>
+                    <td data-label="Total" className="num nowrap pa-h-total">{rupiah(line.amount)}</td>
+                    <td data-label="Perubahan" className="num pa-h-change"><ChangeBadge value={line.change} size="sm" title={line.previousPrice != null ? `Sebelumnya ${rupiah(line.previousPrice)} (${line.previousSupplierName})` : undefined} /></td>
                   </tr>
                 ))}
               </tbody>

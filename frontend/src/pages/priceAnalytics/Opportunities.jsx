@@ -93,7 +93,8 @@ export default function Opportunities({ filters, onOpenItem }) {
   const showing = data && data.type === type;
 
   return (
-    <Panel id="pa-savings" title="Peluang Penghematan Pembelian">
+    <Panel id="pa-savings" title="Peluang Penghematan Pembelian" subtitle="Pembelian yang bisa lebih murah berdasarkan harga sebanding sebelumnya dan supplier lain."
+      actions={data?.totalSavings > 0 ? <span className="pa-savings-total"><small>Total potensi hemat</small><b>{rupiah(data.totalSavings)}</b></span> : null}>
       <div className="pa-tabs" role="tablist" aria-label="Jenis peluang">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={type === t.key} className={type === t.key ? "active" : ""} onClick={() => { setType(t.key); setPage(1); }}>
