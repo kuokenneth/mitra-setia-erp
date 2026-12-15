@@ -104,6 +104,26 @@ const receiptNetAmount = row => {
 };
 const hasReceiptAmount = row => row.originalAmount != null ||
   (row.originalUnitPrice != null && (row.discountBps > 0 || row.priceSource?.startsWith("BOSS_PURCHASE")));
+// Keep only the last edited price so quantity changes never reuse a rounded result.
+function editReceiptPrice(form, id, field, value) {
+  return {
+    ...form,
+    amounts: { ...form.amounts, [id]: field === "amount" ? value : "" },
+    prices: { ...form.prices, [id]: field === "price" ? value : "" },
+  };
+}
+
+function receiptPriceFields(form, id, qty) {
+  const amount = form.amounts[id] ?? "";
+  const price = form.prices[id] ?? "";
+  const derivedPrice = amount !== "" && qty > 0 ? Number(amount) / qty : null;
+  return {
+    derivedPrice,
+    total: amount !== "" || price === "" || qty <= 0 ? amount : Math.round(qty * Number(price)),
+    unit: derivedPrice == null ? price : derivedPrice.toFixed(2),
+  };
+}
+
 const receiptUnitPrice = row => hasReceiptAmount(row) ? receiptNetAmount(row) / row.qty : row.purchaseOrderItem?.unitPrice;
 const receiptValue = receipt => receipt.items.filter(isActiveReceiptItem).reduce((sum, row) => {
   const remaining = Math.max(0, row.qty - (row.returnedQty || 0));
@@ -1231,16 +1251,15 @@ export default function Purchasing() {
         const requiredSerials=false;
         const fixedRetreadPrice=hasFixedReceiptPrice(po, i);
         const receivedQty = Number(receiptForm.quantities[i.id] || 0);
-        const totalAmount = receiptForm.amounts[i.id] ?? "";
-        const derivedPrice = totalAmount !== "" && receivedQty > 0 ? Number(totalAmount) / receivedQty : null;
+        const { total, unit, derivedPrice } = receiptPriceFields(receiptForm, i.id, receivedQty);
         return <div className={`po-price-row receipt-item-row ${i.item.isSerialized?"serialized-receipt-row":""}`} key={i.id}><div className="receipt-item-identity"><strong>{i.item.name}</strong><small>{po.number} · {i.item.sku||"Tanpa SKU"}</small><div><span>PO {i.qty} {i.item.unit}</span><span>Sudah diterima {i.receivedQty}</span>{i.item.isSerialized&&<em>BERSERIAL</em>}</div></div><div className="receipt-remaining"><strong>{remaining}</strong><small>{i.item.unit}</small></div><label className="receipt-qty-field"><span>Qty diterima</span><input required min="0" max={remaining} step={i.item.isSerialized?"1":"0.01"} type="number" value={receiptForm.quantities[i.id]??0} onChange={e=>setReceiptForm({...receiptForm,quantities:{...receiptForm.quantities,[i.id]:e.target.value}})}/></label><div className="receipt-price-options">
           {!fixedRetreadPrice && <label className="receipt-price-field">
-            Total sebelum diskon (opsional)
-            <div><span>Rp</span><input disabled={receivedQty <= 0} min="1" max="2147483647" step="1" type="number" value={totalAmount} onChange={event => setReceiptForm(current => ({ ...current, amounts: { ...current.amounts, [i.id]: event.target.value } }))} placeholder="Masukkan total" /></div>
+            Total sebelum diskon
+            <div><span>Rp</span><input disabled={receivedQty <= 0} min="1" max="2147483647" step="1" type="number" value={total} onChange={({ target: { value } }) => setReceiptForm(current => editReceiptPrice(current, i.id, "amount", value))} placeholder="Masukkan total" /></div>
           </label>}
           <label className="receipt-price-field">
             {fixedRetreadPrice ? "Harga tetap ban masak" : "Harga satuan sementara"}
-            <div><span>Rp</span><input required={receivedQty > 0 && derivedPrice == null} disabled={fixedRetreadPrice || receivedQty <= 0 || derivedPrice != null} min="0.01" step="0.01" type="number" value={fixedRetreadPrice ? "900000" : derivedPrice == null ? receiptForm.prices[i.id] ?? "" : derivedPrice.toFixed(2)} onChange={event => setReceiptForm(current => ({ ...current, prices: { ...current.prices, [i.id]: event.target.value } }))} placeholder="0" /></div>
+            <div><span>Rp</span><input required={receivedQty > 0 && derivedPrice == null} disabled={fixedRetreadPrice || receivedQty <= 0} min={derivedPrice == null ? "0.01" : "0"} step="0.01" type="number" value={fixedRetreadPrice ? "900000" : unit} onChange={({ target: { value } }) => setReceiptForm(current => editReceiptPrice(current, i.id, "price", value))} placeholder="0" /></div>
           </label>
           <label className="receipt-price-field">
             Diskon barang (%)
