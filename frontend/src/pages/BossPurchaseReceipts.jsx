@@ -18,17 +18,11 @@ const lineTotal = (qty, price, discountBps) => {
 };
 
 function ReceiptPhoto({ payload }) {
-  const [visible, setVisible] = useState(false);
   if (!payload.proof?.url) return <small>Foto surat terima belum tersedia.</small>;
   return <div className="boss-receipt-photo">
-    <button type="button" className="secondary-btn" aria-expanded={visible} onClick={() => setVisible(!visible)}>
-      {visible ? "Sembunyikan surat terima" : "Lihat surat terima"}
-    </button>
-    {visible && <>
-      <small>Klik foto untuk memperbesar.</small>
-      <ProtectedImage url={payload.proof.url} alt={`Surat terima ${payload.supplierName} · ${payload.deliveryNote}`}
-        style={{ display: "block", width: "100%", height: "min(42vh, 420px)", objectFit: "contain" }} />
-    </>}
+    <small>Foto surat terima · Klik foto untuk memperbesar</small>
+    <ProtectedImage url={payload.proof.url} alt={`Surat terima ${payload.supplierName} · ${payload.deliveryNote}`}
+      style={{ display: "block", width: "100%", height: "clamp(160px, 30dvh, 280px)", objectFit: "contain" }} />
   </div>;
 }
 

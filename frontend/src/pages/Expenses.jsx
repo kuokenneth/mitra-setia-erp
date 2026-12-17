@@ -67,6 +67,21 @@ const EXPENSE_CATEGORY_GROUPS = [
   { label: "Lainnya", values: ["OTHER"] },
 ];
 
+const canCombine = category => !["EMPLOYEE_RECEIVABLE", "FINANCE_DEBT_PAYMENT"].includes(category);
+const combinedCategories = EXPENSE_CATEGORY_GROUPS.flatMap(group => group.values).filter(canCombine);
+
+function hasBreakdown(item) {
+  return Array.isArray(item.components) && item.components.length > 1 &&
+    item.components.every(line => EXPENSE_CATEGORIES[line?.category] && Number.isInteger(line.amount));
+}
+
+function expenseCategoryLabel(item) {
+  return hasBreakdown(item)
+    ? item.components.map(line => EXPENSE_CATEGORIES[line.category]).join(" + ")
+    : EXPENSE_CATEGORIES[item.category] || "Lainnya";
+}
+
+
 function todayInJakarta() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
@@ -458,6 +473,16 @@ export default function Expenses() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tripSearch]);
 
+  const lines = form.lines || [{ category: form.category, amount: form.amount }];
+  const nextCategory = combinedCategories.find(category => !lines.some(line => line.category === category));
+  const expenseTotal = lines.reduce((sum, line) => sum + Number(line.amount || 0), 0);
+
+  function changeLines(updated) {
+    setForm(current => ({
+      ...current, ...updated[0], lines: updated.length > 1 ? updated : undefined,
+    }));
+  }
+
   async function onSubmit(e) {
     e.preventDefault();
     setSubmitting(true);
@@ -475,7 +500,8 @@ export default function Expenses() {
           accountNumber: form.accountNumber,
           giroIssuedAt: form.giroIssuedAt,
           giroDueAt: form.giroDueAt,
-          amount: Number(form.amount || 0),
+          amount: expenseTotal,
+          components: form.lines?.map(line => ({ category: line.category, amount: Number(line.amount) })),
           currency: form.currency || "IDR",
           reason: form.reason,
           clientName: form.clientName,
@@ -868,7 +894,7 @@ export default function Expenses() {
                 <Fragment key={x.id}>
                 {dateGroup?.firstIndex === index ? <tr key={`date-${dateKey}`} className="exp-date-row"><td colSpan={6}><div className="exp-date"><span><FiCalendar aria-hidden="true" /><strong>{(x.expenseDate || x.createdAt) ? new Date(x.expenseDate || x.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "2-digit", month: "long", year: "numeric" }) : "-"}</strong><small>{dateGroup.count} transaksi</small></span><b>{money(dateGroup.total)}</b></div></td></tr> : null}
                 <tr key={x.id} className="exp-row" tabIndex={0} onClick={() => openDetail(x)} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) openDetail(x); }}>
-                  <td className="exp-c-desc"><div className="exp-title">{x.reason || "Tanpa keterangan"}</div><div className="exp-meta">{EXPENSE_CATEGORIES[x.category] || "Lainnya"}{x.employee?.name ? ` · ${x.employee.name}` : x.employeeParty?.name ? ` · ${x.employeeParty.name}` : x.financeDebt ? ` · ${x.financeDebt.leasingName}` : x.clientName ? ` · ${x.clientName}` : ""}</div></td>
+                  <td className="exp-c-desc"><div className="exp-title">{x.reason || "Tanpa keterangan"}</div><div className="exp-meta">{expenseCategoryLabel(x)}{x.employee?.name ? ` · ${x.employee.name}` : x.employeeParty?.name ? ` · ${x.employeeParty.name}` : x.financeDebt ? ` · ${x.financeDebt.leasingName}` : x.clientName ? ` · ${x.clientName}` : ""}</div></td>
                   <td className="exp-c-alloc"><div className="exp-alloc"><span className="exp-alloc-icon" aria-hidden="true"><FiTruck /></span><div><strong>{x.allocationLabel || x.trip?.truck?.plateNumber || x.truck?.plateNumber || "Umum"}</strong><small>{x.allocationLabel ? "Pembayaran gabungan armada dan persediaan" : x.trip?.driverUser?.name || x.trip?.driverNameSnap || x.truck?.driverUser?.name || (x.trip ? "Tanpa nama pengemudi" : x.truck ? "Tanpa nama pengemudi" : "Operasional umum")}</small>{!x.allocationLabel && x.trip ? <small>{x.trip.order?.orderNo || "Perjalanan"}</small> : !x.allocationLabel && x.truck ? <small>Biaya armada</small> : null}</div></div></td>
                   <td className="exp-c-pay"><div className="exp-title">{paymentLabel(x.paymentMethod)}</div><div className="exp-meta">{x.bankName || "—"}</div>{["BANK_TRANSFER","GIRO"].includes(x.paymentMethod) ? <div className="exp-meta">{x.paymentMethod === "GIRO" ? `No. ${x.accountNumber || "-"} · ${x.accountName || "Penerima belum diisi"}` : `a.n. ${x.accountName || "Nama rekening belum diisi"}`}</div> : null}</td>
                   <td className="exp-c-amount num">{money(x.amount, x.currency)}</td>
@@ -1213,24 +1239,55 @@ export default function Expenses() {
                 </>}
 
                 <div>
-                  <label style={s.label}>Jumlah</label>
+                  <label style={s.label}>{form.lines ? "Jumlah otomatis" : "Jumlah"}</label>
                   <input
                     style={s.input}
                     type="number"
                     min="0"
-                    value={form.amount}
+                    readOnly={!!form.lines}
+                    value={form.lines ? expenseTotal : form.amount}
                     onChange={(e) => onChangeForm("amount", e.target.value)}
                     placeholder="0"
                   />
                 </div>
 
                 <div className="expense-form-section-title"><span>03</span><div><strong>Rincian pengeluaran</strong><small>Berikan kategori dan keterangan agar mudah ditelusuri.</small></div></div>
-                <div>
-                  <label style={s.label}>Kategori Pengeluaran</label>
-                  <select style={s.select} value={form.category} onChange={(e) => onChangeForm("category", e.target.value)}>
-                    {EXPENSE_CATEGORY_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.values.map((value) => <option key={value} value={value}>{EXPENSE_CATEGORIES[value]}</option>)}</optgroup>)}
-                  </select>
-                </div>
+                {form.lines ? (
+                  <div className="expense-split">
+                    {lines.map((line, index) => (
+                      <div className="expense-split-row" key={index}>
+                        <label style={s.label}>Kategori {index + 1}
+                          <select style={s.select} value={line.category} onChange={e => changeLines(lines.map((row, i) =>
+                            i === index ? { ...row, category: e.target.value } : row))}>
+                            {combinedCategories.map(value => <option key={value} value={value}
+                              disabled={lines.some((row, i) => i !== index && row.category === value)}>{EXPENSE_CATEGORIES[value]}</option>)}
+                          </select>
+                        </label>
+                        <label style={s.label}>Nominal
+                          <input required style={s.input} type="number" min="1" step="1" max="2147483647" placeholder="0"
+                            value={line.amount} onChange={e => changeLines(lines.map((row, i) =>
+                              i === index ? { ...row, amount: e.target.value } : row))} />
+                        </label>
+                        <button type="button" className="exp-btn" aria-label={`Hapus kategori ${index + 1}`}
+                          onClick={() => changeLines(lines.filter((_, i) => i !== index))}><FiX /></button>
+                      </div>
+                    ))}
+                    <div className="expense-split-total" aria-live="polite">Total pengeluaran <strong>
+                      {(!form.currency || form.currency === "IDR") ? money(expenseTotal) : `${expenseTotal.toLocaleString("id-ID")} ${form.currency}`}</strong></div>
+                  </div>
+                ) : (
+                  <div>
+                    <label style={s.label}>Kategori Pengeluaran</label>
+                    <select style={s.select} value={form.category} onChange={(e) => onChangeForm("category", e.target.value)}>
+                      {EXPENSE_CATEGORY_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.values.map((value) => <option key={value} value={value}>{EXPENSE_CATEGORIES[value]}</option>)}</optgroup>)}
+                    </select>
+                  </div>
+                )}
+                {canCombine(form.category) && nextCategory &&
+                  <button type="button" className="exp-btn expense-add-category"
+                    onClick={() => changeLines([...lines, { category: nextCategory, amount: "" }])}>
+                    <FiPlus /> Tambah Kategori
+                  </button>}
                 {form.category === "EMPLOYEE_RECEIVABLE" && <div style={{ display: "grid", gap: 8 }}>
                   <label style={s.label}>Nama Karyawan / Orang</label>
                   <select required style={s.select} value={form.employeeIsNew ? "NEW" : form.employeePartyId ? `PARTY:${form.employeePartyId}` : form.employeeId ? `USER:${form.employeeId}` : ""} onChange={(e) => {
@@ -1321,12 +1378,15 @@ export default function Expenses() {
             <div className="exp-detail-body">
               <div className="exp-detail-summary">
                 <div>
-                  <span>{EXPENSE_CATEGORIES[detailItem.category] || "Lainnya"}</span>
+                  <span>{expenseCategoryLabel(detailItem)}</span>
                   <strong>{money(detailItem.amount, detailItem.currency)}</strong>
                 </div>
                 <span className={`exp-pill is-${detailItem.status === "APPROVED" ? "approved" : detailItem.status === "PAID" ? "paid" : "submitted"}`}>{statusLabel(detailItem.status)}</span>
                 {detailItem.reason && <p>{detailItem.reason}</p>}
               </div>
+              {hasBreakdown(detailItem) &&
+                <ExpenseDetailGroup title="Rincian kategori" icon={<FiFileText />}
+                  fields={detailItem.components.map(line => [EXPENSE_CATEGORIES[line.category], money(line.amount, detailItem.currency)])} />}
               <ExpenseDetailGroup title="Pembayaran" icon={<FiCreditCard />} fields={[
                 ["Metode", detailItem.paymentMethod && paymentLabel(detailItem.paymentMethod)],
                 ["Bank", detailItem.bankName],

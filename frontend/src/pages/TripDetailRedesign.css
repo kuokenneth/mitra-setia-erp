@@ -120,3 +120,68 @@ html.erp-app .trip-expense-modal .trip-expense-form select {
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
+
+html.erp-app .ms-dialog.trip-expense-modal {
+  --ms-dialog-w: 680px;
+  border-radius: 18px !important;
+}
+.trip-expense-modal .trip-expense-form {
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px 20px;
+}
+.trip-expense-modal .trip-expense-form .wide { grid-column: 1 / -1; }
+.trip-expense-form label { min-width: 0; }
+.trip-expense-form .trip-cost-heading,
+.trip-cost-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trip-expense-form .trip-cost-heading, .trip-cost-heading h3 {
+  margin: 0;
+  color: #155c42;
+  font-size: 15px;
+  font-weight: 700;
+}
+div.trip-cost-heading { padding-top: 14px; border-top: 1px solid #e1eae6; }
+.trip-cost-line {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.trip-cost-line:has(button) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.trip-expense-form .trip-cost-heading button, .trip-expense-form .trip-cost-line button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #b7dfcc;
+  background: #f4fcf7;
+  color: #107748;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trip-expense-form .trip-cost-line button { height: 36px; background: white; color: #627087; border-color: #dbe2eb; }
+.trip-expense-form .trip-cost-line button:hover { color: #b91c1c; background: #fff1f2; }
+.trip-cost-total {
+  padding: 14px 16px;
+  background: #e7f8ef;
+  border-radius: 10px;
+  color: #125639;
+  font-size: 14px;
+  font-weight: 600;
+}
+.trip-cost-total strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+@media (max-width: 540px) {
+  .trip-expense-modal .trip-expense-form { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .trip-cost-line, .trip-cost-line:has(button) { grid-template-columns: minmax(0, 1fr) auto; }
+  .trip-cost-line label:first-child, .trip-cost-line label:last-child { grid-column: 1 / -1; }
+}

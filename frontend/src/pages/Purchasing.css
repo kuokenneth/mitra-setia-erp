@@ -623,8 +623,12 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
-.boss-receipt-photo > button:first-child { justify-self: start; }
-.boss-receipt-photo > button:not(:first-child) { width: 100%; }
+.boss-receipt-photo > button {
+  width: 100%;
+  border-radius: 10px;
+  background: #f5f8fb !important;
+  box-shadow: inset 0 0 0 1px #dce4ee;
+}
 
 .supplier-bill-items {
   list-style: none;

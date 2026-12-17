@@ -265,6 +265,26 @@ function money(value) {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(value || 0));
 }
 
+function newTripExpense() {
+  return { expenseDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), lines: [{ category: "TRIP_ALLOWANCE", amount: "" }], reason: "", paymentMethod: "BANK_TRANSFER", bankName: "", accountName: "", accountNumber: "", notes: "" };
+}
+
+function tripExpensePayload({ lines, ...fields }, tripId) {
+  const parts = lines.map(({ category, amount }) => ({ category, amount: Number(amount) }));
+  return {
+    ...fields, tripId, currency: "IDR", category: parts[0].category,
+    amount: parts.reduce((sum, part) => sum + part.amount, 0),
+    components: parts.length > 1 ? parts : undefined,
+  };
+}
+
+function tripExpenseLabel(item) {
+  if (Array.isArray(item.components) && item.components.length > 1 && item.components.every(line => line?.category)) {
+    return item.components.map(line => `${EXPENSE_LABELS[line.category] || line.category} ${money(line.amount)}`).join(" + ");
+  }
+  return EXPENSE_LABELS[item.category] || item.category;
+}
+
 export default function TripDetail() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -299,7 +319,14 @@ export default function TripDetail() {
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [expenseBusy, setExpenseBusy] = useState(false);
   const [expenseErr, setExpenseErr] = useState("");
-  const [expenseForm, setExpenseForm] = useState({ expenseDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), category: "TRIP_ALLOWANCE", reason: "", amount: "", paymentMethod: "BANK_TRANSFER", bankName: "", accountName: "", accountNumber: "", notes: "" });
+  const [expenseForm, setExpenseForm] = useState(newTripExpense);
+  const expensePayload = tripExpensePayload(expenseForm, id);
+  const nextCategory = EXPENSE_CATEGORIES.find(([value]) => !expenseForm.lines.some(line => line.category === value));
+
+  function updateExpenseLines(lines) {
+    setExpenseForm(form => ({ ...form, lines }));
+  }
+
 
   async function load() {
     try {
@@ -514,9 +541,9 @@ export default function TripDetail() {
     try {
       await api("/expenses", {
         method: "POST",
-        body: JSON.stringify({ ...expenseForm, tripId: id, amount: Number(expenseForm.amount), currency: "IDR" }),
+        body: JSON.stringify(expensePayload),
       });
-      setExpenseForm({ expenseDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), category: "TRIP_ALLOWANCE", reason: "", amount: "", paymentMethod: "BANK_TRANSFER", bankName: "", accountName: "", accountNumber: "", notes: "" });
+      setExpenseForm(newTripExpense());
       setExpenseOpen(false);
       await load();
     } catch (e) {
@@ -1021,7 +1048,7 @@ export default function TripDetail() {
             <div className="trip-expense-list">
               {(trip.expenses || []).map((item) => <article key={item.id}>
                 <i><FiDollarSign/></i>
-                <div><strong>{item.reason}</strong><span>{EXPENSE_LABELS[item.category] || item.category} · {fmtDateTime(item.createdAt)}</span>{item.paymentMethod === "BANK_TRANSFER" && <small>{item.bankName || "Bank belum diisi"} · {item.accountNumber || "No. rekening belum diisi"}{item.accountName ? ` · a.n. ${item.accountName}` : ""}</small>}<small>{item.notes || `Dibuat oleh ${item.createdBy?.name || "Sistem"}`}</small></div>
+                <div><strong>{item.reason}</strong><span>{tripExpenseLabel(item)} · {fmtDateTime(item.createdAt)}</span>{item.paymentMethod === "BANK_TRANSFER" && <small>{item.bankName || "Bank belum diisi"} · {item.accountNumber || "No. rekening belum diisi"}{item.accountName ? ` · a.n. ${item.accountName}` : ""}</small>}<small>{item.notes || `Dibuat oleh ${item.createdBy?.name || "Sistem"}`}</small></div>
                 <div className="trip-expense-value"><strong>{money(item.amount)}</strong><span className={String(item.status).toLowerCase()}>{item.status === "SUBMITTED" ? "Menunggu persetujuan" : item.status === "APPROVED" ? "Disetujui" : "Dibayar"}</span></div>
               </article>)}
               {!(trip.expenses || []).length && <div className="trip-expense-empty"><FiDollarSign/><strong>Belum ada pengeluaran</strong><span>Panjar, borongan, BBM, dan biaya perjalanan akan tampil di sini.</span></div>}
@@ -1113,19 +1140,44 @@ export default function TripDetail() {
           </div>
           {expenseOpen && (
             <div className="ms-dialog-overlay trip-expense-overlay" onMouseDown={(event) => event.target === event.currentTarget && !expenseBusy && setExpenseOpen(false)}>
-              <form className="ms-dialog trip-expense-modal" onSubmit={saveExpense}>
-                <header><div><span>Pengeluaran trip</span><h2>Tambah biaya perjalanan</h2><p>{truck?.plateNumber || trip.plateNumberSnap} · {order?.orderNo || "Trip operasional"}</p></div><button type="button" disabled={expenseBusy} onClick={() => setExpenseOpen(false)}><FiX/></button></header>
+              <form className="ms-dialog trip-expense-modal" role="dialog" aria-modal="true" aria-labelledby="trip-cost-title" onSubmit={saveExpense}>
+                <header><div><h2 id="trip-cost-title">Tambah biaya perjalanan</h2><p>{truck?.plateNumber || trip.plateNumberSnap} · {order?.orderNo || "Trip operasional"}</p></div><button type="button" aria-label="Tutup" disabled={expenseBusy} onClick={() => setExpenseOpen(false)}><FiX/></button></header>
                 <div className="trip-expense-form">
+                  <h3 className="wide trip-cost-heading">Pembayaran</h3>
                   <label><span>Tanggal pengeluaran</span><input required type="date" value={expenseForm.expenseDate} onChange={(event) => setExpenseForm((form) => ({ ...form, expenseDate: event.target.value }))}/></label>
-                  <label><span>Jenis pengeluaran</span><select value={expenseForm.category} onChange={(event) => setExpenseForm((form) => ({ ...form, category: event.target.value }))}>{EXPENSE_CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                   <label><span>Metode pembayaran</span><select value={expenseForm.paymentMethod} onChange={(event) => setExpenseForm((form) => ({ ...form, paymentMethod: event.target.value, ...(event.target.value === "BANK_TRANSFER" ? {} : { bankName: "", accountName: "", accountNumber: "" }) }))}><option value="BANK_TRANSFER">Transfer bank</option><option value="CASH">Tunai</option><option value="OTHER">Lainnya</option></select></label>
-                  {expenseForm.paymentMethod === "BANK_TRANSFER" && <><label><span>Nama bank</span><input required value={expenseForm.bankName} onChange={(event) => setExpenseForm((form) => ({ ...form, bankName: event.target.value }))} placeholder="Contoh: BCA"/></label><label><span>Nama pemilik rekening</span><input required value={expenseForm.accountName} onChange={(event) => setExpenseForm((form) => ({ ...form, accountName: event.target.value }))} placeholder="Nama sesuai rekening"/></label><label className="wide"><span>Nomor rekening</span><input required inputMode="numeric" value={expenseForm.accountNumber} onChange={(event) => setExpenseForm((form) => ({ ...form, accountNumber: event.target.value }))} placeholder="Masukkan nomor rekening"/></label></>}
-                  <label className="wide"><span>Pengeluaran untuk apa</span><input required value={expenseForm.reason} onChange={(event) => setExpenseForm((form) => ({ ...form, reason: event.target.value }))} placeholder="Contoh: Panjar borongan pengiriman ke Palmaris"/></label>
-                  <label className="wide"><span>Nominal</span><div className="trip-expense-money"><b>Rp</b><input required min="1" type="number" value={expenseForm.amount} onChange={(event) => setExpenseForm((form) => ({ ...form, amount: event.target.value }))} placeholder="0"/></div></label>
-                  <label className="wide"><span>Catatan <small>opsional</small></span><textarea rows="3" value={expenseForm.notes} onChange={(event) => setExpenseForm((form) => ({ ...form, notes: event.target.value }))} placeholder="Keterangan tambahan atau penerima dana…"/></label>
+                  {expenseForm.paymentMethod === "BANK_TRANSFER" && <><label className="wide"><span>Nama bank</span><input required value={expenseForm.bankName} onChange={(event) => setExpenseForm((form) => ({ ...form, bankName: event.target.value }))} placeholder="Contoh: BCA"/></label><label><span>Nama pemilik rekening</span><input required value={expenseForm.accountName} onChange={(event) => setExpenseForm((form) => ({ ...form, accountName: event.target.value }))} placeholder="Nama sesuai rekening"/></label><label><span>Nomor rekening</span><input required inputMode="numeric" value={expenseForm.accountNumber} onChange={(event) => setExpenseForm((form) => ({ ...form, accountNumber: event.target.value }))} placeholder="Masukkan nomor rekening"/></label></>}
+                  <div className="wide trip-cost-heading">
+                    <h3>Rincian biaya</h3>
+                    {nextCategory && <button type="button" onClick={() => updateExpenseLines([...expenseForm.lines, { category: nextCategory[0], amount: "" }])}>
+                      <FiPlus /> Tambah kategori
+                    </button>}
+                  </div>
+                  {expenseForm.lines.map((line, index) => {
+                    const edit = patch => updateExpenseLines(expenseForm.lines.map((row, i) => i === index ? { ...row, ...patch } : row));
+                    return <div className="wide trip-cost-line" key={index}>
+                      <label><span>Kategori {index + 1}</span>
+                        <select value={line.category} onChange={e => edit({ category: e.target.value })}>
+                          {EXPENSE_CATEGORIES.map(([value, label]) => <option key={value} value={value}
+                            disabled={expenseForm.lines.some((row, i) => i !== index && row.category === value)}>{label}</option>)}
+                        </select>
+                      </label>
+                      <label><span>Nominal (Rp)</span>
+                        <input required type="number" min="1" max="2147483647" step="1" inputMode="numeric"
+                          value={line.amount} onChange={e => edit({ amount: e.target.value })} placeholder="0" />
+                      </label>
+                      {expenseForm.lines.length > 1 && <button type="button" aria-label={`Hapus kategori ${index + 1}`}
+                        onClick={() => updateExpenseLines(expenseForm.lines.filter((_, i) => i !== index))}><FiX /></button>}
+                    </div>;
+                  })}
+                  <div className="wide trip-cost-total" aria-live="polite">
+                    <span>Total pengeluaran</span><strong>{money(expensePayload.amount)}</strong>
+                  </div>
+                  <label className="wide"><span>Keperluan</span><input required value={expenseForm.reason} onChange={(event) => setExpenseForm((form) => ({ ...form, reason: event.target.value }))} placeholder="Contoh: Panjar borongan pengiriman ke Palmaris"/></label>
+                  <label className="wide"><span>Catatan <small>opsional</small></span><textarea rows="2" value={expenseForm.notes} onChange={(event) => setExpenseForm((form) => ({ ...form, notes: event.target.value }))} placeholder="Keterangan tambahan atau penerima dana…"/></label>
                   {expenseErr && <div className="trip-expense-error wide">{expenseErr}</div>}
                 </div>
-                <footer><button type="button" className="secondary" disabled={expenseBusy} onClick={() => setExpenseOpen(false)}>Batal</button><button disabled={expenseBusy}>{expenseBusy ? "Menyimpan…" : "Simpan pengeluaran"}</button></footer>
+                <footer><button type="button" className="secondary" disabled={expenseBusy} onClick={() => setExpenseOpen(false)}>Batal</button><button className="primary" type="submit" disabled={expenseBusy}>{expenseBusy ? "Menyimpan…" : "Simpan pengeluaran"}</button></footer>
               </form>
             </div>
           )}

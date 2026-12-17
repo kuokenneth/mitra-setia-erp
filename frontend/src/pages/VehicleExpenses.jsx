@@ -105,7 +105,7 @@ function Transactions({ report, hideEmpty, setHideEmpty, label, showDetail, show
           <th key={heading} scope="col" className={heading === "Jumlah (Rp)" ? "ve-money" : undefined}>{heading}</th>)}</tr></thead>
         <tbody>
           {visible.map(day => <Fragment key={day.date}>
-            {day.rows.length ? day.rows.map(row => <tr key={row.id} className="ve-row">
+            {day.rows.length ? day.rows.map(row => <tr key={`${row.id}-${row.category}`} className="ve-row">
               <td className="ve-c-no">{++index}</td><td className="ve-c-date">{day.date}</td><td className="ve-c-number">{row.number}</td><td className="ve-c-cat"><span className="ve-cat">{label(row.category)}</span></td>
               <td className="ve-c-desc">{row.description}</td><td className="ve-money ve-c-amount">{rupiah(row.amount)}</td><td className="ve-c-source">{row.source}</td>
               <td className="ve-c-status">{statusLabels[row.status] ? <span className={`ve-status is-${String(row.status).toLowerCase()}`}>{statusLabels[row.status]}</span> : "—"}</td>

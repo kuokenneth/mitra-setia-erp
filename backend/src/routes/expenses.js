@@ -1,3 +1,4 @@
+const { validBreakdown, expenseLines } = require("../services/expenseBreakdown");
 const express = require("express");
 const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
@@ -44,7 +45,7 @@ function cashOutVoucherData(expense) {
   const dateKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(expense.expenseDate).replaceAll("-", "");
   const party = expense.clientName || expense.accountName || expense.employee?.name || expense.employeeParty?.name || expense.trip?.driverUser?.name || expense.truck?.driverUser?.name || "-";
   const allocation = expense.trip?.order?.orderNo || expense.trip?.truck?.plateNumber || expense.truck?.plateNumber;
-  const purpose = [expense.reason, allocation].filter(Boolean).join(" · ");
+  const purpose = [expense.reason, allocation, expenseLines(expense).length > 1 && categoryDescription(expense)].filter(Boolean).join(" · ");
   const method = expense.paymentMethod === "CASH" ? "Tunai" : expense.paymentMethod === "BANK_TRANSFER" ? `Transfer${expense.bankName ? ` - ${expense.bankName}` : ""}` : expense.paymentMethod === "GIRO" ? `Giro${expense.bankName ? ` - ${expense.bankName}` : ""}${expense.accountNumber ? ` · No. ${expense.accountNumber}` : ""}${expense.giroDueAt ? ` · Jatuh tempo ${fmtDate(expense.giroDueAt)}` : ""}` : "Lainnya";
   return {
     type: "OUT",
@@ -98,12 +99,15 @@ router.post("/returns", authRequired, async (req, res) => {
   if (!truck) return res.status(404).json({ error: "Armada tidak ditemukan" });
 
   const eligibleCategories = ["PANJAR", "TRIP_ALLOWANCE", "REMAINING_TRIP_ALLOWANCE", "FUEL_LOAN", "LOADING_LOAN"];
-  const [direct, tripExpenses, priorReturns] = await Promise.all([
-    prisma.expense.aggregate({ where: { truckId, status: { in: ["PAID", "APPROVED"] }, category: { in: eligibleCategories } }, _sum: { amount: true } }),
-    prisma.expense.aggregate({ where: { trip: { is: { truckId } }, status: { in: ["PAID", "APPROVED"] }, category: { in: eligibleCategories } }, _sum: { amount: true } }),
+  const [expenses, priorReturns] = await Promise.all([
+    prisma.expense.findMany({
+      where: { OR: [{ truckId }, { trip: { is: { truckId } } }], status: { in: ["PAID", "APPROVED"] } },
+      select: { category: true, amount: true, components: true },
+    }),
     prisma.expenseReturn.aggregate({ where: { truckId }, _sum: { amount: true } }),
   ]);
-  const available = Number(direct._sum.amount || 0) + Number(tripExpenses._sum.amount || 0) - Number(priorReturns._sum.amount || 0);
+  const available = expenses.flatMap(expenseLines).reduce((sum, line) =>
+    sum + (eligibleCategories.includes(line.category) ? line.amount : 0), 0) - Number(priorReturns._sum.amount || 0);
   if (amount > available) return res.status(400).json({ error: `Retur melebihi saldo panjar/uang jalan armada. Maksimal Rp${Math.max(0, available).toLocaleString("id-ID")}` });
 
   const created = await prisma.$transaction(async tx => {
@@ -115,6 +119,13 @@ router.post("/returns", authRequired, async (req, res) => {
 });
 
 const categoryLabels = { PANJAR: "Panjar", TRIP_ALLOWANCE: "Uang jalan", REMAINING_TRIP_ALLOWANCE: "Sisa uang jalan", UNLOADING_FEE: "Uang bongkar", FUEL_LOAN: "Pinjaman minyak", LOADING_LOAN: "Pinjaman muat", DRIVER_SALARY: "Gaji pengemudi", FUEL: "Bahan bakar", TOLL_PARKING: "Tol & parkir", LOADING_UNLOADING: "Bongkar muat", REPAIR_MAINTENANCE: "Perbaikan & servis", SPAREPART: "Sparepart", OFFICE_OPERATIONAL: "Operasional kantor", EMPLOYEE_SALARY: "Gaji karyawan", OPERATIONAL_COST: "Biaya operasional", ELECTRICITY: "Listrik", WATER: "Air", TELECOMMUNICATION: "Telkom / komunikasi", OFFICE_EQUIPMENT: "Peralatan kantor", COMMISSION_FEE: "Komisi / fee", DOCUMENT_ADMINISTRATION: "Pengurusan surat", BPJS: "BPJS", TAX: "Pajak", EMPLOYEE_RECEIVABLE: "Piutang karyawan", FINANCE_DEBT_PAYMENT: "Pembayaran utang finance", OTHER: "Lainnya" };
+
+function categoryDescription(item) {
+  const lines = expenseLines(item);
+  if (lines.length === 1) return categoryLabels[item.category] || item.category;
+  return lines.map(line => `${categoryLabels[line.category]} ${line.amount.toLocaleString("id-ID")}`).join(" + ");
+}
+
 const methodLabels = { BANK_TRANSFER: "Transfer bank", CASH: "Tunai", GIRO: "Giro", OTHER: "Lainnya" };
 const statusLabels = { SUBMITTED: "Diajukan", APPROVED: "Disetujui", PAID: "Dibayar", REJECTED: "Ditolak" };
 
@@ -305,7 +316,7 @@ router.get("/export", authRequired, async (req, res) => {
     orderBy: [{ expenseDate: "asc" }, { createdAt: "asc" }],
     select: {
       expenseDate: true,
-      category: true,
+      category: true, components: true,
       reason: true,
       clientName: true,
       paymentMethod: true,
@@ -356,12 +367,13 @@ router.get("/export", authRequired, async (req, res) => {
     { header: "Disetujui Oleh", key: "approvedBy", width: 24 },
   ];
 
-  const dataRows = items.map((item, index) => {
+  const grouped = req.query.layout === "grouped";
+  const dataRows = (grouped ? items.flatMap(expenseLines) : items).map((item, index) => {
     const trip = item.trip;
     return {
       number: index + 1,
       expenseDate: excelDate(item.expenseDate),
-      category: categoryLabels[item.category] || item.category,
+      category: categoryDescription(item),
       reason: item.reason,
       clientName: item.clientName || "",
       trip: trip?.order?.orderNo || "",
@@ -383,7 +395,6 @@ router.get("/export", authRequired, async (req, res) => {
     };
   });
 
-  const grouped = req.query.layout === "grouped";
   const sectionRows = [], sectionHeaders = [], totalRows = [];
   if (grouped) {
     const headers = sheet.getRow(1).values.slice(1);
@@ -516,7 +527,7 @@ router.get("/report", authRequired, async (req, res) => {
     const tripNumber = trip.order?.orderNo || trip.tripNo || trip.id || "-";
     const route = trip.order ? `${trip.order.fromText || "-"} → ${trip.order.toText || "-"}` : "Tidak terkait trip";
     const assignment = truck?.plateNumber ? `${truck.plateNumber}${trip.driverUser?.name ? ` · ${trip.driverUser.name}` : ""}` : "-";
-    return `<tr><td class="center">${index + 1}</td><td>${fmtDate(x.expenseDate)}</td><td>${esc(categoryLabels[x.category] || "Lainnya")}</td><td><b>${esc(x.reason || "-")}</b><br><span class="muted">${esc(tripNumber)} · ${esc(route)}</span></td><td>${esc(assignment)}</td><td>${esc(methodLabels[x.paymentMethod] || x.paymentMethod || "-")}</td><td>${esc(x.createdBy?.name || "-")}</td><td>${esc(statusLabels[x.status] || x.status || "Diajukan")}</td><td class="right">${money(x.amount)}</td></tr>`;
+    return `<tr><td class="center">${index + 1}</td><td>${fmtDate(x.expenseDate)}</td><td>${esc(categoryDescription(x))}</td><td><b>${esc(x.reason || "-")}</b><br><span class="muted">${esc(tripNumber)} · ${esc(route)}</span></td><td>${esc(assignment)}</td><td>${esc(methodLabels[x.paymentMethod] || x.paymentMethod || "-")}</td><td>${esc(x.createdBy?.name || "-")}</td><td>${esc(statusLabels[x.status] || x.status || "Diajukan")}</td><td class="right">${money(x.amount)}</td></tr>`;
   }).join("");
 
   sendPrintable(res, documentHtml({
@@ -672,6 +683,10 @@ router.post("/", authRequired, async (req, res) => {
   if (!allowedMethods.includes(paymentMethod)) {
     return res.status(400).json({ error: "Invalid payment method" });
   }
+  const parts = req.body.components;
+  if (parts != null && !validBreakdown(parts, category, amount)) {
+    return res.status(400).json({ error: "Gunakan kategori berbeda dengan nominal bulat positif yang jumlahnya sesuai total pengeluaran. Piutang dan utang finance harus terpisah." });
+  }
   if (!EXPENSE_CATEGORIES.includes(category)) {
     return res.status(400).json({ error: "Kategori pengeluaran tidak valid" });
   }
@@ -745,6 +760,7 @@ router.post("/", authRequired, async (req, res) => {
       amount: Math.round(amount),
       currency,
       category,
+      components: parts?.map(({ category, amount }) => ({ category, amount })),
       reason,
       clientName,
       notes,
@@ -853,6 +869,13 @@ router.patch("/:id", authRequired, async (req, res) => {
   }
   if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) {
     return res.status(400).json({ error: "Amount must be greater than 0" });
+  }
+
+  if (req.body.components !== undefined || amount !== undefined || category) {
+    const current = await prisma.expense.findUnique({ where: { id }, select: { components: true } });
+    if (current?.components || req.body.components !== undefined) {
+      return res.status(400).json({ error: "Kategori dan nominal pengeluaran gabungan harus tetap sesuai rincian awal." });
+    }
   }
 
   const updated = await prisma.expense.update({

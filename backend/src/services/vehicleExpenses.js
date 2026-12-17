@@ -1,3 +1,4 @@
+const { expenseLines } = require("./expenseBreakdown");
 const { bossTruckServices } = require("./bossTruckServices");
 const { ExpenseCategory } = require("@prisma/client");
 
@@ -142,10 +143,6 @@ async function cashRows(prisma, truckId, range, view, category, q) {
     includeExpenses ? prisma.expense.findMany({
       where: {
         currency: "IDR", expenseDate: range,
-        category: {
-          ...(category && { equals: category }),
-          ...(advance ? { in: ADVANCES } : { notIn: [...ADVANCES, "EMPLOYEE_RECEIVABLE", "FINANCE_DEBT_PAYMENT"] }),
-        },
         OR: [
           { truckId, tripId: null },
           { truckId, trip: { status: { not: "CANCELLED" } } },
@@ -161,7 +158,7 @@ async function cashRows(prisma, truckId, range, view, category, q) {
         ],
       },
       select: {
-        id: true, status: true, amount: true, category: true, reason: true, notes: true,
+        id: true, status: true, amount: true, category: true, components: true, reason: true, notes: true,
         expenseDate: true, paidAt: true, approvedAt: true, paymentMethod: true,
         trip: { select: { id: true, tripNo: true } }, ...proofFields,
       },
@@ -172,7 +169,10 @@ async function cashRows(prisma, truckId, range, view, category, q) {
     }) : [],
     !advance && (!category || category === "SPAREPART") ? supplierRows(prisma, truckId, range, q) : [],
   ]);
-  const rows = expenses.flatMap(({ expenseDate, reason, ...expense }) => {
+  const rows = expenses.flatMap(expenseLines).flatMap(({ expenseDate, reason, ...expense }) => {
+    if (category && expense.category !== category) return [];
+    if (advance !== ADVANCES.includes(expense.category) ||
+        ["EMPLOYEE_RECEIVABLE", "FINANCE_DEBT_PAYMENT"].includes(expense.category)) return [];
     const date = jakartaDay(expenseDate);
     const voucher = `BKK-${date.replaceAll("-", "")}-${expense.id.slice(-6).toUpperCase()}`;
     if (q && !matches(q, reason, expense.notes, voucher, expense.trip?.tripNo)) return [];
