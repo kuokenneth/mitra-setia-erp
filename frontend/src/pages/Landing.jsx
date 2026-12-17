@@ -1,3 +1,4 @@
+import { GuideLinks } from "./Guide";
 import { useRef } from "react";
 import { Link } from "react-router-dom";
 import { FiArrowRight, FiArrowUpRight, FiLock, FiMail, FiMapPin, FiPhone } from "react-icons/fi";
@@ -242,6 +243,7 @@ export default function Landing() {
       </section>
 
       {/* ============ 7. FINAL CTA ============ */}
+      <GuideLinks />
       <section className="ct" id="contact" aria-labelledby="ct-title">
         <div className="ct-media-wrap" aria-hidden="true">
           <img className="ct-media" src="/landing/cta-dusk.webp" alt="" loading="lazy" decoding="async" />

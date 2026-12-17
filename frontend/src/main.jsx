@@ -13,6 +13,8 @@ import AppLayout from "./layouts/AppLayout";
 import PublicLayout from "./layouts/PublicLayout";
 import AuthLayout from "./components/AuthLayout";
 
+import Guide from "./pages/Guide";
+import { guides } from "./pages/landing/guides";
 import Landing from "./pages/Landing"; // or PublicHome
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -60,6 +62,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           {/* 🌍 PUBLIC WEBSITE */}
           <Route element={<PublicLayout />}>
             <Route path="/" element={<Landing />} />
+            {guides.map(guide => (
+              <Route key={guide.slug} path={`/${guide.slug}/`} element={<Guide guide={guide} />} />
+            ))}
             {/* 🔓 AUTH PAGES (ERP LOGIN) — one shared shell so the visual persists between them */}
             <Route element={<AuthLayout />}>
               <Route path="/login" element={<Login />} />

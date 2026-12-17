@@ -86,7 +86,7 @@ export default function PublicLayout() {
               </nav>
 
               <div className="public-actions">
-                <Link to="/login" className="public-login" data-testid="nav-login-btn">
+                <Link reloadDocument to="/login" className="public-login" data-testid="nav-login-btn">
                   <span>Portal Karyawan</span>
                   <FiArrowUpRight className="public-login-icon" aria-hidden="true" />
                 </Link>
@@ -109,7 +109,7 @@ export default function PublicLayout() {
                 </a>
               ))}
               {/* only shown on phones, where the bar button is hidden — never two at once */}
-              <Link to="/login" className="public-mobile-portal" tabIndex={menuOpen ? 0 : -1} onClick={() => setMenuOpen(false)}
+              <Link reloadDocument to="/login" className="public-mobile-portal" tabIndex={menuOpen ? 0 : -1} onClick={() => setMenuOpen(false)}
                 data-testid="mobile-portal-btn">
                 <span>Portal Karyawan</span>
                 <FiArrowUpRight aria-hidden="true" />

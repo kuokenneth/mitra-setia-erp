@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { guides } from "../src/pages/landing/guides.js";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
@@ -22,6 +23,31 @@ try {
     .replace(/<link rel="canonical"[^>]*>|<meta (?:property="og:|name="description")[^>]*>|<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "");
   await writeFile("dist/portal.html", portal);
   await writeFile("dist/index.html", html.replace(root, () => `<div id="root">${body}</div>`));
+  const { default: Guide } = await server.ssrLoadModule("/src/pages/Guide.jsx");
+  const base = "https://mitrasetia.co.id/";
+  const urls = [base];
+  const escape = text => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+  for (const guide of guides) {
+    const { slug, intro } = guide;
+    const url = base + slug + "/";
+    if (!/^[a-z0-9-]+$/.test(slug) || urls.includes(url)) throw new Error("Invalid route " + slug);
+    urls.push(url);
+    const title = escape(guide.title + " | Mitra Setia");
+    const content = renderToString(createElement(Guide, { guide }));
+    const page = html
+      .replace(/<title>.*?<\/title>/, () => `<title>${title}</title>`)
+      .replace(/(<meta property="og:title" content=")[^"]*/, (_, prefix) => prefix + title)
+      .replace(/(<meta (?:name="description"|property="og:description") content=")[^"]*/g, (_, prefix) => prefix + escape(intro))
+      .replace(/(<link rel="canonical" href="|<meta property="og:url" content=")[^"]*/g, (_, prefix) => prefix + url)
+      .replace(root, () => `<div id="root">${content}</div>`);
+    await mkdir(`dist/${slug}`, { recursive: true });
+    await writeFile(`dist/${slug}/index.html`, page);
+  }
+  await writeFile("dist/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map(url => `  <url><loc>${url}</loc></url>`).join("\n")}
+</urlset>
+`);
 } finally {
   await server.close();
 }

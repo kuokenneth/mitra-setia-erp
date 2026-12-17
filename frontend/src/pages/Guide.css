@@ -1,0 +1,28 @@
+.guide-hero, .guide-body section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6%;
+}
+.guide-hero { padding-block: 140px 64px; align-items: center; }
+.guide-hero img { width: 100%; height: clamp(300px, 34vw, 490px); object-fit: cover; border-radius: 14px; }
+.guide-hero h1 { margin: 24px 0; font-size: clamp(32px, 4vw, 60px); line-height: 1.09; color: white; }
+.guide-hero p { color: #dce9e2; margin-bottom: 28px; }
+.guide-body { background: white; color: var(--muted); padding-block: 24px 56px; }
+.guide-body section { grid-template-columns: 2fr 3fr; padding-block: 36px; border-top: 1px solid var(--line-l); }
+.guide-body section:first-child { border: 0; }
+.guide-body h2, .guide-links h2 { font-size: clamp(24px, 2.4vw, 34px); line-height: 1.2; color: var(--navy); }
+.guide-links { background: var(--off); padding-block: clamp(42px, 6vw, 92px); }
+.guide-grid { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 5%; margin-top: 28px; }
+.guide-grid a { display: flex; justify-content: space-between; padding: 18px 0; border-bottom: 1px solid var(--line-l); color: var(--primary); text-decoration: none; font-weight: 700; }
+.guide-grid a:hover { text-decoration: underline; }
+.lp .guide-grid a:focus-visible { outline-color: var(--primary); }
+.guide-calc { margin-top: 24px; padding: 20px; background: var(--primary-50); border-radius: 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.guide-calc label { display: grid; gap: 6px; font-size: 14px; align-content: end; }
+.guide-calc input { min-width: 0; width: 100%; font-size: 16px; padding: 10px; border-radius: 6px; border: 1px solid #abc6b9; }
+.guide-calc output { grid-column: 1 / -1; font-weight: 700; color: var(--primary); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .guide-hero, .guide-body section, .guide-grid { grid-template-columns: 100%; gap: 0; }
+  .guide-hero { padding-block: 106px 32px; }
+  .guide-hero img { height: 210px; margin-top: 30px; }
+  .guide-body h2 { margin-bottom: 16px; }
+}
