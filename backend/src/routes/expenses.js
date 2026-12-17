@@ -521,17 +521,29 @@ router.get("/report", authRequired, async (req, res) => {
   const total = items.reduce((sum, x) => sum + Number(x.amount || 0), 0);
   const approved = items.filter(x => ["APPROVED", "PAID"].includes(x.status)).length;
   const monthLabel = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(start);
+  const dates = items.map(item => fmtDate(item.expenseDate));
+  let dayTotal = 0;
+  let dayCount = 0;
   const rows = items.map((x, index) => {
+    dayTotal += Number(x.amount || 0);
+    dayCount++;
     const trip = x.trip || {};
     const truck = trip.truck || x.truck;
     const tripNumber = trip.order?.orderNo || trip.tripNo || trip.id || "-";
     const route = trip.order ? `${trip.order.fromText || "-"} → ${trip.order.toText || "-"}` : "Tidak terkait trip";
     const assignment = truck?.plateNumber ? `${truck.plateNumber}${trip.driverUser?.name ? ` · ${trip.driverUser.name}` : ""}` : "-";
-    return `<tr><td class="center">${index + 1}</td><td>${fmtDate(x.expenseDate)}</td><td>${esc(categoryDescription(x))}</td><td><b>${esc(x.reason || "-")}</b><br><span class="muted">${esc(tripNumber)} · ${esc(route)}</span></td><td>${esc(assignment)}</td><td>${esc(methodLabels[x.paymentMethod] || x.paymentMethod || "-")}</td><td>${esc(x.createdBy?.name || "-")}</td><td>${esc(statusLabels[x.status] || x.status || "Diajukan")}</td><td class="right">${money(x.amount)}</td></tr>`;
+    const row = `<tr><td class="center">${index + 1}</td><td>${dates[index]}</td><td>${esc(categoryDescription(x))}</td><td><b>${esc(x.reason || "-")}</b><br><span class="muted">${esc(tripNumber)} · ${esc(route)}</span></td><td>${esc(assignment)}</td><td>${esc(methodLabels[x.paymentMethod] || x.paymentMethod || "-")}</td><td>${esc(x.createdBy?.name || "-")}</td><td>${esc(statusLabels[x.status] || x.status || "Diajukan")}</td><td class="right">${money(x.amount)}</td></tr>`;
+    if (dates[index] === dates[index + 1]) return row;
+    const subtotal = `<tr class="daily-total" style="break-before:avoid"><td colspan="8" class="right">Total ${dates[index]} · ${dayCount} transaksi</td><td class="right">${money(dayTotal)}</td></tr>`;
+    dayTotal = 0;
+    dayCount = 0;
+    return row + subtotal;
   }).join("");
 
   sendPrintable(res, documentHtml({
     title: "LAPORAN PENGELUARAN BULANAN",
+    styles: `.daily-total td { background: #dcfce7; color: #14532d; font-weight: 700; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      tfoot { display: table-row-group; }`,
     subtitle: monthLabel,
     meta: `Periode: 1–${new Date(year, mon, 0).getDate()} ${esc(monthLabel)}<br>Jumlah data: ${items.length}`,
     landscape: true,

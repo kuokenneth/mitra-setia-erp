@@ -445,14 +445,40 @@ html.erp-app .exp-page .ms-dialog.exp-detail {
   align-items: end;
   gap: 10px;
 }
-.expense-split-row label { display: grid; gap: 6px; min-width: 0; }
-.expense-split-row button { margin-bottom: 3px; }
-.expense-add-category { align-self: end; justify-self: start; }
+.expense-category-heading > div { flex: 1; min-width: 0; }
+html.erp-app .exp-page .expense-category-heading .expense-add-category {
+  border-color: #b7dfcc;
+  background: #edf9f2;
+  color: #107347;
+  font-weight: 600;
+}
+.expense-split-row label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #41546e;
+}
+html.erp-app .exp-page .expense-split-row .exp-btn {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  color: #61728a;
+}
+html.erp-app .exp-page .expense-split-row .exp-btn:hover:not(:disabled) {
+  background: #fff1f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
 .expense-split-total {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
   padding: 12px 14px; border-radius: 8px; background: #e6f7ed; color: #14532d;
 }
 @media (max-width: 560px) {
+  .expense-category-heading { flex-wrap: wrap; }
+  .expense-category-heading .expense-add-category { width: 100%; }
   .expense-split-row { grid-template-columns: minmax(0, 1fr) auto; }
   .expense-split-row label:first-child { grid-column: 1 / -1; }
 }

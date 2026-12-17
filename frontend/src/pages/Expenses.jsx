@@ -1251,19 +1251,27 @@ export default function Expenses() {
                   />
                 </div>
 
-                <div className="expense-form-section-title"><span>03</span><div><strong>Rincian pengeluaran</strong><small>Berikan kategori dan keterangan agar mudah ditelusuri.</small></div></div>
+                <div className="expense-form-section-title expense-category-heading">
+                  <span>03</span>
+                  <div><strong>Rincian pengeluaran</strong><small>Berikan kategori dan keterangan agar mudah ditelusuri.</small></div>
+                  {canCombine(form.category) && nextCategory &&
+                    <button type="button" className="exp-btn expense-add-category"
+                      onClick={() => changeLines([...lines, { category: nextCategory, amount: "" }])}>
+                      <FiPlus /> Tambah Kategori
+                    </button>}
+                </div>
                 {form.lines ? (
                   <div className="expense-split">
                     {lines.map((line, index) => (
                       <div className="expense-split-row" key={index}>
-                        <label style={s.label}>Kategori {index + 1}
+                        <label>Kategori {index + 1}
                           <select style={s.select} value={line.category} onChange={e => changeLines(lines.map((row, i) =>
                             i === index ? { ...row, category: e.target.value } : row))}>
                             {combinedCategories.map(value => <option key={value} value={value}
                               disabled={lines.some((row, i) => i !== index && row.category === value)}>{EXPENSE_CATEGORIES[value]}</option>)}
                           </select>
                         </label>
-                        <label style={s.label}>Nominal
+                        <label>Nominal
                           <input required style={s.input} type="number" min="1" step="1" max="2147483647" placeholder="0"
                             value={line.amount} onChange={e => changeLines(lines.map((row, i) =>
                               i === index ? { ...row, amount: e.target.value } : row))} />
@@ -1283,11 +1291,6 @@ export default function Expenses() {
                     </select>
                   </div>
                 )}
-                {canCombine(form.category) && nextCategory &&
-                  <button type="button" className="exp-btn expense-add-category"
-                    onClick={() => changeLines([...lines, { category: nextCategory, amount: "" }])}>
-                    <FiPlus /> Tambah Kategori
-                  </button>}
                 {form.category === "EMPLOYEE_RECEIVABLE" && <div style={{ display: "grid", gap: 8 }}>
                   <label style={s.label}>Nama Karyawan / Orang</label>
                   <select required style={s.select} value={form.employeeIsNew ? "NEW" : form.employeePartyId ? `PARTY:${form.employeePartyId}` : form.employeeId ? `USER:${form.employeeId}` : ""} onChange={(e) => {
