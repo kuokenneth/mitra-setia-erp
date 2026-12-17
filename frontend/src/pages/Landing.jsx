@@ -60,14 +60,14 @@ export default function Landing() {
         <div className="hx-shade" aria-hidden="true" />
         <div className="lp-shell hx-content">
           <div>
-            <p className="hx-kicker">CV. Mitra Setia, Medan</p>
+            <p className="hx-kicker">CV. Mitra Setia · Jasa pengangkutan di Medan</p>
             <h1 id="hx-title" className="hx-title">
               <span className="hx-line"><span>MOVING BUSINESS</span></span>
               <span className="hx-line"><span>FORWARD.</span></span>
             </h1>
           </div>
           <div className="hx-bottom">
-            <p className="hx-sub">Solusi transportasi darat yang andal untuk mendukung pertumbuhan bisnis Anda.</p>
+            <p className="hx-sub">Kami melayani pengiriman barang ke Mandailing Natal (Madina), Sumatera Utara.</p>
             <div className="hx-actions">
               <a className="lp-btn lp-btn-accent" href="#services">Jelajahi Layanan</a>
               <a className="lp-btn lp-btn-ghost" href="#contact">Hubungi Kami</a>
@@ -111,8 +111,8 @@ export default function Landing() {
       {/* ============ 3. SERVICES ============ */}
       <section className="sv" id="services" aria-labelledby="sv-title">
         <div className="lp-shell sv-head">
-          <h2 id="sv-title">Tiga layanan pengangkutan utama kami.</h2>
-          <p>Setiap layanan disesuaikan dengan jenis muatan, rute, dan jadwal pengiriman pelanggan.</p>
+          <h2 id="sv-title">Jasa pengangkutan ke Mandailing Natal</h2>
+          <p>Kami melayani pengiriman dari Medan ke Mandailing Natal (Madina). Pilih jenis muatan untuk mendiskusikan kebutuhan armada dan jadwal pengiriman.</p>
         </div>
         <div className="sv-stack">
           {/* anchor targets at each panel's resting position (the panels themselves are sticky) */}
@@ -158,7 +158,7 @@ export default function Landing() {
               <p className="fl-model-label">Unit utama</p>
               <p className="fl-model"><Val value={FLEET.model} /></p>
               <dl>
-                {FLEET.specs.filter(s => s.value != null).map(s => (
+                {FLEET.specs.filter(s => s.value != null && !isPlaceholder(s.value)).map(s => (
                   <div className="fl-spec" key={s.label}>
                     <span className="fl-spec-rule" aria-hidden="true" />
                     <dt>{s.label}</dt>
@@ -203,7 +203,7 @@ export default function Landing() {
               </div>
             </div>
             <figure className="op-map">
-              <svg viewBox="0 0 540 660" role="img" aria-label="Ilustrasi alur pengiriman dari Medan menuju lokasi tujuan dalam lima tahap">
+              <svg viewBox="0 0 540 660" role="img" aria-label="Ilustrasi alur pengiriman dari Medan menuju Mandailing Natal dalam lima tahap">
                 <path className="op-route-base" d={ROUTE_PATH} />
                 <path className="op-route-active" d={ROUTE_PATH} />
                 {STEPS.map((s, i) => (
@@ -218,7 +218,7 @@ export default function Landing() {
                   <path d="M9 -5 L15 0 L9 5 Z" />
                 </g>
                 <text className="op-label" x="70" y="644" textAnchor="middle">Medan</text>
-                <text className="op-label" x="470" y="20" textAnchor="middle">Lokasi tujuan</text>
+                <text className="op-label" x="530" y="20" textAnchor="end">Mandailing Natal</text>
               </svg>
               <figcaption>Ilustrasi alur kerja pengiriman</figcaption>
             </figure>
@@ -249,7 +249,7 @@ export default function Landing() {
         <div className="ct-shade" aria-hidden="true" />
         <div className="lp-shell ct-content">
           <h2 id="ct-title">YOUR CARGO. OUR COMMITMENT.</h2>
-          <p>Bangun kemitraan logistik yang lebih kuat bersama CV. Mitra Setia.</p>
+          <p>Berapa tarif pengiriman ke Mandailing Natal? Kirim jenis muatan, tonase, alamat muat, desa atau kecamatan tujuan, serta tanggal pengiriman lewat WhatsApp untuk meminta penawaran.</p>
           <div className="ct-actions">
             <a className="lp-btn lp-btn-accent" href={WA_GENERAL} target="_blank" rel="noreferrer"><FiPhone aria-hidden="true" /> Hubungi Tim Kami</a>
             <a className="lp-btn lp-btn-ghost" href={WA_CONSULT} target="_blank" rel="noreferrer">Konsultasikan Kebutuhan Pengiriman <FiArrowRight aria-hidden="true" /></a>
@@ -278,8 +278,8 @@ export default function Landing() {
           <address className="ft-col">
             <h2>Kontak</h2>
             <a href={WA_GENERAL} target="_blank" rel="noreferrer"><FiPhone aria-hidden="true" /> WhatsApp {COMPANY.whatsappDisplay}</a>
-            <a href={`mailto:${clean(COMPANY.email)}`}><FiMail aria-hidden="true" /> <Val value={COMPANY.email} /></a>
-            <span><FiMapPin aria-hidden="true" /> <Val value={COMPANY.address} /></span>
+            {!isPlaceholder(COMPANY.email) && <a href={`mailto:${COMPANY.email}`}><FiMail aria-hidden="true" /> {COMPANY.email}</a>}
+            <span><FiMapPin aria-hidden="true" /> {isPlaceholder(COMPANY.address) ? COMPANY.city : COMPANY.address}</span>
           </address>
           <div className="ft-col">
             <h2>Internal</h2>

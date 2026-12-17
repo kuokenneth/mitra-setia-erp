@@ -26,7 +26,7 @@ export const waLink = message =>
 
 export const WA_GENERAL = waLink("Halo CV. Mitra Setia, saya ingin berkonsultasi mengenai kebutuhan pengangkutan.");
 export const WA_CONSULT = waLink(
-  "Halo CV. Mitra Setia, saya ingin mengonsultasikan kebutuhan pengiriman.\n\nJenis muatan: \nRute (asal - tujuan): \nPerkiraan volume: \nJadwal: "
+  "Halo CV. Mitra Setia, saya ingin menanyakan tarif pengiriman ke Mandailing Natal.\n\nJenis muatan: \nLokasi muat: \nLokasi bongkar di Mandailing Natal: \nPerkiraan volume: \nJadwal: "
 );
 
 /*
@@ -39,7 +39,7 @@ export const SERVICES = [
     id: "pupuk",
     title: "Pengangkutan Pupuk",
     decor: "Pengangkutan Pupuk",   // large outlined background text (max two lines)
-    text: "Layanan pengangkutan pupuk untuk mendukung kebutuhan distribusi perkebunan dan industri, dengan fokus pada ketepatan pengiriman dan keandalan operasional.",
+    text: "Kami mengangkut pupuk dari gudang di Medan ke lokasi bongkar di Mandailing Natal. Untuk pupuk dalam karung, sertakan jumlah karung dan berat per karung agar kami dapat menghitung kebutuhan truk.",
     image: "/landing/svc-pupuk.webp",
     alt: "Pekerja memuat karung ke atas truk CV. Mitra Setia",
     cta: "Diskusikan pengangkutan pupuk",
@@ -48,7 +48,7 @@ export const SERVICES = [
     id: "cangkang",
     title: "Pengangkutan Cangkang",
     decor: "Pengangkutan Cangkang",
-    text: "Solusi transportasi cangkang kelapa sawit untuk mendukung kebutuhan logistik industri dan distribusi bahan bakar biomassa.",
+    text: "Kami melayani pengangkutan cangkang kelapa sawit untuk kebutuhan bahan bakar biomassa. Beri tahu kami tonase, titik muat, dan akses dump truck di lokasi bongkar untuk merencanakan pengiriman.",
     image: "/landing/svc-cangkang.webp",
     alt: "Jalan lintas perkebunan di Sumatera Utara dilihat dari udara",
     cta: "Diskusikan pengangkutan cangkang",
@@ -66,13 +66,13 @@ export const SERVICES = [
 
 /* Fleet: only verified figures should appear here. */
 export const FLEET = {
-  model: "[Hino FM 280 JW]", // confirm the exact model of the units in operation
+  model: "Dump truck",
   specs: [
-    { label: "Tipe unit", value: "Dump truck heavy-duty" },
+    { label: "Basis armada", value: "Medan" },
     { label: "Konfigurasi sumbu", value: "[6×4]" },
     { label: "Jumlah unit", value: "[isi jumlah unit]" },
     { label: "Kapasitas muatan", value: "[isi kapasitas per unit]" },
-    { label: "Area operasional", value: "Sumatera Utara" },
+    { label: "Tujuan pengiriman", value: "Mandailing Natal" },
   ],
 };
 

@@ -129,11 +129,11 @@ export default function Receivables() {
   function chooseCustomer(key) {
     const customer = data.customers.find(item => `id:${item.id}` === key);
     const source = data.eligibleSources.find(item => customerKey(item) === key);
-    setInvoiceForm(form => ({ ...form, billingCustomerKey: key, sourceKey: "", sourceType: "ORDER", orderId: "", orderTripIds: [], customerId: customer?.id || source?.customerId || "", materialInvoiceIds: [], materialLineAmounts: {}, singleTripId: "", singleTripIds: [], ratePerKg: "", tolerancePercent: String(customer?.cargoLossTolerancePercent ?? 0), customerName: customer?.name || source?.customerName || "", customerPhone: customer?.phone || source?.customerPhone || "", billingAddress: customer?.address || source?.billingAddress || "", contractSubtotal: "" }));
+    setInvoiceForm(form => ({ ...form, billingCustomerKey: key, fromText: "", toText: "", sourceKey: "", sourceType: "ORDER", orderId: "", orderTripIds: [], customerId: customer?.id || source?.customerId || "", materialInvoiceIds: [], materialLineAmounts: {}, singleTripId: "", singleTripIds: [], ratePerKg: "", tolerancePercent: String(customer?.cargoLossTolerancePercent ?? 0), customerName: customer?.name || source?.customerName || "", customerPhone: customer?.phone || source?.customerPhone || "", billingAddress: customer?.address || source?.billingAddress || "", contractSubtotal: "" }));
   }
   function chooseOrder(sourceKey) {
     const source = data.eligibleSources.find(item => `${item.type}:${item.id}` === sourceKey);
-    setInvoiceForm(form => ({ ...form, sourceKey, fromText: "", toText: "", sourceType: source?.type || "ORDER", orderId: source?.type === "ORDER" ? source.id : "", orderTripIds: source?.type === "ORDER" ? (source.order?.availableLoads || []).map(load => load.id) : [], customerId: source?.customerId || "", materialInvoiceIds: source?.materialInvoiceIds || [], materialLineAmounts: {}, singleTripId: source?.singleTripId || "", singleTripIds: source?.singleTripIds || [], ratePerKg: "", customerName: source?.customerName || "", customerPhone: source?.customerPhone || "", billingAddress: source?.billingAddress || "", contractSubtotal: ["MATERIAL", "SINGLE_TRIP_GROUP"].includes(source?.type) ? "0" : "" }));
+    setInvoiceForm(form => ({ ...form, sourceKey, sourceType: source?.type || "ORDER", orderId: source?.type === "ORDER" ? source.id : "", orderTripIds: source?.type === "ORDER" ? (source.order?.availableLoads || []).map(load => load.id) : [], customerId: source?.customerId || "", materialInvoiceIds: source?.materialInvoiceIds || [], materialLineAmounts: {}, singleTripId: source?.singleTripId || "", singleTripIds: source?.singleTripIds || [], ratePerKg: "", customerName: source?.customerName || "", customerPhone: source?.customerPhone || "", billingAddress: source?.billingAddress || "", contractSubtotal: ["MATERIAL", "SINGLE_TRIP_GROUP"].includes(source?.type) ? "0" : "" }));
   }
   async function createInvoice(event) {
     event.preventDefault();
@@ -396,6 +396,19 @@ export default function Receivables() {
               <small className="ar-optional">{invoicePeriodLabel(invoiceForm.issuedAt)}</small>
             </label>
           </div>
+          {invoiceForm.billingCustomerKey && <div>
+            <div className="ar-grid2">
+              <label>Tempat muat di tagihan
+                <input value={invoiceForm.fromText ?? ""} placeholder="Ikuti tempat muat asli"
+                  onChange={e => setInvoiceForm({ ...invoiceForm, fromText: e.target.value })}/>
+              </label>
+              <label>Tujuan di tagihan
+                <input value={invoiceForm.toText ?? ""} placeholder="Ikuti tujuan asli"
+                  onChange={e => setInvoiceForm({ ...invoiceForm, toText: e.target.value })}/>
+              </label>
+            </div>
+            <small className="ar-optional">Isian ini dicetak pada kwitansi dan rincian tagihan. Kolom yang kosong mengikuti rute asli. Data trip dan GPS tetap sama.</small>
+          </div>}
           <div className="ar-source-picker"><div className="ar-source-picker-title"><span>Sumber yang siap ditagih</span><small>{invoiceForm.billingCustomerKey ? `${customerSources.length} kelompok tersedia` : "Pilih customer terlebih dahulu"}</small></div>
             {!invoiceForm.billingCustomerKey ? <div className="ar-source-empty">Customer belum dipilih.</div> : !customerSources.length ? <div className="ar-source-empty">Belum ada order, trip, atau Faktur Muatan yang sudah selesai dan siap ditagih.</div> : customerSources.map(source => {
               const sourceKey = `${source.type}:${source.id}`;
@@ -431,19 +444,6 @@ export default function Receivables() {
             <div className="ar-material-subtotal"><span>Total berat aktual terpilih</span><strong>{selectedSingleWeightKg.toLocaleString("id-ID")} kg</strong></div>
           </div>}
           {selectedSource?.type === "SINGLE_TRIP" && <div className="ar-order-summary"><span><small>{selectedSource.trip?.tripNo || "TRIP TANPA PESANAN"}</small><strong>{selectedSource.trip?.truck?.plateNumber || "Armada"}</strong></span><span><small>Muatan</small><strong>{selectedSource.trip?.cargoNameSnap || "Muatan"}</strong></span></div>}
-          {selectedSource && <div>
-            <div className="ar-grid2">
-              <label>Tempat muat di tagihan
-                <input value={invoiceForm.fromText ?? ""} placeholder="Ikuti tempat muat asli"
-                  onChange={e => setInvoiceForm({ ...invoiceForm, fromText: e.target.value })}/>
-              </label>
-              <label>Tujuan di tagihan
-                <input value={invoiceForm.toText ?? ""} placeholder="Ikuti tujuan asli"
-                  onChange={e => setInvoiceForm({ ...invoiceForm, toText: e.target.value })}/>
-              </label>
-            </div>
-            <small className="ar-optional">Berlaku untuk semua baris tagihan ini. Kosongkan untuk mengikuti data asli. Rute trip dan GPS tetap sama.</small>
-          </div>}
         </section>
         <section className="ar-form-section">
           <div className="ar-section-title"><span>2</span><div><strong>Informasi pelanggan</strong><small>Data ini akan dicantumkan pada invoice.</small></div></div>
