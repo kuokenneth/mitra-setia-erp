@@ -746,9 +746,9 @@ router.post("/", authRequired, async (req, res) => {
     if (!trip) {
       return res.status(404).json({ error: "Trip not found" });
     }
-    if (["COMPLETED", "CANCELLED"].includes(trip.status)) {
+    if (trip.status === "CANCELLED") {
       return res.status(400).json({
-        error: "Pengeluaran hanya dapat ditambahkan sebelum perjalanan diselesaikan",
+        error: "Pengeluaran tidak dapat ditambahkan ke trip yang dibatalkan",
       });
     }
   }

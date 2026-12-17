@@ -1043,7 +1043,7 @@ export default function TripDetail() {
           <section className="trip-expense-panel">
             <header>
               <div><span>Biaya perjalanan</span><h2>Pengeluaran Trip</h2><p>Semua biaya di bawah ini langsung terhubung dengan trip dan armada.</p></div>
-              <div className="trip-expense-head-actions"><strong>{money((trip.expenses || []).reduce((sum, item) => sum + Number(item.amount || 0), 0))}</strong>{canWrite && !["COMPLETED", "CANCELLED"].includes(currentStatus) && <button type="button" onClick={() => { setExpenseErr(""); setExpenseOpen(true); }}><FiPlus/> Tambah pengeluaran</button>}</div>
+              <div className="trip-expense-head-actions"><strong>{money((trip.expenses || []).reduce((sum, item) => sum + Number(item.amount || 0), 0))}</strong>{canWrite && currentStatus !== "CANCELLED" && <button type="button" onClick={() => { setExpenseErr(""); setExpenseOpen(true); }}><FiPlus/> Tambah pengeluaran</button>}</div>
             </header>
             <div className="trip-expense-list">
               {(trip.expenses || []).map((item) => <article key={item.id}>
@@ -1053,7 +1053,7 @@ export default function TripDetail() {
               </article>)}
               {!(trip.expenses || []).length && <div className="trip-expense-empty"><FiDollarSign/><strong>Belum ada pengeluaran</strong><span>Panjar, borongan, BBM, dan biaya perjalanan akan tampil di sini.</span></div>}
             </div>
-            {["COMPLETED", "CANCELLED"].includes(currentStatus) && <footer>Trip sudah ditutup. Pengeluaran baru tidak dapat ditambahkan.</footer>}
+            {currentStatus === "CANCELLED" && <footer>Trip dibatalkan. Pengeluaran baru tidak dapat ditambahkan.</footer>}
           </section>
 
           <div className="trip-detail-v3-proof trip-loading-proof" style={{ marginTop: 14 }}>

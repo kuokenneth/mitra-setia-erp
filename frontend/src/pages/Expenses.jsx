@@ -338,7 +338,7 @@ export default function Expenses() {
       const params = new URLSearchParams();
       if (search.trim()) params.set("q", search.trim());
       const data = await api(`/trips?${params.toString()}`);
-      setTrips((data.items || []).filter((trip) => !["COMPLETED", "CANCELLED"].includes(trip.status)));
+      setTrips((data.items || []).filter((trip) => trip.status !== "CANCELLED"));
     } catch (e) {
       setErr(e.message || "Gagal memuat trips");
     } finally {
@@ -1087,7 +1087,7 @@ export default function Expenses() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 8 }}>
                     <div>
                       <label style={{ ...s.label, marginBottom: 3 }}>Pilih perjalanan</label>
-                      <div style={{ color: BRAND.textMuted, fontSize: 11 }}>Trip dapat dipilih sampai status Tiba; trip Selesai tidak ditampilkan.</div>
+                      <div style={{ color: BRAND.textMuted, fontSize: 11 }}>Trip yang sudah selesai tetap bisa dipilih untuk biaya susulan.</div>
                     </div>
                     <button type="button" onClick={openEmptyReturn} style={{ ...s.secondaryBtn, padding: "9px 13px", whiteSpace: "nowrap" }}>
                       + Kembali kosong
@@ -1098,7 +1098,7 @@ export default function Expenses() {
                       style={s.input}
                       value={tripSearch}
                       onChange={(e) => setTripSearch(e.target.value)}
-                      placeholder="Cari kendaraan, pengemudi, atau tujuan..."
+                      placeholder="Cari nomor trip, kendaraan, pengemudi, atau tujuan..."
                     />
                     <select
                       value={form.tripId}
@@ -1112,7 +1112,7 @@ export default function Expenses() {
                             (t.driverName || t.driverUser?.name || "Driver") + " • " +
                             (t.truckPlate || t.truck?.plateNumber || "Truck") + " • " +
                             (t.order?.fromText || t.fromText || "-") + " → " +
-                            (t.order?.toText || t.toText || "-") + ` • ${t.status}`}
+                            (t.order?.toText || t.toText || "-") + ` • ${t.status === "COMPLETED" ? "Selesai" : t.status}` + (t.tripNo ? " • " + t.tripNo : "")}
                         </option>
                       ))}
                     </select>
