@@ -921,44 +921,54 @@ router.patch("/:id", authRequired, async (req, res) => {
   res.json(updated);
 });
 
-// Upload proof + mark as PAID. The creator may upload their own proof;
-// OWNER approval remains the separate verification step.
-router.post("/:id/proof", authRequired, async (req, res) => {
+// Cash and proof payments share the same journal and separate OWNER approval.
+router.post("/:id/pay-cash", authRequired, (req, res) => markPaid(req, res, true));
+router.post("/:id/proof", authRequired, (req, res) => markPaid(req, res, false));
+
+async function markPaid(req, res, cashOnly) {
   const role = req.user?.role;
   if (!proofRoles.includes(role)) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
   const { id } = req.params;
-  const proofUrl = cleanStr(req.body.proofUrl);
-  const proofFileName = cleanStr(req.body.proofFileName);
-  const proofMimeType = cleanStr(req.body.proofMimeType);
-  const proofSize = req.body.proofSize !== undefined ? Number(req.body.proofSize) : undefined;
+  const body = req.body || {};
+  const proofUrl = cleanStr(body.proofUrl);
+  const proofFileName = cleanStr(body.proofFileName);
+  const proofMimeType = cleanStr(body.proofMimeType);
+  const proofSize = body.proofSize !== undefined ? Number(body.proofSize) : undefined;
 
-  if (!proofUrl) {
+  if (!cashOnly && !proofUrl) {
     return res.status(400).json({ error: "proofUrl is required" });
   }
 
   const existing = await prisma.expense.findUnique({
     where: { id },
-    select: { id: true, status: true, category: true },
+    select: { id: true, status: true, paymentMethod: true },
   });
   if (!existing) return res.status(404).json({ error: "Not found" });
+  if (cashOnly && existing.paymentMethod !== "CASH") {
+    return res.status(400).json({ error: "Hanya pengeluaran tunai yang dapat dibayar tanpa bukti" });
+  }
   if (existing.status !== "SUBMITTED") {
     return res.status(400).json({ error: "Only SUBMITTED expenses can be marked as PAID" });
   }
   const updated = await prisma.$transaction(async tx => {
-    const paid = await tx.expense.update({
-      where: { id },
+    const changed = await tx.expense.updateMany({
+      where: { id, status: "SUBMITTED", paymentMethod: existing.paymentMethod },
       data: {
-        proofUrl,
-        proofFileName,
-        proofMimeType,
-        ...(Number.isFinite(proofSize) ? { proofSize: proofSize } : {}),
         status: "PAID",
         paidAt: new Date(),
-        proofUploadedById: req.user?.id,
+        ...(!cashOnly && {
+          proofUrl, proofFileName, proofMimeType,
+          ...(Number.isFinite(proofSize) ? { proofSize } : {}),
+          proofUploadedById: req.user.id,
+        }),
       },
+    });
+    if (!changed.count) return null;
+    const paid = await tx.expense.findUniqueOrThrow({
+      where: { id },
       include: {
         trip: {
           include: {
@@ -972,13 +982,14 @@ router.post("/:id/proof", authRequired, async (req, res) => {
         approvedBy: { select: { id: true, name: true, email: true } },
       },
     });
-    const debitCode = existing.category === "EMPLOYEE_RECEIVABLE" ? SYSTEM_ACCOUNTS.AR : existing.category === "FINANCE_DEBT_PAYMENT" ? SYSTEM_ACCOUNTS.FINANCE_AP : SYSTEM_ACCOUNTS.EXPENSE;
+    const debitCode = paid.category === "EMPLOYEE_RECEIVABLE" ? SYSTEM_ACCOUNTS.AR : paid.category === "FINANCE_DEBT_PAYMENT" ? SYSTEM_ACCOUNTS.FINANCE_AP : SYSTEM_ACCOUNTS.EXPENSE;
     await postJournal(tx, { date: paid.paidAt, description: paid.reason, sourceType: "EXPENSE_PAYMENT", sourceId: paid.id, createdById: req.user.id, lines: [{ code: debitCode, debit: paid.amount }, { code: cashCode(paid.paymentMethod), credit: paid.amount }] });
     return paid;
   });
 
+  if (!updated) return res.status(409).json({ error: "Data pembayaran sudah berubah. Muat ulang daftar pengeluaran." });
   res.json(updated);
-});
+}
 
 // Replace an incorrect proof before owner approval. Financial values/status and
 // the accounting journal remain unchanged.

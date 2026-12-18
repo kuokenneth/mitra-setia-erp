@@ -312,7 +312,15 @@ router.get("/", async (req, res) => {
         fixedTotal, totalCost, profit, margin,
         tripDetails, sparePartDetails,
         manualRevenueDetails: truck.manualRevenues.map(item => ({ id: item.id, revenueDate: item.revenueDate, amount: item.amount, description: item.description, notes: item.notes, createdAt: item.createdAt, createdBy: item.createdBy })),
-        vehicleExpenseDetails: truck.expenses.map(expense => ({ id: expense.id, reason: expense.reason, amount: expense.amount, status: expense.status, expenseDate: expense.expenseDate })),
+        vehicleExpenseDetails: [
+          ...truck.expenses.map(({ id, reason, amount, status, expenseDate }) => ({
+            id, reason, amount, status, expenseDate,
+          })),
+          ...truck.expenseReturns.map(({ id, reason, amount, returnDate }) => ({
+            id: `return-${id}`, reason: `Retur pengeluaran — ${reason}`,
+            amount: -amount, status: "Retur", expenseDate: returnDate,
+          })),
+        ].sort((a, b) => a.expenseDate - b.expenseDate),
         costRatio: revenue > 0 ? ratio(totalCost, revenue) : (totalCost > 0 ? 100 : 0),
         completionRate: ratio(completedTrips, operationalTrips.length),
         utilizationRate: round(Math.min(100, (activeDays / days) * 100)), activeDays,

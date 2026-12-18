@@ -237,6 +237,20 @@ export default function Expenses() {
     setItems(current => current.map(item => item.id === id ? { ...item, ...updated } : item));
   }
 
+  async function payCash(id) {
+    setRowBusy(id, "cash");
+    setErr("");
+    try {
+      const updated = await api(`/expenses/${id}/pay-cash`, { method: "POST" });
+      updateRow(id, updated);
+      setReportFeedback("Pengeluaran tunai sudah ditandai Dibayar");
+    } catch (error) {
+      setErr(error.message || "Gagal mencatat pembayaran tunai");
+    } finally {
+      setRowBusy(id, "");
+    }
+  }
+
   async function prepareProofFile(file) {
     if (!file?.type?.startsWith("image/") || file.size < 900 * 1024 || typeof createImageBitmap !== "function") return file;
     try {
@@ -888,8 +902,9 @@ export default function Expenses() {
               {items.map((x, index) => {
                 const dateKey = expenseDateKey(x);
                 const dateGroup = expenseDateGroups.get(dateKey);
+                const showProofButton = canUploadProof && x.paymentMethod !== "CASH" && ["SUBMITTED", "PAID"].includes(x.status);
                 const hasActions = (x.paymentMethod === "GIRO" && (x.notes?.startsWith("AUTO_SUPPLIER_PAYMENT:") || expenseDateKey({ expenseDate: x.giroIssuedAt || x.expenseDate }) >= "2026-11-01"))
-                  || x.proofUrl || (canUploadProof && ["SUBMITTED", "PAID"].includes(x.status)) || (canApprove && x.status === "PAID") || x.status === "SUBMITTED";
+                  || x.proofUrl || showProofButton || (canApprove && x.status === "PAID") || x.status === "SUBMITTED";
                 return (
                 <Fragment key={x.id}>
                 {dateGroup?.firstIndex === index ? <tr key={`date-${dateKey}`} className="exp-date-row"><td colSpan={6}><div className="exp-date"><span><FiCalendar aria-hidden="true" /><strong>{(x.expenseDate || x.createdAt) ? new Date(x.expenseDate || x.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "2-digit", month: "long", year: "numeric" }) : "-"}</strong><small>{dateGroup.count} transaksi</small></span><b>{money(dateGroup.total)}</b></div></td></tr> : null}
@@ -920,7 +935,13 @@ export default function Expenses() {
                           <ProtectedFilePreview url={x.proofUrl} mimeType={x.proofMimeType} fileName={x.proofFileName || "Bukti expense"} imageStyle={{ width: 56, height: 40, objectFit: "cover", borderRadius: 6 }} onError={(e) => setErr(e.message)} />
                         </div>
                       ) : null}
-                      {canUploadProof && ["SUBMITTED", "PAID"].includes(x.status) && (
+                      {canUploadProof && x.paymentMethod === "CASH" && x.status === "SUBMITTED" && (
+                        <button type="button" className="exp-btn sm approve" disabled={Boolean(actionBusy[x.id])}
+                          onClick={event => { event.stopPropagation(); payCash(x.id); }}>
+                          <FiCheckCircle aria-hidden="true" /> {actionBusy[x.id] === "cash" ? "Menyimpan…" : "Bayar"}
+                        </button>
+                      )}
+                      {showProofButton && (
                         <button type="button" className="exp-btn sm" disabled={Boolean(actionBusy[x.id])} onClick={(event) => {
                           event.stopPropagation();
                           setPasteError("");
