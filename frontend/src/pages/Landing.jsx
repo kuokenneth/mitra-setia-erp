@@ -29,7 +29,7 @@ function Val({ value }) {
     : value;
 }
 
-const TITLE = "BUILT TO DELIVER. DRIVEN BY TRUST.";
+const TITLE = "CV. Mitra Setia, perusahaan pengangkutan di Medan";
 
 export default function Landing() {
   const rootRef = useRef(null);
@@ -61,16 +61,16 @@ export default function Landing() {
         <div className="hx-shade" aria-hidden="true" />
         <div className="lp-shell hx-content">
           <div>
-            <p className="hx-kicker">CV. Mitra Setia · Jasa pengangkutan di Medan</p>
+            <p className="hx-kicker">CV. Mitra Setia · Sumatera Utara</p>
             <h1 id="hx-title" className="hx-title">
-              <span className="hx-line"><span>MOVING BUSINESS</span></span>
-              <span className="hx-line"><span>FORWARD.</span></span>
+              <span className="hx-line"><span>Pengangkutan</span></span>{" "}
+              <span className="hx-line"><span>Medan</span></span>
             </h1>
           </div>
           <div className="hx-bottom">
-            <p className="hx-sub">Kami melayani pengiriman barang ke Mandailing Natal (Madina), Sumatera Utara.</p>
+            <p className="hx-sub">CV. Mitra Setia melayani angkutan truk dari Medan ke Mandailing Natal (Madina) untuk pupuk, cangkang sawit, dan material curah.</p>
             <div className="hx-actions">
-              <a className="lp-btn lp-btn-accent" href="#services">Jelajahi Layanan</a>
+              <a className="lp-btn lp-btn-accent" href="/pengangkutan-medan/">Cek tarif dan jadwal</a>
               <a className="lp-btn lp-btn-ghost" href="#contact">Hubungi Kami</a>
             </div>
           </div>
@@ -91,9 +91,10 @@ export default function Landing() {
               {TITLE.split(" ").map((w, i) => <span className="ab-word" aria-hidden="true" key={i}>{w} </span>)}
             </h2>
             <p className="ab-lead">
-              CV. Mitra Setia adalah perusahaan transportasi darat yang berbasis di Medan, Sumatera Utara.
-              Kami melayani kebutuhan pengangkutan pelanggan industri dan komersial, mulai dari pupuk dan cangkang
-              kelapa sawit hingga ambang dan material curah.
+              Armada dump truck kami berbasis di Medan, Sumatera Utara. Kami mengangkut pupuk dalam karung,
+              cangkang kelapa sawit untuk bahan bakar biomassa, serta ambang dan material curah ke Mandailing Natal.
+              Untuk meminta tarif, kirim lokasi muat di Medan, titik bongkar, jumlah muatan, dan jadwal ke{" "}
+              <a href={WA_CONSULT}>WhatsApp Mitra Setia {COMPANY.whatsappDisplay}</a>.
             </p>
             <dl className="ab-pillars">
               {[

@@ -26,3 +26,11 @@
   .guide-hero img { height: 210px; margin-top: 30px; }
   .guide-body h2 { margin-bottom: 16px; }
 }
+
+.medan-quote { scroll-margin-top: 90px; }
+.medan-quote p { margin-top: 16px; }
+.medan-quote form { display: grid; gap: 16px; padding: clamp(16px, 3vw, 32px); background: var(--primary-50); border-radius: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.medan-quote label { display: grid; gap: 6px; color: var(--navy); font-weight: 700; font-size: 15px; }
+.medan-quote input { min-width: 0; width: 100%; border: 1px solid #abc6b9; padding: 12px; font: 400 16px var(--display); border-radius: 6px; background: white; color: var(--navy); }
+.medan-quote button { cursor: pointer; padding-inline: 10px; white-space: normal; }
+@media (max-width: 760px) { .medan-quote form { margin-top: 22px; } }

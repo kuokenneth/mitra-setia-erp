@@ -103,11 +103,12 @@ html.lenis, html.lenis body { height: auto; }
 }
 .hx-kicker { display: inline-flex; align-items: center; gap: 10px; color: #d4e3da; font-size: 15px; font-weight: 650; }
 .hx-kicker::before { content: ""; width: 28px; height: 2px; border-radius: 2px; background: var(--accent-d); }
-.hx-title { margin-top: 14px; font-size: clamp(52px, 9.4vw, 160px); line-height: .88; }
+.hx-content > div:first-child { container-type: inline-size; }
+.hx-title { margin-top: 14px; font-size: min(10.5cqi, 132px); line-height: 1; text-transform: uppercase; }
 .hx-line { display: block; overflow: hidden; padding-bottom: .06em; }
 .hx-line > span { display: block; }
 .hx-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px 48px; flex-wrap: wrap; }
-.hx-sub { max-width: 30ch; color: #e1ebe5; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.5; }
+.hx-sub { max-width: 44ch; color: #e1ebe5; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.5; }
 .hx-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .hx-veil { position: absolute; inset: 0; z-index: 6; background: var(--navy); opacity: 0; visibility: hidden; pointer-events: none; }
 
@@ -296,7 +297,7 @@ html.lenis, html.lenis body { height: auto; }
   .hx { min-height: 620px; }
   .hx-layer img { object-position: 18% 72%; }
   .hx-content { padding-top: calc(var(--nav) + 5vh); }
-  .hx-title { font-size: clamp(46px, 14vw, 64px); }
+
   .hx-actions, .ct-actions { display: grid; width: 100%; }
   .lp-btn { width: 100%; white-space: normal; text-align: center; }
   .sv-panel { min-height: 560px; }

@@ -701,6 +701,12 @@ export default function Purchasing() {
       .catch(error => setFormError(error.message));
   }
 
+  function printReturn(id) {
+    setFormError("");
+    return openPrintDocument(`/purchasing/returns/${encodeURIComponent(id)}/print`, null, { writeToPopup: true })
+      .catch(error => setFormError(error.message));
+  }
+
   function printReceipt(entries, ppnMode) {
     setFormError("");
     const query = new URLSearchParams({
@@ -1153,7 +1159,20 @@ export default function Purchasing() {
             <button type="button" onClick={() => printReceipt(activeEntries, "exclusive")}><FiPrinter aria-hidden="true" /> Cetak belum PPN</button>
           </div>
         </footer>
-      {returns.length>0&&<div className="purchase-return-history">{returns.map(record=><div key={record.id}><span><strong>{record.number}</strong><small>{new Date(record.returnDate).toLocaleDateString("id-ID")} · {record.reason}</small>{record.creditAmount>0&&<small>Kredit supplier {money(record.creditAmount)} · belum diterima tunai</small>}</span>{record.proofUrl&&<ProtectedFilePreview url={record.proofUrl} mimeType={record.proofMimeType} fileName={record.proofFileName||"Bukti retur"} imageStyle={{width:64,height:44,objectFit:"cover",borderRadius:6}} onError={error=>setFormError(error.message)}/>}</div>)}</div>}</article>})}{!invalidReceiptRange&&!filteredReceipts.length&&<Empty icon={<FiPackage/>} text={(normalizedQuery||hasReceiptFilters)?"Penerimaan tidak ditemukan":"Belum ada penerimaan barang"}/>}</div>}
+      {returns.length > 0 && <div className="purchase-return-history">
+        {returns.map(record => <div key={record.id}>
+          <span>
+            <strong>{record.number}</strong>
+            <small>{new Date(record.returnDate).toLocaleDateString("id-ID")} · {record.reason}</small>
+            {record.creditAmount > 0 && <small>Kredit supplier {money(record.creditAmount)} · belum diterima tunai</small>}
+          </span>
+          {record.proofUrl && <ProtectedFilePreview url={record.proofUrl} mimeType={record.proofMimeType} fileName={record.proofFileName || "Bukti retur"} imageStyle={{width:64,height:44,objectFit:"cover",borderRadius:6}} onError={error=>setFormError(error.message)}/>}
+          <button type="button" className="secondary-btn" aria-label={`Cetak Retur ${record.number}`} onClick={() => printReturn(record.id)}>
+            <FiPrinter aria-hidden="true" /> Cetak Retur
+          </button>
+        </div>)}
+      </div>}
+      </article>})}{!invalidReceiptRange&&!filteredReceipts.length&&<Empty icon={<FiPackage/>} text={(normalizedQuery||hasReceiptFilters)?"Penerimaan tidak ditemukan":"Belum ada penerimaan barang"}/>}</div>}
       {tab==="receipts" && receiptTab==="repairs" && <div className="repair-receiving-content">
         {!!(data.directRetreadReceipts||[]).length&&<section className="serialized-repair-orders"><header><span><strong>Riwayat penerimaan ban masak langsung</strong><small>Ban sudah diterima ke Inventory dan tersedia untuk dicocokkan dengan tagihan supplier.</small></span><b>{(data.directRetreadReceipts||[]).length} unit diterima</b></header><div>{(data.directRetreadReceipts||[]).map(row=><article key={row.id}><span><b>{row.item?.name} · Serial {row.retreadSerialNumber||"-"}</b><small>{row.repairVendor} · {row.toLocation?.name||"Inventory"} · {new Date(row.createdAt).toLocaleString("id-ID")}</small></span><span className={`status ${row.supplierBillRepairItem?"PAID":"OPEN"}`}>{row.supplierBillRepairItem?`Masuk tagihan ${row.supplierBillRepairItem.bill?.invoiceNumber||"supplier"}`:"Belum ditagihkan"}</span><b>{money(row.totalCost)}</b></article>)}</div></section>}
         {pendingRepairOrders.length > 0 && <section className="serialized-repair-orders"><header><span><strong>Ban masak & sparepart berseri</strong><small>Pilih salah satu pengiriman, lalu centang beberapa PO dari tempat perbaikan yang sama.</small></span><b>{pendingRepairOrders.reduce((sum,po)=>sum+po.items.filter(item=>(item.tireRetreadId||item.partRepairId)&&item.receivedQty<item.qty).length,0)} unit menunggu</b></header><div>{pendingRepairOrders.map(po=><article key={po.id}><span><b>{po.number} · {po.supplier?.name}</b><small>{po.items.filter(item=>item.tireRetreadId||item.partRepairId).map(item=>`${item.tireRetread?"BAN MASAK":"PERBAIKAN"} ${item.tireRetread?.stockUnit?.serialNumber||item.partRepair?.stockUnit?.serialNumber||item.item?.name}`).join(" · ")}</small></span><button type="button" className="receive" onClick={()=>openReceiptForm(po,true)}><FiCheck/> Pilih & terima</button></article>)}</div></section>}

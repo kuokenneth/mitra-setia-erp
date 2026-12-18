@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { guides } from "./landing/guides";
-import { WA_CONSULT, waLink } from "./landing/content";
+import { COMPANY, WA_CONSULT, waLink } from "./landing/content";
 import "./Landing.css";
 import "./Guide.css";
 
@@ -34,8 +34,39 @@ function Calculator() {
   );
 }
 
+function MedanQuote() {
+  function openWhatsApp(event) {
+    event.preventDefault();
+    const details = Array.from(new FormData(event.currentTarget), ([key, value]) => key + ": " + value.trim());
+    window.location.assign(waLink(["Halo CV. Mitra Setia, mohon penawaran angkutan Medan ke Mandailing Natal.", ...details].join("\n")));
+  }
+
+  return (
+    <section className="medan-quote" id="penawaran">
+      <div>
+        <h2>Minta tarif pengangkutan Medan ke Madina</h2>
+        <p>Isi rincian muatan lalu periksa pesan di WhatsApp sebelum mengirim ke {COMPANY.whatsappDisplay}.</p>
+      </div>
+      <form onSubmit={openWhatsApp}>
+        {[
+          ["Muatan dan jumlah", "Contoh 400 karung pupuk @ 50 kg"],
+          ["Lokasi muat di Medan", "Nama gudang atau alamat"],
+          ["Tujuan di Mandailing Natal", "Desa dan kecamatan"],
+          ["Rencana muat", "Tanggal dan jam atau masih fleksibel"],
+        ].map(([name, placeholder]) => (
+          <label key={name}>{name}
+            <input name={name} placeholder={placeholder} required pattern=".*\S.*" maxLength={150} />
+          </label>
+        ))}
+        <button type="submit" className="lp-btn lp-btn-accent">Lanjut ke WhatsApp ↗</button>
+      </form>
+    </section>
+  );
+}
+
 export default function Guide({ guide }) {
   const { slug, title, intro, image, sections } = guide;
+  const isMedan = slug === "pengangkutan-medan";
   return (
     <main className="lp guide">
       <article>
@@ -44,7 +75,7 @@ export default function Guide({ guide }) {
             <a className="lp-link" href="/">← CV. Mitra Setia</a>
             <h1>{title}</h1>
             <p>{intro}</p>
-            <a className="lp-btn lp-btn-accent" href={waLink(`Halo CV. Mitra Setia, saya ingin bertanya tentang ${title}.`)}>Tanya via WhatsApp ↗</a>
+            <a className="lp-btn lp-btn-accent" href={isMedan ? "#penawaran" : waLink(`Halo CV. Mitra Setia, saya ingin bertanya tentang ${title}.`)}>{isMedan ? "Minta tarif ↓" : "Tanya via WhatsApp ↗"}</a>
           </div>
           <img src={`/landing/${image}.webp`} alt="" />
         </div>
@@ -59,7 +90,7 @@ export default function Guide({ guide }) {
                 </div>
               </section>
             )}
-            <a className="lp-btn lp-btn-accent" href={WA_CONSULT}>Minta penawaran ↗</a>
+            {isMedan ? <MedanQuote /> : <a className="lp-btn lp-btn-accent" href={WA_CONSULT}>Minta penawaran ↗</a>}
           </div>
         </div>
       </article>

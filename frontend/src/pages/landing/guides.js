@@ -3,10 +3,12 @@ export const guides = [
   {
     slug: "pengangkutan-medan",
     label: "Pengangkutan di Medan",
-    title: "Jasa pengangkutan di Medan",
-    intro: "CV. Mitra Setia melayani pengiriman dari Medan ke Mandailing Natal. Siapkan lokasi gudang, jenis barang, dan waktu barang siap dimuat untuk memesan truk.",
+    title: "Pemesanan truk dari Medan ke Mandailing Natal",
+    intro: "CV. Mitra Setia menyediakan jasa pengangkutan di Medan untuk pengiriman pupuk, cangkang kelapa sawit, dan material curah ke Mandailing Natal (Madina), Sumatera Utara.",
     image: "fleet-lineup",
     sections: [
+      ["Rute mana yang dilayani dari Medan?", "Saat ini tujuan pengiriman kami adalah Kabupaten Mandailing Natal. Kami mengatur keberangkatan dari titik muat di Medan hingga serah terima di lokasi penerima. Untuk tujuan di kebun atau proyek, sertakan nama desa dan kecamatan agar tim bisa memeriksa akses truk."],
+      ["Berapa ongkos angkut dari Medan?", "Tarif bergantung pada jenis dan jumlah muatan, lokasi muat dan bongkar, serta jadwal. Untuk pupuk, kirim jumlah karung dan berat per karung. Untuk cangkang sawit atau material curah, sertakan tonase atau volume yang diketahui dan ketersediaan alat muat."],
       ["Di mana truk harus masuk?", "Kirim pin gerbang tempat truk melapor. Jika kantor dan gudang berada di alamat berbeda, cantumkan nama gudang dan nomor petugas yang mengatur antrean muat."],
       ["Kapan barang siap diambil?", "Bedakan jam gudang buka dengan jam barang siap dimuat. Beri tahu kami jika pengemudi perlu membawa nomor pesanan atau mendaftar sebelum masuk."],
       ["Bagaimana jika ada beberapa pesanan?", "Pisahkan jumlah barang menurut nomor pesanan dan penerima. Contohnya, jika dua pesanan pupuk berangkat dari gudang yang sama, tulis jumlah karung masing-masing agar mudah dicocokkan saat serah terima."],

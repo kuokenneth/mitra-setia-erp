@@ -1,3 +1,5 @@
+const { purchaseReturnHtml } = require("../utils/purchaseReturnPrint");
+const { sendPrintable } = require("../utils/printDocument");
 const { bossLine } = require("../utils/bossServiceShare");
 const express = require("express");
 const { prisma } = require("../prisma");
@@ -20,6 +22,25 @@ router.get("/returns", async (_req, res) => {
   const items = await prisma.purchaseReturn.findMany({ include: { items: { include: { receiptItem: { include: { purchaseOrderItem: { include: { item: true } }, receipt: true } } } } }, orderBy: { createdAt: "desc" } });
   res.json({ items });
 });
+router.get("/returns/:id/print", async (req, res) => {
+  const record = await prisma.purchaseReturn.findUnique({
+    where: { id: req.params.id },
+    include: {
+      items: {
+        orderBy: { id: "asc" },
+        include: {
+          receiptItem: { include: {
+            purchaseOrderItem: { include: { item: true } },
+            receipt: { include: { purchaseOrder: { include: { supplier: true } } } },
+          } },
+        },
+      },
+    },
+  });
+  if (!record?.items.length) return res.status(404).json({ error: "Retur barang tidak ditemukan" });
+  sendPrintable(res, purchaseReturnHtml(record));
+});
+
 router.get("/returns/candidates", async (req, res) => {
   const ids = String(req.query.receiptIds || "").split(",").filter(Boolean);
   if (!ids.length) return res.status(400).json({ error: "Pilih penerimaan barang" });
