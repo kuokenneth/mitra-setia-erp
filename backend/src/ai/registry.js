@@ -20,7 +20,7 @@ const ACCESS = {
   searchInventoryItems: { roles: WORKSHOP, check: workshopPages }, getInventoryMovements: { roles: WORKSHOP, check: workshopPages },
   getSparePartUsage: { roles: WORKSHOP, check: workshopPages }, getRestockRecommendations: { roles: WORKSHOP, check: workshopPages },
   getPurchaseOrders: { roles: WORKSHOP, check: workshopPages }, getSparePartPriceHistory: { roles: WORKSHOP, check: (u) => workshopPages(u) && priceReport(u) },
-  getExpenseSummary: { roles: OPS, check: fullPages }, compareExpenses: { roles: OPS, check: fullPages },
+  getExpenseSummary: { roles: OPS, check: fullPages }, findExpensesByAmount: { roles: OPS, check: fullPages }, compareExpenses: { roles: OPS, check: fullPages },
   getSupplierPayables: { roles: WORKSHOP, check: workshopPages }, getCustomerReceivables: { roles: OPS, check: fullPages },
   getRevenueSummary: { roles: ["OWNER", "ADMIN"], check: fullPages }, getOperationalSummary: { roles: OPS, check: fullPages },
   queryRecords: { roles: ["OWNER", "ADMIN"], check: fullPages },

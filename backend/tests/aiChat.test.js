@@ -231,3 +231,39 @@ test("settings page reports usage and cost", async () => {
   const logs = await api("GET", "/ai/logs?kind=ERROR", "u-owner-01");
   assert.ok(logs.json.items.length >= 1);
 });
+
+test("Excel export: built from stored visuals, full table rows, own answers only", async () => {
+  const ExcelJS = require("exceljs");
+  const V = require("../src/ai/visuals");
+  const conv = await db.aiConversation.create({ data: { id: "conv-xls-1", userId: "u-owner-01", title: "Laporan", entityRefs: [] } });
+  const rows = Array.from({ length: 120 }, (_, i) => ({ plate: `BK ${1000 + i}`, total: 100000 * (i + 1) }));
+  const table = { id: "v1", ...V.table("Biaya per mobil", [{ key: "plate", label: "Mobil", format: "text" }, { key: "total", label: "Total", format: "rupiah", align: "right" }], rows) };
+  assert.equal(table.rows.length, 50, "screen shows 50 rows");
+  assert.equal(table.exportRows.length, 120, "export keeps every row");
+  await db.aiMessage.create({ data: { id: "msg-q-1", conversationId: conv.id, role: "USER", content: "buatkan laporan biaya per mobil", createdAt: new Date("2026-12-18T01:00:00Z") } });
+  // The model's prose claims a different (wrong) number: the workbook must use the visual data, not this text.
+  await db.aiMessage.create({ data: { id: "msg-a-1", conversationId: conv.id, role: "ASSISTANT", content: "**Total Rp999** [[visual:v1]]", visuals: [table, { id: "v2", ...V.cards("Ringkasan", [{ label: "Total", value: 726000000, format: "rupiah" }]) }], status: "COMPLETE", createdAt: new Date("2026-12-18T01:00:05Z") } });
+
+  const res = await realFetch(`${base}/ai/messages/msg-a-1/export.xlsx`, { headers: { Authorization: `Bearer ${token("u-owner-01")}` } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /spreadsheetml/);
+  assert.match(res.headers.get("content-disposition"), /laporan-mitra-ai-2026-12-18\.xlsx/);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
+  assert.deepEqual(wb.worksheets.map((s) => s.name), ["Ringkasan", "Biaya per mobil"]);
+  const summaryText = wb.getWorksheet("Ringkasan").getSheetValues().flat().join(" ");
+  assert.match(summaryText, /buatkan laporan biaya per mobil/);
+  assert.ok(!summaryText.includes("[[visual"), "visual markers are stripped");
+  const sheet = wb.getWorksheet("Biaya per mobil");
+  const data = [];
+  sheet.eachRow((row) => data.push(row.values.slice(1)));
+  const headerIdx = data.findIndex((r) => r[0] === "Mobil");
+  assert.equal(data.slice(headerIdx + 1).filter((r) => String(r[0]).startsWith("BK ")).length, 120);
+  const total = data.find((r) => r[0] === "Total");
+  assert.equal(total[1].result, rows.reduce((s, r) => s + r.total, 0));
+  assert.match(total[1].formula, /^SUM\(B\d+:B\d+\)$/);
+
+  // Another user's answer is not exportable.
+  assert.equal((await realFetch(`${base}/ai/messages/msg-a-1/export.xlsx`, { headers: { Authorization: `Bearer ${token("u-owner-02")}` } })).status, 404);
+  assert.deepEqual(erpWrites(), [], "export never writes ERP data");
+});

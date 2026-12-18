@@ -1,7 +1,8 @@
 const { z } = require("zod");
 const { resolveTruck, resolveByName, resolveItem, unresolved } = require("../resolve");
-const { resolvePeriod, jakartaDay, currentMonth, shiftMonth } = require("../time");
-const { round, pct, expenseLabel, EXPENSE_STATUS } = require("../format");
+const { resolvePeriod, jakartaDay, currentMonth, shiftMonth, addDays } = require("../time");
+const { round, pct, rupiah, expenseLabel, EXPENSE_STATUS, PAYMENT_METHOD } = require("../format");
+const { expenseLines } = require("../../services/expenseBreakdown");
 const { loadExpenses, classify, sum, byCategory, txn } = require("../expenseRules");
 const { periodJson, period } = require("./orders");
 const pa = require("../../services/priceAnalytics");
@@ -63,6 +64,70 @@ async function periodExpenses(db, range, scope) {
 }
 
 const definitions = [
+  {
+    name: "findExpensesByAmount",
+    description: "Cari transaksi pengeluaran berdasarkan NOMINAL (mis. 'pengeluaran tunai yang 5.2 jt', 'ada bayar 1.250.000?'). Nominal yang disebut pengguna dianggap PERKIRAAN: alat mengembalikan transaksi yang persis sama (jika ada) dan transaksi dengan nominal TERDEKAT beserta selisihnya, termasuk komponen di dalam pengeluaran gabungan. Default periode 12 bulan terakhir. Opsional: metode bayar (CASH=tunai, BANK_TRANSFER=transfer, GIRO, OTHER), mobil, kategori.",
+    parameters: { type: "object", additionalProperties: false, required: ["amount"], properties: {
+      amount: { type: "number", description: "Nominal dalam Rupiah, mis. 5200000 untuk '5.2 jt'" },
+      paymentMethod: { type: "string", enum: ["CASH", "BANK_TRANSFER", "GIRO", "OTHER"] },
+      period: periodJson, truck: { type: "string" }, category: { type: "string" },
+    } },
+    schema: z.object({ amount: z.number().positive().max(1e12), paymentMethod: z.enum(["CASH", "BANK_TRANSFER", "GIRO", "OTHER"]).optional(), period, truck: z.string().max(60).optional(), category: z.string().max(40).optional() }),
+    async handler({ db, now }, args) {
+      const today = jakartaDay(now || new Date());
+      const range = args.period && (args.period.month || args.period.from || args.period.to)
+        ? resolvePeriod(args.period, { now })
+        : resolvePeriod({ from: addDays(today, -365), to: today }, { now });
+      const scope = await scopeFilter(db, args);
+      if (scope.error) return { data: scope.error };
+      const where = { AND: [{ expenseDate: { gte: range.gte, lt: range.lt } }, ...(args.paymentMethod ? [{ paymentMethod: args.paymentMethod }] : []), ...scope.and] };
+      const { rows, truncated } = await loadExpenses(db, where, { take: 30000 });
+      const target = Math.round(args.amount);
+      // Candidates: each whole expense, plus each component of a combined expense.
+      const candidates = [];
+      for (const r of rows) {
+        const parts = expenseLines(r);
+        if (!args.category || r.category === args.category) candidates.push({ row: r, amount: Number(r.amount), part: null });
+        if (parts.length > 1) for (const p of parts) if (!args.category || p.category === args.category) candidates.push({ row: r, amount: Number(p.amount), part: p.category });
+      }
+      const ranked = candidates.map((c) => ({ ...c, diff: c.amount - target })).sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff));
+      const seen = new Set();
+      const nearest = [];
+      for (const c of ranked) {
+        const key = `${c.row.id}:${c.part || ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        nearest.push(c);
+        if (nearest.length >= 10) break;
+      }
+      const shape = (c) => ({
+        id: c.row.id, date: jakartaDay(c.row.expenseDate), amount: c.amount, difference: c.diff,
+        differencePercent: Math.round((c.diff / target) * 1000) / 10,
+        match: c.diff === 0 ? "exact" : Math.abs(c.diff) / target <= 0.05 ? "close" : "near",
+        category: expenseLabel(c.part || c.row.category), componentOf: c.part ? { total: Number(c.row.amount), category: expenseLabel(c.row.category) } : null,
+        paymentMethod: PAYMENT_METHOD[c.row.paymentMethod] || c.row.paymentMethod, status: EXPENSE_STATUS[c.row.status] || c.row.status,
+        reason: c.row.reason ? String(c.row.reason).slice(0, 120) : null, plate: c.row.truck?.plateNumber || null, trip: c.row.trip?.tripNo || null,
+      });
+      const exact = nearest.filter((c) => c.diff === 0).map(shape);
+      const list = nearest.map(shape);
+      return {
+        data: {
+          query: { amount: target, paymentMethod: args.paymentMethod ? PAYMENT_METHOD[args.paymentMethod] : "semua", period: range.label, searched: rows.length },
+          exactMatches: exact.length,
+          nearest: list,
+          truncated,
+          note: exact.length ? undefined : "Tidak ada nominal yang persis sama. Tunjukkan kandidat terdekat (dengan selisihnya) dan tanyakan apakah salah satunya yang dimaksud — jangan menjawab 'tidak ada'.",
+        },
+        visuals: list.length ? [V.table(`Pengeluaran dengan nominal terdekat ke ${rupiah(target)}`, [
+          { key: "date", label: "Tanggal", format: "date" }, { key: "amount", label: "Nominal", format: "rupiah", align: "right" },
+          { key: "difference", label: "Selisih", format: "rupiah", align: "right" }, { key: "category", label: "Kategori", format: "text" },
+          { key: "paymentMethod", label: "Metode", format: "text" }, { key: "status", label: "Status", format: "text" },
+          { key: "plate", label: "Mobil", format: "text" }, { key: "reason", label: "Keterangan", format: "text" },
+        ], list.map((r) => ({ ...r, _href: "/expenses" })))] : [],
+        sources: [{ type: "page", id: "expenses", label: "Pengeluaran", href: "/expenses" }],
+      };
+    },
+  },
   {
     name: "getExpenseSummary",
     description: "Ringkasan pengeluaran kas perusahaan untuk periode (harian/mingguan/bulanan/tahunan), opsional dibatasi mobil, kategori, atau pelanggan, dan dikelompokkan per kategori/mobil/bulan/hari/metode bayar/status. Memisahkan biaya final, panjar & pinjaman (uang muka), pengeluaran yang masih diajukan, dan pos non-operasional. Gunakan untuk 'pengeluaran bulan ini', 'biaya BBM tahun ini per bulan', 'kategori pengeluaran terbesar'.",

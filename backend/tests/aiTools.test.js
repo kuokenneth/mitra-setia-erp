@@ -254,7 +254,7 @@ test("every tool only ever calls read methods", async () => {
     searchOrders: { q: "x" }, getOrderProgress: { orderRef: "x" }, searchTrips: { status: ["DISPATCHED"] }, getTripDetails: { tripRef: "x" },
     searchTrucks: {}, getTruckOverview: { truck: "x" }, getTruckExpenses: { truck: "x" }, getTruckMaintenanceHistory: { truck: "x" },
     compareFleetCosts: {}, getDriverPerformance: {}, searchInventoryItems: {}, getInventoryMovements: {}, getSparePartUsage: { groupBy: "month" },
-    getRestockRecommendations: {}, getExpenseSummary: {}, compareExpenses: {}, getSupplierPayables: {}, getCustomerReceivables: {},
+    getRestockRecommendations: {}, getExpenseSummary: {}, findExpensesByAmount: { amount: 5200000, paymentMethod: "CASH" }, compareExpenses: {}, getSupplierPayables: {}, getCustomerReceivables: {},
     getRevenueSummary: {}, getPurchaseOrders: {}, getSparePartPriceHistory: { item: "x" }, getOperationalSummary: {},
     queryRecords: { entity: "expense", groupBy: ["category"], aggregate: { sum: ["amount"] } },
   };
@@ -303,4 +303,34 @@ test("periods use Jakarta boundaries and reject oversized ranges", () => {
   assert.equal(nov.lt.toISOString(), "2026-11-30T17:00:00.000Z");
   assert.throws(() => resolvePeriod({ from: "2020-01-01", to: "2026-12-01" }), /maksimal/);
   assert.throws(() => resolvePeriod({ month: "2026-13" }), /YYYY-MM/);
+});
+
+test("findExpensesByAmount: '5.2 jt tunai' suggests the real 5.025.000 cash expense instead of 'not found'", async () => {
+  const mk = (id, amount, extra = {}) => ({ ...expense(id, "FUEL", amount, "PAID", { expenseDate: d("2026-11-14"), ...extra }), truck: { id: truckA.id, plateNumber: truckA.plateNumber }, trip: null });
+  const db = createFakePrisma({ truck: [truckA], journalEntry: [], trip: [], expense: [
+    mk("real", 5025000, { reason: "Solar 3 trip Kuala Tanjung" }),
+    mk("transfer", 5200000, { paymentMethod: "BANK_TRANSFER" }), // exact amount but not cash
+    mk("small", 150000),
+    mk("combo", 6000000, { category: "TOLL_PARKING", components: [{ category: "TOLL_PARKING", amount: 800000 }, { category: "SPAREPART", amount: 5190000 }, { category: "OTHER", amount: 10000 }] }),
+    mk("old", 5200000, { expenseDate: d("2025-06-01") }), // outside the default 12 months
+  ] });
+  const r = await call(db, "findExpensesByAmount", { amount: 5200000, paymentMethod: "CASH" });
+  assert.equal(r.data.exactMatches, 0);
+  assert.ok(r.data.note.includes("kandidat terdekat"));
+  const ids = r.data.nearest.map((n) => n.id);
+  assert.ok(!ids.includes("transfer"), "payment method filter applies");
+  assert.ok(!ids.includes("old"), "default period is the last 12 months");
+  // Nearest first: the 5.19 jt component inside a combined expense, then the real 5.025.000.
+  assert.equal(r.data.nearest[0].id, "combo");
+  assert.equal(r.data.nearest[0].componentOf.total, 6000000);
+  const real = r.data.nearest.find((n) => n.id === "real");
+  assert.equal(real.amount, 5025000);
+  assert.equal(real.difference, -175000);
+  assert.equal(real.match, "close");
+  assert.equal(real.paymentMethod, "Tunai");
+  assert.equal(r.turn.visuals[0].type, "table");
+
+  const exact = await call(db, "findExpensesByAmount", { amount: 5025000 });
+  assert.equal(exact.data.exactMatches, 1);
+  assert.equal(exact.data.nearest[0].id, "real");
 });

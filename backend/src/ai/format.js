@@ -31,8 +31,9 @@ const EXPENSE_LABELS = {
 const TRIP_STATUS = { PLANNED: "Direncanakan", DISPATCHED: "Dalam perjalanan", ARRIVED: "Tiba", COMPLETED: "Selesai", CANCELLED: "Dibatalkan" };
 const ORDER_STATUS = { DRAFT: "Draf", CONFIRMED: "Dikonfirmasi", IN_PROGRESS: "Berjalan", COMPLETED: "Selesai", CANCELLED: "Dibatalkan" };
 const TRUCK_STATUS = { INACTIVE: "Tidak aktif", READY: "Siap", MAINTENANCE: "Servis", DISPATCH: "Sedang jalan", WAITING_BACKHAUL: "Menunggu muatan balik", RETURNING_EMPTY: "Pulang kosong" };
-const EXPENSE_STATUS = { SUBMITTED: "Diajukan", PAID: "Dibayar", APPROVED: "Disetujui" };
+const EXPENSE_STATUS = { SUBMITTED: "Diajukan", PAID: "Dibayar", APPROVED: "Disetujui", REJECTED: "Ditolak" };
+const PAYMENT_METHOD = { CASH: "Tunai", BANK_TRANSFER: "Transfer", GIRO: "Giro", OTHER: "Lainnya" };
 
 const expenseLabel = (category) => EXPENSE_LABELS[category] || category;
 
-module.exports = { rupiah, num, pct, round, clip, EXPENSE_LABELS, TRIP_STATUS, ORDER_STATUS, TRUCK_STATUS, EXPENSE_STATUS, expenseLabel };
+module.exports = { rupiah, num, pct, round, clip, EXPENSE_LABELS, TRIP_STATUS, ORDER_STATUS, TRUCK_STATUS, EXPENSE_STATUS, PAYMENT_METHOD, expenseLabel };

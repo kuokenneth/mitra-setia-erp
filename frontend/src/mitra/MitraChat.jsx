@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LuSparkles } from "react-icons/lu";
-import { FiArrowUp, FiCheck, FiCopy, FiExternalLink, FiLoader, FiRefreshCw, FiSquare, FiAlertTriangle } from "react-icons/fi";
+import { FiArrowUp, FiCheck, FiCopy, FiDownload, FiExternalLink, FiLoader, FiRefreshCw, FiSquare, FiAlertTriangle } from "react-icons/fi";
 import Markdown from "./Markdown";
 import Visual from "./Visuals";
 import { plainText } from "./format";
+import { downloadAnswerExcel } from "./mitraApi";
 import { WELCOME, suggestionsFor, useMitra } from "./mitraContext";
 
 function Steps({ steps, streaming, hasText }) {
@@ -24,7 +25,13 @@ function Steps({ steps, streaming, hasText }) {
 
 function AssistantMessage({ m, isLast, busy, onRegenerate }) {
   const [copied, setCopied] = useState(false);
+  const [excel, setExcel] = useState("");
   const visuals = m.visuals || [];
+  const canExport = visuals.length > 0 && !String(m.id).startsWith("tmp-") && m.status !== "ERROR";
+  const exportExcel = async () => {
+    setExcel("busy");
+    try { await downloadAnswerExcel(m.id); setExcel(""); } catch (e) { setExcel(e.message || "Gagal membuat file Excel"); }
+  };
   const copy = async () => {
     try { await navigator.clipboard.writeText(plainText(m.content)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
   };
@@ -39,6 +46,7 @@ function AssistantMessage({ m, isLast, busy, onRegenerate }) {
             {m.streaming && <span className="mitra-caret" aria-hidden="true" />}
           </div>
         )}
+        {excel && excel !== "busy" && <p className="mitra-warn" role="alert">{excel}</p>}
         {m.status === "TRUNCATED" && <p className="mitra-warn">Jawaban terpotong karena batas panjang. Minta rincian yang lebih spesifik.</p>}
         {!m.streaming && m.sources?.length > 0 && (
           <div className="mitra-sources">
@@ -49,6 +57,7 @@ function AssistantMessage({ m, isLast, busy, onRegenerate }) {
         {!m.streaming && m.content && (
           <div className="mitra-actions">
             <button type="button" className="mitra-act" onClick={copy} aria-label="Salin jawaban">{copied ? <FiCheck /> : <FiCopy />}<span>{copied ? "Tersalin" : "Salin"}</span></button>
+            {canExport && <button type="button" className="mitra-act is-excel" onClick={exportExcel} disabled={excel === "busy"} aria-label="Unduh jawaban sebagai Excel">{excel === "busy" ? <FiLoader className="mitra-spin" /> : <FiDownload />}<span>{excel === "busy" ? "Membuat Excel…" : "Unduh Excel"}</span></button>}
             {isLast && <button type="button" className="mitra-act" onClick={onRegenerate} disabled={busy} aria-label="Buat ulang jawaban"><FiRefreshCw /><span>Ulangi</span></button>}
           </div>
         )}

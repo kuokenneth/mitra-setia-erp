@@ -13,7 +13,7 @@ const TOOL_LABELS = {
   searchOrders: "Mencari pesanan", getOrderProgress: "Menghitung progres pesanan", searchTrips: "Mencari perjalanan", getTripDetails: "Mengambil detail & biaya trip",
   searchTrucks: "Mengecek armada", getTruckOverview: "Mengecek mobil", getTruckExpenses: "Menghitung pengeluaran mobil", getTruckMaintenanceHistory: "Membaca riwayat servis",
   compareFleetCosts: "Membandingkan biaya armada", getDriverPerformance: "Menganalisis kinerja supir", searchInventoryItems: "Mengecek stok", getInventoryMovements: "Membaca pergerakan stok",
-  getSparePartUsage: "Menghitung pemakaian sparepart", getRestockRecommendations: "Menghitung saran beli ulang", getExpenseSummary: "Merangkum pengeluaran", compareExpenses: "Membandingkan pengeluaran",
+  getSparePartUsage: "Menghitung pemakaian sparepart", getRestockRecommendations: "Menghitung saran beli ulang", getExpenseSummary: "Merangkum pengeluaran", findExpensesByAmount: "Mencari pengeluaran berdasarkan nominal", compareExpenses: "Membandingkan pengeluaran",
   getSupplierPayables: "Menghitung utang pemasok", getCustomerReceivables: "Menghitung piutang", getRevenueSummary: "Merangkum pendapatan", getPurchaseOrders: "Mengecek purchase order",
   getSparePartPriceHistory: "Membaca riwayat harga", getOperationalSummary: "Merangkum operasional", queryRecords: "Menjalankan kueri data",
 };

@@ -282,3 +282,5 @@ html.erp-app .mitra-history .mitra-history-search input, html.erp-app .mitra-his
 html.erp-app .mitra-history .mitra-history-search input { padding: 0 !important; }
 html.erp-app .mitra-history .mitra-rename input { border: 1px solid var(--ms-primary) !important; border-radius: var(--ms-radius-sm) !important; box-shadow: 0 0 0 3px var(--ms-primary-ring) !important; }
 .mitra-settings .ui-card__head { flex-wrap: wrap; gap: 10px; }
+.mitra-actions button.is-excel { color: var(--ms-primary-active, var(--ms-primary)); font-weight: var(--ms-weight-semibold); }
+.mitra-actions button.is-excel:hover:not(:disabled) { background: var(--ms-primary-50); color: var(--ms-primary-active, var(--ms-primary)); }

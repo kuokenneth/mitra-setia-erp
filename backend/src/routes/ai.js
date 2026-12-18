@@ -12,6 +12,7 @@ const { SUMMARY_INSTRUCTIONS } = require("../ai/prompt");
 const { complete, config: providerConfig } = require("../ai/openai");
 const S = require("../ai/settings");
 const { jakartaDay, addDays, startOfDay } = require("../ai/time");
+const { buildAnswerWorkbook, exportFileName } = require("../ai/excel");
 
 const router = express.Router();
 router.use(authRequired);
@@ -59,6 +60,18 @@ router.get("/conversations", requireAccess, async (req, res) => {
 router.post("/conversations", requireAccess, async (req, res) => {
   const c = await prisma.aiConversation.create({ data: { userId: req.user.id, title: req.body?.title ? titleFrom(req.body.title) : "Percakapan baru" } });
   res.status(201).json({ conversation: c });
+});
+
+// Excel export of one assistant answer (own conversations only). Built from the
+// stored visuals, i.e. validated tool data — never from model-written numbers.
+router.get("/messages/:id/export.xlsx", requireAccess, async (req, res) => {
+  const message = await prisma.aiMessage.findFirst({ where: { id: String(req.params.id), role: "ASSISTANT" } });
+  const owner = message && await prisma.aiConversation.findFirst({ where: { id: message.conversationId, userId: req.user.id }, select: { id: true } });
+  if (!message || !owner) return res.status(404).json({ error: "Jawaban tidak ditemukan" });
+  const question = await prisma.aiMessage.findFirst({ where: { conversationId: message.conversationId, role: "USER", createdAt: { lte: message.createdAt } }, orderBy: { createdAt: "desc" }, select: { content: true } });
+  const buffer = await buildAnswerWorkbook({ question: question?.content, answer: message.content, visuals: Array.isArray(message.visuals) ? message.visuals : [], createdAt: message.createdAt, userName: req.user.name });
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.attachment(exportFileName(message.createdAt)).send(buffer);
 });
 
 router.get("/conversations/:id", requireAccess, async (req, res) => {

@@ -12,6 +12,29 @@ export const mitraApi = {
   logs: (kind, page = 1) => api(`/ai/logs?${new URLSearchParams({ ...(kind ? { kind } : {}), page: String(page) })}`),
 };
 
+/** Download the Excel report of one assistant answer (built on the server). */
+export async function downloadAnswerExcel(messageId) {
+  const token = getAccessToken();
+  const res = await fetch(`${API_BASE}/ai/messages/${encodeURIComponent(messageId)}/export.xlsx`, {
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    let message = `Gagal membuat file Excel (${res.status})`;
+    try { const data = await res.json(); message = data?.error || message; } catch { /* not json */ }
+    throw new Error(message);
+  }
+  const name = res.headers.get("content-disposition")?.match(/filename="?([^";]+)"?/)?.[1] || "laporan-mitra-ai.xlsx";
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 /**
  * POST /ai/chat and read the server-sent events as they arrive.
  * onEvent(name, data) is called for meta | tool | tool_done | delta | done | error.
