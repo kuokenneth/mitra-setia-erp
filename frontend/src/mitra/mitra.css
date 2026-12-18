@@ -167,10 +167,16 @@
 .mitra-disclaimer { max-width: 860px; margin: 6px auto 0; color: var(--ms-subtle-fg, var(--ms-muted-fg)); font-size: 11px; text-align: center; }
 
 /* ------------------------------------------------------ floating panel */
-.mitra-fab { position: fixed; right: calc(20px + var(--ms-safe-right)); bottom: calc(20px + var(--ms-safe-bottom)); z-index: 95; display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px 0 14px; border: 0; border-radius: var(--ms-radius-full); background: linear-gradient(135deg, var(--ms-primary) 0%, #1fa865 100%); color: #fff; font: inherit; font-size: var(--ms-text-sm); font-weight: var(--ms-weight-semibold); box-shadow: 0 10px 28px rgb(19 139 83 / 0.35), 0 2px 6px rgb(0 0 0 / 0.08); cursor: pointer; transition: transform var(--ms-fast) var(--ms-ease), box-shadow var(--ms-fast) var(--ms-ease); }
+.mitra-fab { position: fixed; right: calc(18px + var(--ms-safe-right)); bottom: calc(18px + var(--ms-safe-bottom)); z-index: 95; display: inline-flex; align-items: center; justify-content: center; gap: 0; width: 48px; height: 48px; padding: 0; overflow: hidden; border: 0; border-radius: var(--ms-radius-full); background: linear-gradient(135deg, var(--ms-primary) 0%, #1fa865 100%); color: #fff; font: inherit; font-size: var(--ms-text-sm); font-weight: var(--ms-weight-semibold); white-space: nowrap; box-shadow: 0 8px 22px rgb(19 139 83 / 0.32), 0 2px 6px rgb(0 0 0 / 0.08); cursor: pointer; transition: width 0.2s var(--ms-ease), padding 0.2s var(--ms-ease), gap 0.2s var(--ms-ease), transform var(--ms-fast) var(--ms-ease), box-shadow var(--ms-fast) var(--ms-ease); }
 .mitra-fab:hover { transform: translateY(-1px); box-shadow: 0 14px 32px rgb(19 139 83 / 0.4), 0 2px 6px rgb(0 0 0 / 0.08); }
-.mitra-fab svg { width: 20px; height: 20px; }
-.mitra-fab.is-open { width: 48px; padding: 0; justify-content: center; }
+.mitra-fab svg { flex: none; width: 20px; height: 20px; }
+.mitra-fab span { max-width: 0; overflow: hidden; opacity: 0; transition: max-width 0.2s var(--ms-ease), opacity 0.15s; }
+@media (hover: hover) and (min-width: 744px) {
+  .mitra-fab:not(.is-open):is(:hover, :focus-visible) { width: auto; gap: 8px; padding: 0 18px 0 14px; }
+  .mitra-fab:not(.is-open):is(:hover, :focus-visible) span { max-width: 120px; opacity: 1; }
+}
+/* Leave room under every page so the last row / pagination can scroll clear of the button. */
+.erp-shell:has(> .mitra-fab) .erp-content { padding-bottom: calc(var(--ms-page-x, 24px) + 64px); }
 .mitra-panel { position: fixed; right: calc(20px + var(--ms-safe-right)); bottom: calc(80px + var(--ms-safe-bottom)); z-index: 96; display: flex; width: min(440px, calc(100vw - 40px)); height: min(680px, calc(100dvh - 120px)); overflow: hidden; border: 1px solid var(--ms-border); border-radius: 20px; background: var(--ms-surface); box-shadow: var(--ms-shadow-lg), 0 24px 60px rgb(15 31 23 / 0.18); animation: mitra-pop 0.18s var(--ms-ease); }
 .mitra-panel > .mitra-chat { flex: 1; }
 .mitra-panel-head > div { flex: 1; min-width: 0; }
