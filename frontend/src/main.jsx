@@ -45,6 +45,8 @@ import OperationalLocations from "./pages/OperationalLocations";
 import AuditTrail from "./pages/AuditTrail";
 import MaterialStock from "./pages/MaterialStock";
 import PageErrorBoundary from "./components/PageErrorBoundary";
+import MitraAI from "./pages/MitraAI";
+import MitraAISettings from "./pages/MitraAISettings";
 import "./enterpriseOverrides.css";
 import "./geometryPolish.css";
 import "./tableResponsive.css";
@@ -103,6 +105,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/drivers/new" element={<CreateDriver />} />
             <Route path="/trips/:id" element={<PageErrorBoundary><TripDetail /></PageErrorBoundary>} />
             <Route path="/trips" element={<PageErrorBoundary><Trips /></PageErrorBoundary>} />
+            <Route path="/mitra-ai" element={<PageErrorBoundary><MitraAI /></PageErrorBoundary>} />
+            <Route path="/mitra-ai/settings" element={<PageErrorBoundary><MitraAISettings /></PageErrorBoundary>} />
 
             {/* Driver */}
             <Route path="/driver" element={<DriverHome />} />

@@ -96,6 +96,8 @@ app.use(auditTrail);
 app.use((req, res, next) => {
   if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
   if (req.path === "/integrations/golacak/events") return next();
+  // Mitra AI only writes its own chat tables; no ERP screen needs a refresh.
+  if (req.path.startsWith("/ai/")) return next();
   res.on("finish", () => {
     if (res.statusCode < 400 && !req.path.startsWith("/auth/")) {
       publishUpdate({ method: req.method, resource: req.path.split("/").filter(Boolean)[0] || "data" });
@@ -139,6 +141,7 @@ app.use("/integrations/golacak", golacakRoutes);
 app.use("/operational-locations", operationalLocationRoutes);
 app.use("/customers", customerRoutes);
 app.use("/material-stock", materialStockRoutes);
+app.use("/ai", require("./routes/ai")); // Mitra AI (read-only assistant)
 
 /**
  * ✅ Upload API should NOT be /uploads (conflicts with static).

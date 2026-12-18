@@ -332,7 +332,7 @@ router.get(
         ...(limit ? { skip: (page - 1) * limit, take: limit } : {}),
         include: {
           stocks: { include: { location: true } },
-          _count: { select: { movements: true } },
+          _count: { select: { movements: true, stockUnits: { where: { status: "IN_STOCK" } } } },
         },
       }),
     ]);
@@ -340,7 +340,7 @@ router.get(
     // add quick total
     const withTotals = items.map((it) => ({
       ...it,
-      qtyTotal: (it.stocks || []).reduce((a, s) => a + (s.qty || 0), 0),
+      qtyTotal: it.isSerialized ? it._count.stockUnits : (it.stocks || []).reduce((a, s) => a + (s.qty || 0), 0),
     }));
 
     res.json({ ok: true, items: withTotals, pagination: { page, limit: limit || total || 1, total, totalPages: limit ? Math.max(1, Math.ceil(total / limit)) : 1 } });

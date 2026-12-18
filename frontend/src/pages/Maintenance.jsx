@@ -295,6 +295,11 @@ function Select({ children, ...props }) {
   );
 }
 
+function stockText(item) {
+  return item.qtyTotal == null ? "Stok belum tersedia" :
+    `Sisa stok gudang ${Number(item.qtyTotal).toLocaleString("id-ID")} ${item.unit || "PCS"}`;
+}
+
 function SearchableItemPicker({ items, value, onChange, disabled, placeholder, testId }) {
   const [query, setQuery] = useState("");
   const selected = items.find((item) => item.id === value);
@@ -322,14 +327,20 @@ function SearchableItemPicker({ items, value, onChange, disabled, placeholder, t
             key={item.id}
             disabled={disabled}
             onClick={() => { onChange(item.id); setQuery(""); }}
-            style={{ display: "block", width: "100%", padding: "10px 12px", border: "none", borderBottom: `1px solid ${BRAND.border}`, background: item.id === value ? BRAND.successBg : BRAND.white, boxShadow: item.id === value ? `inset 4px 0 0 ${BRAND.primary}` : "none", color: BRAND.text, textAlign: "left", cursor: disabled ? "not-allowed" : "pointer", fontSize: 13 }}
+            style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, width: "100%", padding: "10px 12px", border: "none", borderBottom: `1px solid ${BRAND.border}`, background: item.id === value ? BRAND.successBg : BRAND.white, boxShadow: item.id === value ? `inset 4px 0 0 ${BRAND.primary}` : "none", color: BRAND.text, textAlign: "left", cursor: disabled ? "not-allowed" : "pointer", fontSize: 13 }}
           >
-            {item.id === value && <strong style={{ color: BRAND.primary, marginRight: 7 }}>✓</strong>}<strong>{item.sku}</strong> — {item.name} <span style={{ color: BRAND.textMuted }}>({item.unit || "PCS"})</span>
+            <span style={{ minWidth: 0, flex: "1 1 210px", overflowWrap: "anywhere", whiteSpace: "normal" }}>
+              {item.id === value && "✓ "}<strong>{item.sku}</strong> — {item.name}
+            </span>
+            <span style={{ marginLeft: "auto", whiteSpace: "nowrap", fontWeight: 700, fontSize: 12, padding: "4px 9px", borderRadius: 7,
+              color: item.qtyTotal > 0 ? "#08623c" : "#a32d22", background: item.qtyTotal > 0 ? "#e4f6ed" : "#fff0ed" }}>
+              {stockText(item)}
+            </span>
           </button>
         ))}
       </div>
       <div style={{ minHeight: 18, marginTop: 8, padding: "9px 11px", borderRadius: 6, border: `1px solid ${selected ? BRAND.primary : BRAND.border}`, background: selected ? BRAND.successBg : BRAND.secondary, fontSize: 12, color: selected ? BRAND.primary : BRAND.textMuted, fontWeight: selected ? 700 : 400 }}>
-        {selected ? `✓ DIPILIH: ${selected.sku} — ${selected.name}` : "Belum ada item dipilih."}
+        {selected ? `✓ DIPILIH: ${selected.sku} — ${selected.name} · ${stockText(selected)}` : "Belum ada item dipilih."}
       </div>
       {!query && items.length > 100 && <div style={{ marginTop: 6, fontSize: 12, color: BRAND.textMuted }}>Menampilkan 100 item pertama. Ketik SKU atau nama untuk mencari.</div>}
     </div>
@@ -762,8 +773,12 @@ export default function Maintenance() {
     setActiveId(id);
     setActiveJob(null);
     setDetailLoading(true);
+    setItems([]);
     try {
-      const data = await api("/maintenance/" + id);
+      const [data] = await Promise.all([
+        api("/maintenance/" + id),
+        loadItemsAndLocations().catch(() => setErr("Gagal memuat stok gudang. Silakan refresh detail servis.")),
+      ]);
       setActiveJob(data.job);
 
       setAssignItemId("");
@@ -813,7 +828,10 @@ export default function Maintenance() {
   async function refreshDetail() {
     if (!activeId) return;
     try {
-      const data = await api("/maintenance/" + activeId);
+      const [data] = await Promise.all([
+        api("/maintenance/" + activeId),
+        loadItemsAndLocations().catch(() => setErr("Stok belum diperbarui. Silakan refresh detail servis.")),
+      ]);
       setActiveJob(data.job);
     } catch {
       // Background refresh failures are surfaced by the next foreground load.
@@ -884,7 +902,7 @@ export default function Maintenance() {
 
   useEffect(() => {
     load();
-    loadItemsAndLocations().catch(() => {});
+
   // Initial page bootstrap; live refresh handles subsequent updates.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2265,7 +2283,7 @@ export default function Maintenance() {
                       <option value="">Pilih lokasi stok</option>
                       {locations.map((l) => (
                         <option key={l.id} value={l.id}>
-                          {l.name}
+                          {l.name}{selectedUseItem && ` · Sisa ${Number(selectedUseItem.stocks?.find(stock => stock.locationId === l.id)?.qty ?? 0).toLocaleString("id-ID")} ${selectedUseItem.unit || "PCS"}`}
                         </option>
                       ))}
                     </Select></div> : <div className="maintenance-part-field"><label>Mobil donor</label><Select value={donorTruckId} onChange={(e) => setDonorTruckId(e.target.value)} disabled={!allowed || activeJob.status !== "OPEN" || !useItemId}>

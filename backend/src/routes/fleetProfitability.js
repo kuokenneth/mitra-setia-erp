@@ -411,3 +411,8 @@ router.put("/fixed-costs", requireRole("OWNER", "ADMIN"), async (req, res) => {
 });
 
 module.exports = router;
+
+// Shared with Mitra AI (read-only trip profitability) so both use one revenue rule.
+module.exports.allocatedRevenue = allocatedRevenue;
+module.exports.cargoLossValue = cargoLossValue;
+module.exports.revenueDocuments = revenueDocuments;

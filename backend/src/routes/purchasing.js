@@ -793,14 +793,31 @@ router.post("/retreads/create-order", async (req, res) => {
     res.status(400).json({ error: error.message || "Gagal membuat PO ban masak" });
   }
 });
+const { issueOperationalPurchase } = require("../services/operationalPurchase");
+
+async function destinationError(purpose, truckId, items) {
+  if (!["STOCK", "TRUCK", "OPERATIONAL"].includes(purpose)) return "Tujuan pembelian tidak valid";
+  if (purpose === "TRUCK") {
+    if (!truckId) return "Pilih truk tujuan";
+    if (!await prisma.truck.findUnique({ where: { id: String(truckId) }, select: { id: true } })) return "Truk tujuan tidak ditemukan";
+  }
+  if (purpose === "OPERATIONAL") {
+    if (items.some(row => !row.itemId || row.retreadUnitId || row.partRepairId || row.repairService !== undefined))
+      return "Operasional umum hanya untuk barang stok biasa";
+    const invalid = await prisma.item.findFirst({
+      where: { id: { in: items.map(row => String(row.itemId)) }, OR: [{ isSerialized: true }, { unit: "JASA" }] },
+      select: { name: true },
+    });
+    if (invalid) return `${invalid.name}: operasional umum tidak mendukung barang berseri atau jasa`;
+  }
+  return null;
+}
+
 router.post("/requests", async (req, res) => {
   const { urgency, purpose, truckId, reason, notes, items = [], submit = true, acknowledgeAvailableStock = false, damageProofUrl, damageProofFileName, damageProofMimeType, damageProofSize } = req.body;
   if (!reason || !items.length) return res.status(400).json({ error: "Alasan dan minimal satu item wajib diisi" });
-  if (!['STOCK', 'TRUCK'].includes(purpose)) return res.status(400).json({ error: "Tujuan permintaan tidak valid" });
-  if (purpose === "TRUCK" && !truckId) return res.status(400).json({ error: "Pilih truk tujuan permintaan" });
-  if (purpose === "TRUCK" && !(await prisma.truck.findUnique({ where: { id: String(truckId) }, select: { id: true } }))) {
-    return res.status(400).json({ error: "Truk tujuan tidak ditemukan" });
-  }
+  const error = await destinationError(purpose, truckId, items);
+  if (error) return res.status(400).json({ error });
   const damageProofs = (Array.isArray(req.body.damageProofs) && req.body.damageProofs.length
     ? req.body.damageProofs
     : damageProofUrl ? [{ url: damageProofUrl, fileName: damageProofFileName, mimeType: damageProofMimeType, size: damageProofSize }] : [])
@@ -863,7 +880,7 @@ router.post("/requests", async (req, res) => {
     } else {
       const requestedQty = purpose === "STOCK" ? 0 : Number(row.qty);
       if (purpose !== "STOCK" && (!Number.isFinite(requestedQty) || requestedQty <= 0)) {
-        return res.status(400).json({ error: "Jumlah kebutuhan untuk truk wajib lebih dari 0" });
+        return res.status(400).json({ error: "Jumlah kebutuhan wajib lebih dari 0" });
       }
       preparedItems.push({ itemId: row.itemId, originalQty: requestedQty, notes: row.notes });
     }
@@ -879,7 +896,7 @@ router.post("/requests", async (req, res) => {
       line.itemId = item.id;
       delete line.name;
     }
-    return tx.purchaseRequest.create({ data: { number: await nextDailyNumber(tx, "purchaseRequest", "PR"), urgency, purpose, truckId, reason, notes, damageProofUrl: primaryProof?.url || null, damageProofFileName: primaryProof?.fileName || null, damageProofMimeType: primaryProof?.mimeType || null, damageProofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, status: submit ? "WAITING_APPROVAL" : "DRAFT", createdById: req.user.id, items: { create: preparedItems }, ...(damageProofs.length ? { damageProofs: { create: damageProofs.map(proof => ({ url: proof.url, fileName: proof.fileName || null, mimeType: proof.mimeType || null, size: Number.isFinite(Number(proof.size)) ? Number(proof.size) : null })) } } : {}) }, include: { items: { include: { item: true } }, damageProofs: true } });
+    return tx.purchaseRequest.create({ data: { number: await nextDailyNumber(tx, "purchaseRequest", "PR"), urgency, purpose, truckId: purpose === "TRUCK" ? String(truckId) : null, reason, notes, damageProofUrl: primaryProof?.url || null, damageProofFileName: primaryProof?.fileName || null, damageProofMimeType: primaryProof?.mimeType || null, damageProofSize: Number.isFinite(Number(primaryProof?.size)) ? Number(primaryProof.size) : null, status: submit ? "WAITING_APPROVAL" : "DRAFT", createdById: req.user.id, items: { create: preparedItems }, ...(damageProofs.length ? { damageProofs: { create: damageProofs.map(proof => ({ url: proof.url, fileName: proof.fileName || null, mimeType: proof.mimeType || null, size: Number.isFinite(Number(proof.size)) ? Number(proof.size) : null })) } } : {}) }, include: { items: { include: { item: true } }, damageProofs: true } });
   });
   if (request.status === "WAITING_APPROVAL") {
     await notifyOwnerSafely({
@@ -906,12 +923,15 @@ router.post("/orders/direct", requireRole("OWNER"), async (req, res) => {
       deliveryAddress,
       estimatedArrival,
     } = req.body || {};
+    const { purpose = "STOCK", truckId } = req.body;
     const requestedItems = Array.isArray(items) && items.length ? items : [{ itemId, qty }];
     if (!supplierId || !requestedItems.length || requestedItems.some(row => !row.itemId)) return res.status(400).json({ error: "Barang dan supplier wajib dipilih" });
     const normalizedItems = requestedItems.map(row => ({ itemId: String(row.itemId), qty: Number(row.qty) }));
     if (normalizedItems.some(row => !Number.isFinite(row.qty) || row.qty <= 0)) return res.status(400).json({ error: "Jumlah setiap barang wajib lebih dari 0" });
     if (new Set(normalizedItems.map(row => row.itemId)).size !== normalizedItems.length) return res.status(400).json({ error: "Barang yang sama tidak boleh dimasukkan dua kali" });
 
+    const error = await destinationError(purpose, truckId, normalizedItems);
+    if (error) return res.status(400).json({ error });
     const [catalogItems, supplier] = await Promise.all([
       prisma.item.findMany({ where: { id: { in: normalizedItems.map(row => row.itemId) } } }),
       prisma.supplier.findUnique({ where: { id: String(supplierId) } }),
@@ -927,7 +947,8 @@ router.post("/orders/direct", requireRole("OWNER"), async (req, res) => {
           number: await nextDailyNumber(tx, "purchaseRequest", "PR"),
           status: "APPROVED",
           urgency: "NORMAL",
-          purpose: "STOCK",
+          purpose,
+          truckId: purpose === "TRUCK" ? String(truckId) : null,
           reason: String(reason || `Pembelian langsung ${orderItems.map(row => row.item.name).join(", ")}`).trim(),
           notes: notes ? String(notes).trim() : null,
           createdById: req.user.id,
@@ -1050,8 +1071,8 @@ router.post("/orders/bulk", async (req, res) => {
       });
       return { request, items };
     });
-    const routingKeys = new Set(prepared.map(({ request }) => request.directUse || request.purpose === "MAINTENANCE_STOCK_REQUEST" ? `MAINTENANCE:${request.maintenanceId || ""}` : request.purpose === "TRUCK" ? `TRUCK:${request.truckId || ""}` : "STOCK"));
-    if (routingKeys.size > 1) throw new Error("Permintaan dengan tujuan stok, mobil, atau pekerjaan bengkel yang berbeda tidak dapat digabung dalam satu PO");
+    const routingKeys = new Set(prepared.map(({ request }) => request.directUse || request.purpose === "MAINTENANCE_STOCK_REQUEST" ? `MAINTENANCE:${request.maintenanceId || ""}` : request.purpose === "TRUCK" ? `TRUCK:${request.truckId || ""}` : request.purpose === "OPERATIONAL" ? "OPERATIONAL" : "STOCK"));
+    if (routingKeys.size > 1) throw new Error("Permintaan dengan tujuan stok, operasional, mobil, atau pekerjaan bengkel yang berbeda tidak dapat digabung dalam satu PO");
     const created = await prisma.$transaction(async tx => {
       const order = await tx.purchaseOrder.create({
         data: {
@@ -1149,6 +1170,7 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
     // Service requests marked for direct use still enter the receiving location
     // first, then leave it immediately for the linked truck. This preserves the
     // auditable IN -> OUT stock trail without leaving artificial warehouse stock.
+    const operational = !bossPurchase && po.request?.purpose === "OPERATIONAL";
     const isDirectServiceRequest = Boolean(po.request?.directUse || po.request?.purpose === "MAINTENANCE_STOCK_REQUEST");
     if (isDirectServiceRequest && po.request?.maintenance?.status !== "OPEN") throw new Error("Servis tujuan sudah tidak terbuka; barang tidak dapat langsung dipakai ke mobil");
     const directMaintenance = isDirectServiceRequest ? po.request.maintenance : null;
@@ -1172,6 +1194,8 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);
       if (!poi || !Number.isFinite(qty) || qty <= 0 || poi.receivedQty + qty > poi.qty) throw new Error("Jumlah penerimaan melebihi sisa PO");
+      if (operational && (poi.item.isSerialized || poi.item.unit === "JASA" || poi.tireRetreadId || poi.partRepairId))
+        throw new Error("Operasional umum hanya untuk barang stok tanpa nomor seri");
       const fixedRetreadPrice = poi.tireRetreadId && isPersaudaraan(po.supplier);
       const totalAmount = fixedRetreadPrice || row.totalAmount == null || row.totalAmount === "" ? null : Number(row.totalAmount);
       if (totalAmount != null && (!Number.isInteger(totalAmount) || totalAmount < 1 || totalAmount > 2147483647)) throw new Error(`${poi.item.name}: total penerimaan harus dalam rupiah bulat dan lebih dari Rp0`);
@@ -1274,7 +1298,9 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
         }
       }
       await tx.purchaseOrderItem.update({ where: { id: poi.id }, data: { receivedQty: { increment: qty }, unitPrice: stockUnitPrice } });
-      if (directToTruck) {
+      if (operational) {
+        await issueOperationalPurchase(tx, { batch, receipt: rec, poNumber: po.number, userId, totalCost: stockCost });
+      } else if (directToTruck) {
         await tx.inventoryStock.update({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, data: { qty: { decrement: qty } } });
         await tx.inventoryBatch.update({ where: { id: batch.id }, data: { remainingQty: { decrement: qty } } });
         if (!poi.item.isSerialized) {

@@ -32,6 +32,9 @@ function auditTrail(req, res, next) {
   // High-frequency GPS payloads are stored in GpsEvent and must not duplicate
   // into the general user audit log.
   if (req.originalUrl.split("?")[0] === "/integrations/golacak/events") return next();
+  // Mitra AI chat traffic is stored in its own tables (AiMessage/AiToolLog);
+  // only its settings changes belong in the audit trail.
+  if (req.originalUrl.startsWith("/ai/") && !req.originalUrl.startsWith("/ai/settings")) return next();
 
   res.on("finish", () => {
     if (res.statusCode >= 400) return;

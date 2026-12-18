@@ -1,3 +1,4 @@
+import { LuSparkles } from "react-icons/lu";
 import { FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiImage, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
 
 /**
@@ -5,7 +6,7 @@ import { FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign
  * AppLayout (OWNER/ADMIN, STAFF, SPAREPART_ADMIN, DRIVER) — only labels and
  * grouping are presented in the new design.
  */
-export function buildNavigation(role, access) {
+export function buildNavigation(role, access, mitra) {
   const isOwnerAdmin = role === "OWNER" || role === "ADMIN";
   const isStaff = role === "STAFF";
   const canManageDrivers = isOwnerAdmin || isStaff;
@@ -20,6 +21,7 @@ export function buildNavigation(role, access) {
   if (role === "SPAREPART_ADMIN") return [{ label: "Bengkel & Pembelian", icon: FiTool, items: workshop }];
   const groups = [
     { to: "/dashboard", label: "Dashboard", icon: FiBarChart2 },
+    ...(mitra?.allowed ? [{ to: "/mitra-ai", label: "Mitra AI", icon: LuSparkles }] : []),
     { label: "Operasional", icon: FiTruck, items: [
       { to: "/trucks", label: "Armada", icon: FiTruck },
       { to: "/fleet-map", label: "Peta Armada", icon: FiMap },
@@ -40,6 +42,7 @@ export function buildNavigation(role, access) {
       ...(isOwnerAdmin ? [{ to: "/users", label: "Pengguna", icon: FiUser }] : []),
       ...(canManageDrivers ? [{ to: "/drivers/new", label: "Tambah Pengemudi", icon: FiUserPlus }] : []),
       ...(role === "OWNER" ? [{ to: "/audit-trail", label: "Audit Trail", icon: FiShield }] : []),
+      ...(role === "OWNER" && mitra?.canManage ? [{ to: "/mitra-ai/settings", label: "Pengaturan Mitra AI", icon: LuSparkles }] : []),
     ] },
   ];
   const visible = (item) => !access?.allowedPages || access.allowedPages.includes(item.to);
@@ -61,6 +64,7 @@ const DETAIL_ROUTES = [
   [/^\/orders\/new$/, ["Operasional", { label: "Pesanan", to: "/orders" }, "Pesanan Baru"]],
   [/^\/orders\/[^/]+$/, ["Operasional", { label: "Pesanan", to: "/orders" }, "Detail Pesanan"]],
   [/^\/trips\/[^/]+$/, ["Operasional", { label: "Perjalanan", to: "/trips" }, "Detail Perjalanan"]],
+  [/^\/mitra-ai\/settings$/, ["Administrasi", { label: "Mitra AI", to: "/mitra-ai" }, "Pengaturan Mitra AI"]],
   [/^\/profile$/, ["Akun", "Profil Saya"]],
   [/^\/driver(\/jobs)?$/, ["Pengemudi", "Tugas Saya"]],
 ];

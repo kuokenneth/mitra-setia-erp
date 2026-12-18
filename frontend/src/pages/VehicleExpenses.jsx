@@ -5,6 +5,7 @@ import { api, API_BASE, getAccessToken, openPrintDocument } from "../api";
 import { openProtectedFile } from "../components/ProtectedFile";
 import { Button, Modal, SelectField } from "../ui";
 import "./VehicleExpenses.css";
+import { useMitraPageContext } from "../mitra/mitraContext";
 
 const route = "/expenses/vehicle";
 const statusLabels = { SUBMITTED: "Diajukan", PAID: "Dibayar", APPROVED: "Disetujui" };
@@ -150,6 +151,7 @@ export default function VehicleExpenses() {
   const [exporting, setExporting] = useState("");
   const [detail, setDetail] = useState(null);
   const [optionsAttempt, retryOptions] = useState(0);
+  useMitraPageContext({ filters: { ...(truckId ? { truckId } : {}), view, ...(category ? { category } : {}) }, dateRange: /^\d{4}-\d{2}$/.test(period) ? { month: period } : {} });
   const [reportAttempt, retryReport] = useState(0);
   const activeView = options?.views.find(item => item.id === view);
   const label = categoryId => activeView?.categories.find(item => item.value === categoryId)?.label || categoryId;

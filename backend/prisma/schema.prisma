@@ -276,6 +276,7 @@ model User {
   tripActionsAssigned              TripOperationalAction[]     @relation("TripActionAssignedTo")
   truckManualRevenuesCreated       TruckManualRevenue[]        @relation("TruckManualRevenueCreatedBy")
   expenseReturnsCreated            ExpenseReturn[]             @relation("ExpenseReturnCreatedBy")
+  aiConversations                  AiConversation[]            @relation("AiConversationUser")
 }
 
 model AuditLog {
@@ -2024,4 +2025,87 @@ model PurchaseReturnItem {
   stockUnitIds Json
   billAdjustments Json
   @@index([receiptItemId])
+}
+
+////////////////////////////////////////////////////
+// MITRA AI (read-only ERP assistant)
+////////////////////////////////////////////////////
+model AiConversation {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation("AiConversationUser", fields: [userId], references: [id], onDelete: Cascade)
+  title        String      @default("Percakapan baru")
+  // Rolling summary of older turns so follow-ups keep context without
+  // re-sending the full history to the AI provider.
+  summary      String?
+  // Entities discussed so far (truck, order, trip, ...) for follow-up questions.
+  entityRefs   Json?
+  model        String?
+  inputTokens  Int         @default(0)
+  outputTokens Int         @default(0)
+  messages     AiMessage[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String // USER | ASSISTANT
+  content        String
+  visuals        Json?
+  sources        Json?
+  toolCalls      Json?
+  pageContext    Json?
+  entityRefs     Json?
+  status         String         @default("COMPLETE") // COMPLETE | ERROR | STOPPED
+  model          String?
+  inputTokens    Int            @default(0)
+  outputTokens   Int            @default(0)
+  costMicroUsd   Int            @default(0)
+  latencyMs      Int?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([createdAt])
+}
+
+model AiSetting {
+  id                    String     @id @default("default")
+  enabled               Boolean    @default(true)
+  model                 String     @default("gpt-6.2-sol")
+  allowedRoles          UserRole[] @default([OWNER])
+  dailyRequestLimit     Int        @default(200)
+  monthlyRequestLimit   Int        @default(3000)
+  monthlyTokenLimit     Int        @default(5000000)
+  maxOutputTokens       Int        @default(1600)
+  requestTimeoutSec     Int        @default(60)
+  inputPricePerMTokUsd  Float      @default(2)
+  outputPricePerMTokUsd Float      @default(10)
+  usdToIdr              Int        @default(16500)
+  updatedById           String?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model AiToolLog {
+  id             String   @id @default(cuid())
+  userId         String?
+  conversationId String?
+  messageId      String?
+  kind           String // TOOL | ERROR
+  toolName       String?
+  args           Json?
+  resultSummary  String?
+  ok             Boolean  @default(true)
+  error          String?
+  durationMs     Int?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([kind])
 }

@@ -137,7 +137,7 @@ const STATUS_STEPS = [
   { value: "PLANNED", label: "Direncanakan", icon: FiClock },
   { value: "DISPATCHED", label: "Berangkat", icon: FiTruck },
   { value: "ARRIVED", label: "Tunggu bukti timbangan", icon: FiMapPin },
-  { value: "COMPLETED", label: "Selesai", icon: FiFlag },
+  { value: "COMPLETED", label: "Selesaikan Trip", icon: FiFlag },
 ];
 
 const DELIVERY_PHASES = [
@@ -412,6 +412,11 @@ export default function TripDetail() {
     ? `template-faktur-muatan-${templatePlate}.xlsx`
     : "template-faktur-muatan.xlsx";
   const activeMaterialStop = (trip?.materialInvoices || []).find((invoice) => invoice.destinationLocationId && !invoice.destinationCompletedAt);
+  const pendingStops = [
+    ...(trip?.orderAllocations || []).filter(a => a.order?.cargoCategory !== "MATERIAL"),
+    ...(trip?.materialInvoices || []).filter(i => i.destinationLocationId),
+  ].filter(stop => !stop.destinationCompletedAt);
+  const hasNextStop = pendingStops.length > 1 && pendingStops.some(stop => !stop.destinationArrivedAt);
   const activeDestinationArrived = Boolean(activeOrderStop?.destinationArrivedAt || activeMaterialStop?.destinationArrivedAt);
   const canMarkDestinationArrival = currentStatus === "DISPATCHED" && !activeDestinationArrived;
   const plannedWeight = trip?.purpose === "SINGLE_TRIP" && trip?.cargoCategorySnap === "MATERIAL" ? null : trip?.qtyPlanned == null ? null : Number(trip.qtyPlanned);
@@ -843,7 +848,7 @@ export default function TripDetail() {
                       {["OWNER", "STAFF"].includes(role) && ((currentStatus === "PLANNED" && currentPhase === "PLANNED") || (currentStatus === "DISPATCHED" && currentPhase === "TO_PICKUP")) && <button type="button" style={{ ...btnGhost, height: 34, display: "inline-flex", alignItems: "center", gap: 7, borderColor: "#b8c0cc", background: "#FFFFFF", color: "#11804c", boxShadow: "none", fontSize: 11 }} onClick={arriveAtPickupManually} disabled={saving}><FiMapPin size={14}/> Tiba & proses muat</button>}
                       {role === "OWNER" && currentStatus === "DISPATCHED" && ["TO_PICKUP", "AT_PICKUP"].includes(currentPhase) && <button type="button" style={{ ...btnGhost, height: 34, display: "inline-flex", alignItems: "center", gap: 7, borderColor: "#44e69a", background: "#ecf0f5", color: "#107345", boxShadow: "none", fontSize: 11 }} onClick={startDeliveryManually} disabled={saving}><FiTruck size={14}/> Langsung mengantar muatan</button>}
                       {(canWrite || isDriver) && canMarkDestinationArrival && <button type="button" style={{ ...btnGhost, height: 34, display: "inline-flex", alignItems: "center", gap: 7, borderColor: "#44e69a", background: "#ecf0f5", color: "#107345", boxShadow: "none", fontSize: 11 }} onClick={arriveAtDestinationManually} disabled={saving}><FiMapPin size={14}/> Tiba di tujuan</button>}
-                      {currentStatus === "DISPATCHED" && currentPhase === "TO_DESTINATION" && activeDestinationArrived && <span style={{ padding: "8px 11px", borderRadius: 8, background: "#ecf0f5", color: "#107345", fontSize: 11, fontWeight: 700 }}>Tujuan aktif sudah tiba · menunggu selesai bongkar</span>}
+                      {currentStatus === "DISPATCHED" && currentPhase === "TO_DESTINATION" && activeDestinationArrived && <span style={{ padding: "8px 11px", borderRadius: 8, background: "#ecf0f5", color: "#107345", fontSize: 11, fontWeight: 700 }}>Tujuan aktif sudah tiba</span>}
                     </div>
                   </div>
                   {currentPhase === "SERVICE_AT_BASE" && <div style={{ marginBottom: 12, padding: "11px 12px", borderRadius: 9, background: "#FFF4E8", border: "1px solid #F2D6B5", color: "#9A541B", fontSize: 12 }}><strong>Kendaraan kembali ke base dan memerlukan tindakan.</strong><span style={{ display: "block", marginTop: 3 }}>Periksa penyebabnya, misalnya servis darurat, menunggu uang jalan, dokumen, atau instruksi. Trip, muatan, dan tujuan tetap sama; perjalanan otomatis berlanjut ketika kendaraan keluar dari radius base.</span></div>}
@@ -863,11 +868,11 @@ export default function TripDetail() {
                 {STATUS_STEPS.map((step, index) => (
                   <StatusStep
                     key={step.value}
-                    step={step}
+                    step={step.value === "COMPLETED" && currentStatus === "COMPLETED" ? { ...step, label: "Selesai" } : step}
                     index={index}
                     currentIndex={currentStepIndex}
                     currentStatus={currentStatus}
-                    enabled={step.value === "COMPLETED" && currentStatus === "ARRIVED" && allowedNextStatuses.includes(step.value)}
+                    enabled={step.value === "COMPLETED" && currentStatus === "ARRIVED" && !hasNextStop && allowedNextStatuses.includes(step.value)}
                     saving={saving}
                     onClick={setStatus}
                   />
@@ -944,7 +949,7 @@ export default function TripDetail() {
               {(trip.orderAllocations || []).map((allocation) => <article className={`trip-allocation-row ${allocation.destinationCompletedAt ? "completed" : ""}`} key={allocation.id}>
                 <b>{allocation.stopSequence || 1}</b>
                 <div><strong>{allocation.order?.orderNo}</strong><span> · DO {allocation.order?.deliveryOrderNo || "-"} · {allocation.order?.customer?.name || allocation.order?.customerName || "Tanpa customer"}</span><small>{allocation.order?.cargoName || "Muatan"} · tujuan {allocation.order?.destinationLocation?.name || allocation.order?.toText || "-"}{allocation.isPrimary ? " · order utama" : " · order tambahan"}</small></div>
-                <div className="trip-allocation-value"><strong>{allocation.plannedWeightKg ? `${Number(allocation.plannedWeightKg).toLocaleString("id-ID")} kg` : "Muatan belum dicatat"}</strong>{allocation.sackCount ? <span>{Number(allocation.sackCount).toLocaleString("id-ID")} sak × {Number(allocation.kgPerSack).toLocaleString("id-ID")} kg</span> : null}{allocation.order?.cargoCategory === "MATERIAL" ? <span>Mengikuti Faktur Muatan</span> : allocation.destinationCompletedAt ? <span className="completed">Selesai</span> : allocation.destinationArrivedAt ? <button type="button" disabled={saving} onClick={() => completeOrderStop(allocation.id)}>Selesai bongkar</button> : <span>Menunggu tiba</span>}</div>
+                <div className="trip-allocation-value"><strong>{allocation.plannedWeightKg ? `${Number(allocation.plannedWeightKg).toLocaleString("id-ID")} kg` : "Muatan belum dicatat"}</strong>{allocation.sackCount ? <span>{Number(allocation.sackCount).toLocaleString("id-ID")} sak × {Number(allocation.kgPerSack).toLocaleString("id-ID")} kg</span> : null}{allocation.order?.cargoCategory === "MATERIAL" ? <span>Mengikuti Faktur Muatan</span> : allocation.destinationCompletedAt ? <span className="completed">Selesai</span> : allocation.destinationArrivedAt ? hasNextStop || currentStatus !== "ARRIVED" ? <button type="button" disabled={saving} onClick={() => completeOrderStop(allocation.id)}>Lanjut ke tujuan berikutnya</button> : <button type="button" disabled={saving || !allowedNextStatuses.includes("COMPLETED")} onClick={() => setStatus("COMPLETED")}>Selesaikan Trip</button> : <span>Menunggu tiba</span>}</div>
               </article>)}
             </div>
           </section>}
@@ -961,7 +966,7 @@ export default function TripDetail() {
               {!(trip.materialInvoices || []).length && <div className="trip-material-destination-empty"><FiPackage/><strong>Belum ada Faktur Muatan</strong><span>Tambahkan material dan customer yang ditagih.</span></div>}
               {(trip.materialInvoices || []).map((invoice) => {
                 const invoiceLines = invoice.lines?.length ? invoice.lines : [{ itemName: invoice.materialName, qty: invoice.qty, unit: invoice.unit }];
-                return <article key={invoice.id}><b>{invoice.stopSequence || 1}</b><div><strong>{invoice.destinationLocation?.name || "Material tanpa tujuan bongkar"}</strong><small>{invoice.billingCustomerName || "Customer material"}</small><div className="trip-material-line-summary">{invoiceLines.map((line) => <span key={line.id || `${line.itemName}-${line.unit}`}><em>{line.itemName}{line.poNumber && ` · PO ${line.poNumber}`}{line.grnNumber && ` · GRN ${line.grnNumber}`}</em><b>{Number(line.qty || 0).toLocaleString("id-ID")} {line.unit || ""}{line.sharedWeight ? " · Berat gabungan" : Number(line.totalKg) > 0 && ` · ${Number(line.totalKg).toLocaleString("id-ID")} kg`}</b></span>)}</div></div><div className="trip-material-destination-status">{invoice.destinationCompletedAt ? <strong>Selesai</strong> : invoice.destinationArrivedAt ? <button type="button" disabled={saving} onClick={() => completeMaterialStop(invoice.id)}>Selesai bongkar</button> : invoice.destinationLocationId ? <span>Menunggu tiba</span> : null}</div></article>;
+                return <article key={invoice.id}><b>{invoice.stopSequence || 1}</b><div><strong>{invoice.destinationLocation?.name || "Material tanpa tujuan bongkar"}</strong><small>{invoice.billingCustomerName || "Customer material"}</small><div className="trip-material-line-summary">{invoiceLines.map((line) => <span key={line.id || `${line.itemName}-${line.unit}`}><em>{line.itemName}{line.poNumber && ` · PO ${line.poNumber}`}{line.grnNumber && ` · GRN ${line.grnNumber}`}</em><b>{Number(line.qty || 0).toLocaleString("id-ID")} {line.unit || ""}{line.sharedWeight ? " · Berat gabungan" : Number(line.totalKg) > 0 && ` · ${Number(line.totalKg).toLocaleString("id-ID")} kg`}</b></span>)}</div></div><div className="trip-material-destination-status">{invoice.destinationCompletedAt ? <strong>Selesai</strong> : invoice.destinationArrivedAt ? hasNextStop || currentStatus !== "ARRIVED" ? <button type="button" disabled={saving} onClick={() => completeMaterialStop(invoice.id)}>Lanjut ke tujuan berikutnya</button> : <button type="button" disabled={saving || !allowedNextStatuses.includes("COMPLETED")} onClick={() => setStatus("COMPLETED")}>Selesaikan Trip</button> : invoice.destinationLocationId ? <span>Menunggu tiba</span> : null}</div></article>;
               })}
             </div>
           </section>}

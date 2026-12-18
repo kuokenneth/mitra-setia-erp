@@ -9,6 +9,9 @@ import usePopupEnvironment from "../ui/usePopupEnvironment";
 import { breadcrumbsFor, buildBottomNav, buildNavigation } from "./navigation";
 import "../liveUpdates.css";
 import "../tabletResponsive.css";
+import MitraProvider from "../mitra/MitraProvider";
+import MitraFloating from "../mitra/MitraFloating";
+import { useMitra } from "../mitra/mitraContext";
 import "./AppLayout.css";
 
 const isActivePath = (pathname, to) => pathname === to || pathname.startsWith(`${to}/`);
@@ -76,13 +79,20 @@ function UserMenu({ user, roleLabel, onLogout }) {
 }
 
 export default function AppLayout() {
+  return <MitraProvider><AppShell /></MitraProvider>;
+}
+
+function AppShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const role = user?.role || "UNKNOWN";
   const roleLabel = role.replaceAll("_", " ");
-  const groups = useMemo(() => buildNavigation(role, user), [role, user]);
+  const { access: mitraAccess } = useMitra();
+  const mitraAllowed = Boolean(mitraAccess.allowed);
+  const mitraManage = Boolean(mitraAccess.canManage);
+  const groups = useMemo(() => buildNavigation(role, user, { allowed: mitraAllowed, canManage: mitraManage }), [role, user, mitraAllowed, mitraManage]);
   const bottomNav = useMemo(() => buildBottomNav(role, user), [role, user]);
   const crumbs = useMemo(() => breadcrumbsFor(location.pathname, groups), [location.pathname, groups]);
   const pageLabel = crumbs.length ? crumbs[crumbs.length - 1].label : "Mitra Setia ERP";
@@ -139,6 +149,8 @@ export default function AppLayout() {
             <button type="button" className={`erp-tab${!bottomActive || drawerOpen ? " is-active" : ""}`} onClick={() => setDrawerOpen(true)} aria-label="Menu lengkap"><FiMoreHorizontal aria-hidden="true" /><span>Menu</span></button>
           </nav>
         )}
+
+        <MitraFloating />
 
         {drawerOpen && (
           <div className="erp-drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setDrawerOpen(false)} data-testid="mobile-drawer-overlay">

@@ -1,5 +1,6 @@
 // backend/src/routes/orders.js
 const express = require("express");
+const { computeOrderProgress } = require("../utils/orderProgress");
 const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
@@ -142,30 +143,8 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
 
     // ✅ compute qtyTripped + qtyRemaining
     const items = orders.map((o) => {
-      const total = typeof o.qty === "number" ? o.qty : null;
-      const shipmentTrips = o.tripAllocations?.length
-        ? o.tripAllocations.map((allocation) => ({ status: allocation.trip.status, qtyPlanned: allocation.qtyPlanned, qtyActual: allocation.qtyActual }))
-        : (o.trips || []);
-
-      // count how much has been "used" by trips
-      // Rule:
-      // - ignore CANCELLED trips
-      // Sisa order mengikuti qty yang sudah dialokasikan ke trip. Berat aktual
-      // tiba dipakai untuk mencatat kehilangan, bukan membuka kembali sisa order.
-      const tripped = shipmentTrips
-        .filter((t) => t.status !== "CANCELLED")
-        .reduce((sum, t) => sum + (typeof t.qtyPlanned === "number" ? t.qtyPlanned : 0), 0);
-      const delivered = shipmentTrips
-        .filter((t) => t.status === "COMPLETED")
-        .reduce((sum, t) => sum + (typeof t.qtyActual === "number" ? t.qtyActual : (typeof t.qtyPlanned === "number" ? t.qtyPlanned : 0)), 0);
-      const inProgress = shipmentTrips
-        .filter((t) => !["COMPLETED", "CANCELLED"].includes(t.status))
-        .reduce((sum, t) => sum + (typeof t.qtyPlanned === "number" ? t.qtyPlanned : 0), 0);
-      const cargoLoss = shipmentTrips
-        .filter((t) => t.status === "COMPLETED")
-        .reduce((sum, t) => sum + Math.max(0, Number(t.qtyPlanned || 0) - Number(t.qtyActual ?? t.qtyPlanned ?? 0)), 0);
-
-      const remaining = total == null ? null : Math.max(0, total - tripped);
+      // Shared with Mitra AI so both report the same figures (utils/orderProgress.js).
+      const { tripped, remaining, delivered, inProgress, cargoLoss } = computeOrderProgress(o);
 
       // remove trips payload from list (optional)
       const { trips, tripAllocations, invoices, materialInvoices, ...rest } = o;

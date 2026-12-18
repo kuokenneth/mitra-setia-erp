@@ -1,3 +1,4 @@
+const { canFinishStops } = require("../utils/tripCompletion");
 // backend/src/routes/trips.js
 const express = require("express");
 const { prisma } = require("../prisma");
@@ -1206,7 +1207,7 @@ router.post("/:id/arrive-destination", authRequired, async (req, res) => {
 
     const activeOrderStop = trip.orderAllocations[0] || null;
     const activeMaterialStop = trip.materialInvoices[0] || null;
-    if (activeOrderStop?.destinationArrivedAt || activeMaterialStop?.destinationArrivedAt) throw new Error("Tujuan aktif sudah ditandai tiba. Selesaikan bongkar terlebih dahulu");
+    if (activeOrderStop?.destinationArrivedAt || activeMaterialStop?.destinationArrivedAt) throw new Error("Tujuan aktif sudah ditandai tiba. Lanjutkan ke tujuan berikutnya atau selesaikan trip");
 
     const destinationName = activeOrderStop?.order?.destinationLocation?.name || activeOrderStop?.order?.toText || activeMaterialStop?.destinationLocation?.name || trip.toText || "tujuan";
     const saved = await prisma.$transaction(async (tx) => {
@@ -1254,7 +1255,7 @@ router.patch("/:id/status", authRequired, async (req, res) => {
         include: {
           order: { select: { id: true, cargoCategory: true } },
           orderAllocations: { include: { order: { select: { cargoCategory: true } } } },
-          materialInvoices: { select: { id: true, destinationLocationId: true, destinationCompletedAt: true, lines: { select: { qty: true, unit: true, totalKg: true, sharedWeight: true } } } },
+          materialInvoices: { select: { id: true, destinationLocationId: true, destinationArrivedAt: true, destinationCompletedAt: true, lines: { select: { qty: true, unit: true, totalKg: true, sharedWeight: true } } } },
           truck: { select: { id: true, plateNumber: true, currentLocation: true } },
           driverUser: { select: { id: true, name: true } },
         },
@@ -1263,8 +1264,8 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       const ownerOverride = forceComplete && nextStatus === "COMPLETED" && req.user?.role === "OWNER";
       if (forceComplete && !ownerOverride) throw new Error("Penyelesaian langsung hanya tersedia untuk OWNER");
       if (nextStatus === "COMPLETED" && ["COMPLETED", "CANCELLED"].includes(trip.status)) throw new Error("Trip yang sudah ditutup tidak dapat diselesaikan ulang");
-      if (!ownerOverride && nextStatus === "COMPLETED" && trip.orderAllocations.some((allocation) => allocation.order?.cargoCategory !== "MATERIAL" && !allocation.destinationCompletedAt)) {
-        throw new Error("Selesaikan bongkar seluruh order sebelum menutup trip");
+      if (!ownerOverride && nextStatus === "COMPLETED" && !canFinishStops(trip)) {
+        throw new Error("Trip belum tiba di semua tujuan");
       }
 
       const writer = canWrite(req.user);
@@ -1354,9 +1355,13 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       await updateTruckOperationalState(tx, trip, nextStatus, completedAt ? new Date() : ts);
 
       if (nextStatus === "COMPLETED" && !ownerOverride) {
-        // Manual material invoices without a separate unloading stop finish with the trip.
+        // Close the final stop in the same transaction as weight and completion time.
+        await tx.tripOrderAllocation.updateMany({
+          where: { tripId: trip.id, destinationCompletedAt: null },
+          data: { destinationCompletedAt: ts },
+        });
         await tx.materialInvoice.updateMany({
-          where: { tripId: trip.id, destinationLocationId: null, destinationCompletedAt: null },
+          where: { tripId: trip.id, destinationCompletedAt: null },
           data: { destinationCompletedAt: ts },
         });
       }
