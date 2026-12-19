@@ -1791,8 +1791,8 @@ model ExpenseReturn {
   reason        String
   notes         String?
 
-  truckId String
-  truck   Truck  @relation(fields: [truckId], references: [id], onDelete: Restrict)
+  truckId String?
+  truck   Truck? @relation(fields: [truckId], references: [id], onDelete: Restrict)
 
   createdById String?
   createdBy   User?   @relation("ExpenseReturnCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)

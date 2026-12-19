@@ -1170,7 +1170,7 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
     // Service requests marked for direct use still enter the receiving location
     // first, then leave it immediately for the linked truck. This preserves the
     // auditable IN -> OUT stock trail without leaving artificial warehouse stock.
-    const operational = !bossPurchase && po.request?.purpose === "OPERATIONAL";
+    const operational = po.request?.purpose === "OPERATIONAL";
     const isDirectServiceRequest = Boolean(po.request?.directUse || po.request?.purpose === "MAINTENANCE_STOCK_REQUEST");
     if (isDirectServiceRequest && po.request?.maintenance?.status !== "OPEN") throw new Error("Servis tujuan sudah tidak terbuka; barang tidak dapat langsung dipakai ke mobil");
     const directMaintenance = isDirectServiceRequest ? po.request.maintenance : null;
@@ -1422,6 +1422,10 @@ router.patch("/boss-purchases/:id/review", requireRole("OWNER"), async (req, res
 
       const entry = await tx.bossPurchaseReceipt.findUniqueOrThrow({ where: { id: req.params.id } });
       const { supplierId, locationId, deliveryNote, receivedDate, notes, proof, items } = entry.payload;
+      const operational = items.some(line => line.purpose === "OPERATIONAL");
+      if (operational && !items.every(line => line.purpose === "OPERATIONAL" && line.kind === "GOODS" && !line.truckId)) {
+        throw new Error("Pesanan operasional umum harus berisi barang operasional umum saja");
+      }
       splitBossServices(items, req.body.targetIndexes);
       // Link by line, since one SKU can go to several trucks on the same PO.
       for (const line of items) {
@@ -1438,10 +1442,10 @@ router.patch("/boss-purchases/:id/review", requireRole("OWNER"), async (req, res
       }
       const request = await tx.purchaseRequest.create({ data: {
         number: await nextDailyNumber(tx, "purchaseRequest", "PR"),
-        status: "APPROVED", purpose: "STOCK", reason: `Pesanan Bos · ${deliveryNote}`, notes,
+        status: "APPROVED", purpose: operational ? "OPERATIONAL" : "STOCK", reason: `Pesanan Bos · ${deliveryNote}`, notes,
         createdById: entry.createdById, approvedById: req.user.id, approvedAt: new Date(),
         items: { create: items.map(line => ({ id: line.requestItemId, itemId: line.itemId, originalQty: line.qty, approvedQty: line.qty,
-          notes: line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum") })) },
+          notes: operational ? "Operasional umum" : line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum") })) },
       } });
       const order = await tx.purchaseOrder.create({ data: {
         number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId: request.id, supplierId,

@@ -10,7 +10,7 @@ import { confirmDialog } from "../ui/dialogService";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 const money = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-const destination = line => line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum");
+const destination = line => line.purpose === "OPERATIONAL" ? "Operasional umum" : line.shared ? "Dibagi ke barang" : line.plateNumber || (line.kind === "SERVICE" ? "Biaya umum" : "Persediaan umum");
 const newLine = (kind = "GOODS") => ({ kind, shared: kind === "SERVICE", serviceName: "", truckId: "", key: crypto.randomUUID(), itemId: "", itemQuery: "", qty: kind === "SERVICE" ? "1" : "", unitPrice: "", discount: "", serials: "" });
 const lineTotal = (qty, price, discountBps) => {
   const gross = Math.round(Number(qty) * Number(price));

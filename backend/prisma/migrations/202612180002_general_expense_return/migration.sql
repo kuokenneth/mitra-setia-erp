@@ -1,0 +1,1 @@
+ALTER TABLE "ExpenseReturn" ALTER COLUMN "truckId" DROP NOT NULL;
