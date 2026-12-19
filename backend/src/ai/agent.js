@@ -1,7 +1,7 @@
 // One Mitra AI turn: model ↔ tools loop with streaming. Pure orchestration —
 // persistence and HTTP live in routes/ai.js so this can be tested in isolation.
 const { toolsFor, runTool } = require("./registry");
-const { instructions } = require("./prompt");
+const { STATIC_INSTRUCTIONS, contextNote } = require("./prompt");
 const { streamTurn } = require("./openai");
 const { stamp } = require("./time");
 
@@ -13,7 +13,7 @@ const TOOL_LABELS = {
   searchOrders: "Mencari pesanan", getOrderProgress: "Menghitung progres pesanan", searchTrips: "Mencari perjalanan", getTripDetails: "Mengambil detail & biaya trip",
   searchTrucks: "Mengecek armada", getTruckOverview: "Mengecek mobil", getTruckExpenses: "Menghitung pengeluaran mobil", getTruckMaintenanceHistory: "Membaca riwayat servis",
   compareFleetCosts: "Membandingkan biaya armada", getDriverPerformance: "Menganalisis kinerja supir", searchInventoryItems: "Mengecek stok", getInventoryMovements: "Membaca pergerakan stok",
-  getSparePartUsage: "Menghitung pemakaian sparepart", getRestockRecommendations: "Menghitung saran beli ulang", getExpenseSummary: "Merangkum pengeluaran", findExpensesByAmount: "Mencari pengeluaran berdasarkan nominal", compareExpenses: "Membandingkan pengeluaran",
+  getSparePartUsage: "Menghitung pemakaian sparepart", getRestockRecommendations: "Menghitung saran beli ulang", getExpenseSummary: "Merangkum pengeluaran", findExpensesByAmount: "Mencari pengeluaran berdasarkan nominal", findAnomalies: "Memeriksa kejanggalan", compareExpenses: "Membandingkan pengeluaran",
   getSupplierPayables: "Menghitung utang pemasok", getCustomerReceivables: "Menghitung piutang", getRevenueSummary: "Merangkum pendapatan", getPurchaseOrders: "Mengecek purchase order",
   getSparePartPriceHistory: "Membaca riwayat harga", getOperationalSummary: "Merangkum operasional", queryRecords: "Menjalankan kueri data",
 };
@@ -21,6 +21,15 @@ const TOOL_LABELS = {
 const MARKER = /\[\[visual:(v\d+)\]\]/g;
 
 /** Keep only visuals the answer places; fall back to one when none are placed. */
+const SUGGEST = /\[\[saran:([\s\S]*?)\]\]/g;
+/** Pull the model's follow-up suggestions out of the answer text (kept as one clean trailing line). */
+function splitSuggestions(content) {
+  const found = [...String(content || "").matchAll(SUGGEST)];
+  const last = found.at(-1);
+  const suggestions = last ? last[1].split("|").map((x) => x.replace(/[[\]\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)).filter(Boolean).slice(0, 3) : [];
+  return { body: String(content || "").replace(SUGGEST, "").replace(/\s+$/, ""), suggestions };
+}
+
 function selectVisuals(content, visuals) {
   const ids = [...content.matchAll(MARKER)].map((m) => m[1]);
   const placed = ids.filter((id, i) => ids.indexOf(id) === i).map((id) => visuals.find((v) => v.id === id)).filter(Boolean).slice(0, 4);
@@ -38,13 +47,15 @@ async function runAgent(p) {
   const now = p.now || new Date();
   const turn = { visualSeq: 0, visuals: [], sources: [], entities: [] };
   const tools = toolsFor(p.user);
-  const sys = instructions({ user: p.user, now, pageSummary: p.pageSummary, entities: p.entities, summary: p.summary });
+  // Stable prefix first (tools + fixed instructions + earlier messages) so the
+  // provider's prompt cache can reuse it; per-request context goes last.
   const input = [
-    ...(p.history || []).map((m) => ({ role: m.role === "USER" ? "user" : "assistant", content: String(m.content || "").slice(0, 2400) })),
+    ...(p.history || []).map((m) => ({ role: m.role === "USER" ? "user" : "assistant", content: String(m.content || "").replace(SUGGEST, "").slice(0, m.role === "USER" ? 1000 : 1500) })),
+    { role: "developer", content: contextNote({ user: p.user, now, pageSummary: p.pageSummary, entities: p.entities, summary: p.summary }) },
     { role: "user", content: p.message },
   ];
   const callTurn = p.streamTurnImpl || streamTurn;
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cached: 0 };
   const toolCalls = [];
   let content = "";
   let totalCalls = 0;
@@ -55,12 +66,15 @@ async function runAgent(p) {
     const lastRound = round === MAX_ROUNDS || totalCalls >= MAX_TOTAL_CALLS;
     if (content && !content.endsWith("\n\n")) { const gap = content.endsWith("\n") ? "\n" : "\n\n"; content += gap; p.emit?.("delta", { text: gap }); }
     const r = await callTurn({
-      model: p.settings.model, instructions: sys, input, tools: lastRound ? [] : tools,
+      // The last round keeps the same tool list (so the cached prefix still matches) but may not call tools.
+      model: p.settings.model, instructions: STATIC_INSTRUCTIONS, input, tools, toolChoice: lastRound ? "none" : "auto",
+      cacheKey: `mitra-${p.user.role}`,
       maxOutputTokens: p.settings.maxOutputTokens, timeoutMs: p.settings.requestTimeoutSec * 1000, signal: p.signal,
       onTextDelta: (d) => { content += d; p.emit?.("delta", { text: d }); },
     });
     usage.input += r.usage.input;
     usage.output += r.usage.output;
+    usage.cached += r.usage.cached || 0;
     if (r.status === "incomplete" && r.incompleteReason === "max_output_tokens") status = "TRUNCATED";
     const calls = (r.output || []).filter((i) => i.type === "function_call");
     if (!calls.length || lastRound) break;
@@ -79,7 +93,9 @@ async function runAgent(p) {
     }
   }
 
-  const picked = selectVisuals(content.trim() ? content : "Maaf, saya belum bisa menyusun jawaban. Silakan ulangi pertanyaan.", turn.visuals);
+  const { body, suggestions } = splitSuggestions(content);
+  const picked = selectVisuals(body.trim() ? body : "Maaf, saya belum bisa menyusun jawaban. Silakan ulangi pertanyaan.", turn.visuals);
+  if (suggestions.length) picked.content = `${picked.content.trimEnd()}\n\n[[saran: ${suggestions.join(" | ")}]]`;
   const dedupEntities = [];
   for (const e of turn.entities.reverse()) if (!dedupEntities.some((x) => x.type === e.type && x.id === e.id)) dedupEntities.push(e);
   return {
@@ -90,4 +106,4 @@ async function runAgent(p) {
 
 function safeParse(s) { try { return typeof s === "string" ? JSON.parse(s) : s; } catch { return null; } }
 
-module.exports = { runAgent, selectVisuals, TOOL_LABELS, MAX_ROUNDS };
+module.exports = { runAgent, selectVisuals, splitSuggestions, TOOL_LABELS, MAX_ROUNDS };

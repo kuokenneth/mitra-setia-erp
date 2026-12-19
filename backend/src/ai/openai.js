@@ -53,6 +53,8 @@ async function streamTurn(p) {
     model: p.model, instructions: p.instructions, input: p.input, stream: true, store: cfg.store,
     max_output_tokens: p.maxOutputTokens, parallel_tool_calls: true,
     ...(p.tools?.length ? { tools: p.tools, tool_choice: p.toolChoice || "auto" } : {}),
+    // Groups this user's requests on the same cache shard (higher cache-hit rate).
+    ...(p.cacheKey ? { prompt_cache_key: p.cacheKey } : {}),
     ...(cfg.store ? {} : { include: ["reasoning.encrypted_content"] }),
   };
   let attempt = 0;
@@ -73,6 +75,12 @@ async function streamTurn(p) {
         const detail = await res.text().catch(() => "");
         let message = detail;
         try { message = JSON.parse(detail)?.error?.message || detail; } catch { /* plain text */ }
+        // Optional cost hint not accepted by this model/endpoint: drop it and retry once.
+        if (res.status === 400 && body.prompt_cache_key && /prompt_cache_key/i.test(String(message))) {
+          delete body.prompt_cache_key;
+          attempt -= 1;
+          continue;
+        }
         throw new ProviderError(`Layanan AI menolak permintaan (${res.status}): ${String(message).slice(0, 300)}`, { status: res.status, retryable: res.status === 429 || res.status >= 500 });
       }
       let text = "";

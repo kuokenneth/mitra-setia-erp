@@ -37,8 +37,22 @@ export const timeAgo = (date) => {
   return dateFormat.format(d);
 };
 
+/**
+ * Split the trailing [[saran: a | b | c]] line (follow-up questions) from an answer.
+ * While streaming, a half-written "[[saran…" tail is hidden too.
+ */
+export function splitSuggestions(content) {
+  const text = String(content || "");
+  const all = [...text.matchAll(/\[\[saran:([\s\S]*?)\]\]/g)];
+  const suggestions = all.length ? all.at(-1)[1].split("|").map((x) => x.replace(/[[\]]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3) : [];
+  let body = text.replace(/\[\[saran:[\s\S]*?\]\]/g, "");
+  const partial = body.search(/\[\[s(a(r(a(n:?)?)?)?)?[^\]]*$/);
+  if (partial >= 0) body = body.slice(0, partial);
+  return { body: body.replace(/\s+$/, ""), suggestions };
+}
+
 /** Plain text of an answer for copying (visual markers removed). */
-export const plainText = (content) => String(content || "")
+export const plainText = (content) => splitSuggestions(content).body
   .replace(/\[\[visual:v\d+\]\]\n?/g, "")
   .replace(/\[([^\]]+)\]\((?:\/|https?:\/\/)[^)\s]*\)/g, "$1")
   .replace(/\*\*([^*]+)\*\*/g, "$1")

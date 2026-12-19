@@ -284,3 +284,7 @@ html.erp-app .mitra-history .mitra-rename input { border: 1px solid var(--ms-pri
 .mitra-settings .ui-card__head { flex-wrap: wrap; gap: 10px; }
 .mitra-actions button.is-excel { color: var(--ms-primary-active, var(--ms-primary)); font-weight: var(--ms-weight-semibold); }
 .mitra-actions button.is-excel:hover:not(:disabled) { background: var(--ms-primary-50); color: var(--ms-primary-active, var(--ms-primary)); }
+.mitra-followups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mitra-chat .mitra-followup { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 7px 12px; border: 1px solid var(--ms-primary-200); border-radius: var(--ms-radius-full); background: var(--ms-primary-50); color: var(--ms-primary-active, var(--ms-primary)); font: inherit; font-size: var(--ms-text-sm); line-height: 1.3; text-align: left; cursor: pointer; transition: background var(--ms-fast) var(--ms-ease), border-color var(--ms-fast) var(--ms-ease); }
+.mitra-chat .mitra-followup:hover { border-color: var(--ms-primary); background: var(--ms-primary-100, #d9efe3); }
+.mitra-followup svg { flex: none; width: 14px; height: 14px; }

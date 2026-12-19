@@ -8,6 +8,7 @@ const NUM_FMT = { rupiah: '"Rp" #,##0', number: "#,##0.##", percent: '0.0"%"' };
 
 const plain = (s) => String(s || "")
   .replace(/\[\[visual:v\d+\]\]\n?/g, "")
+  .replace(/\[\[saran:[\s\S]*?\]\]/g, "")
   .replace(/\[([^\]]+)\]\((?:\/|https?:\/\/)[^)\s]*\)/g, "$1")
   .replace(/\*\*([^*]+)\*\*/g, "$1")
   .replace(/__([^_]+)__/g, "$1")

@@ -27,3 +27,14 @@ test("formats Rupiah and percent", () => {
   assert.equal(formatValue(12.4, "percent"), "+12,4%");
   assert.equal(formatValue(null, "rupiah"), "—");
 });
+
+test("follow-up suggestions are split from the answer, also mid-stream", async () => {
+  const { splitSuggestions } = await import("../src/mitra/format.js");
+  const done = splitSuggestions("**Total Rp1.000**\n\n_Data diambil: x_\n\n[[saran: Bandingkan bulan lalu | Mobil paling boros? | Unduh laporan Excel]]");
+  assert.equal(done.body, "**Total Rp1.000**\n\n_Data diambil: x_");
+  assert.deepEqual(done.suggestions, ["Bandingkan bulan lalu", "Mobil paling boros?", "Unduh laporan Excel"]);
+  assert.equal(splitSuggestions("Jawaban\n\n[[saran: Bandingkan bul").body, "Jawaban");
+  assert.equal(splitSuggestions("Jawaban\n\n[[sa").body, "Jawaban");
+  assert.equal(splitSuggestions("Lihat [[visual:v1]]").body, "Lihat [[visual:v1]]");
+  assert.equal(plainText("A\n\n[[saran: x | y]]"), "A");
+});

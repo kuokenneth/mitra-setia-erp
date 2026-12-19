@@ -62,6 +62,15 @@ function limitError(settings, usage) {
   return null;
 }
 
-const costMicroUsd = (settings, usage) => Math.round(usage.input * settings.inputPricePerMTokUsd + usage.output * settings.outputPricePerMTokUsd);
+// Cached input tokens (prompt cache hits) are billed at a fraction of the input
+// price — 5% for GPT-6.2 Sol ($0.10 vs $2 per 1M). Override with MITRA_AI_CACHED_INPUT_RATIO.
+const cachedRatio = () => {
+  const r = Number(process.env.MITRA_AI_CACHED_INPUT_RATIO);
+  return Number.isFinite(r) && r >= 0 && r <= 1 ? r : 0.05;
+};
+const costMicroUsd = (settings, usage) => {
+  const cached = Math.min(usage.cached || 0, usage.input);
+  return Math.round((usage.input - cached) * settings.inputPricePerMTokUsd + cached * settings.inputPricePerMTokUsd * cachedRatio() + usage.output * settings.outputPricePerMTokUsd);
+};
 
 module.exports = { DEFAULTS, ROLES, loadSettings, clearSettingsCache, validateSettings, canUse, usageCounters, limitError, costMicroUsd };

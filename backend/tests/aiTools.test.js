@@ -254,7 +254,7 @@ test("every tool only ever calls read methods", async () => {
     searchOrders: { q: "x" }, getOrderProgress: { orderRef: "x" }, searchTrips: { status: ["DISPATCHED"] }, getTripDetails: { tripRef: "x" },
     searchTrucks: {}, getTruckOverview: { truck: "x" }, getTruckExpenses: { truck: "x" }, getTruckMaintenanceHistory: { truck: "x" },
     compareFleetCosts: {}, getDriverPerformance: {}, searchInventoryItems: {}, getInventoryMovements: {}, getSparePartUsage: { groupBy: "month" },
-    getRestockRecommendations: {}, getExpenseSummary: {}, findExpensesByAmount: { amount: 5200000, paymentMethod: "CASH" }, compareExpenses: {}, getSupplierPayables: {}, getCustomerReceivables: {},
+    getRestockRecommendations: {}, getExpenseSummary: {}, findExpensesByAmount: { amount: 5200000, paymentMethod: "CASH" }, findAnomalies: {}, compareExpenses: {}, getSupplierPayables: {}, getCustomerReceivables: {},
     getRevenueSummary: {}, getPurchaseOrders: {}, getSparePartPriceHistory: { item: "x" }, getOperationalSummary: {},
     queryRecords: { entity: "expense", groupBy: ["category"], aggregate: { sum: ["amount"] } },
   };
@@ -333,4 +333,43 @@ test("findExpensesByAmount: '5.2 jt tunai' suggests the real 5.025.000 cash expe
   const exact = await call(db, "findExpensesByAmount", { amount: 5025000 });
   assert.equal(exact.data.exactMatches, 1);
   assert.equal(exact.data.nearest[0].id, "real");
+});
+
+test("findAnomalies flags a likely double entry, a high-fuel trip on its route and an unusually large expense — and nothing else", async () => {
+  const route = { fromText: "Gudang Belawan", toText: "Kebun Aek Nabara" };
+  const otherRoute = { fromText: "Belawan", toText: "Siantar" };
+  const trip = (id, day, extra = {}) => ({ id, tripNo: `TR-${id}`, status: "COMPLETED", plannedDepartAt: d(day), completedAt: d(day), createdAt: d(day), truckId: truckA.id, truck: { id: truckA.id, plateNumber: truckA.plateNumber }, order: route, ...extra });
+  const trips = [
+    trip("t1", "2026-11-25"), trip("t2", "2026-11-28"), trip("t3", "2026-12-02"), trip("t4", "2026-12-05"), trip("t5", "2026-12-12"),
+    trip("o1", "2026-12-03", { order: otherRoute }), trip("o2", "2026-12-06", { order: otherRoute }),
+  ];
+  const ex = (id, cat, amount, day, extra = {}) => ({ ...expense(id, cat, amount, "PAID", { expenseDate: d(day), truckId: truckA.id, ...extra }), truck: { id: truckA.id, plateNumber: truckA.plateNumber }, trip: extra.tripId ? { id: extra.tripId, tripNo: `TR-${extra.tripId}` } : null });
+  const expenses = [
+    ex("f1", "FUEL", 2000000, "2026-11-25", { tripId: "t1" }), ex("f2", "FUEL", 2100000, "2026-11-28", { tripId: "t2" }),
+    ex("f3", "FUEL", 1900000, "2026-12-02", { tripId: "t3" }), ex("f4", "FUEL", 2050000, "2026-12-05", { tripId: "t4" }),
+    ex("f5", "FUEL", 3400000, "2026-12-12", { tripId: "t5" }), // +65% vs route median -> flagged
+    ex("g1", "FUEL", 4000000, "2026-12-03", { tripId: "o1" }), ex("g2", "FUEL", 4100000, "2026-12-06", { tripId: "o2" }), // route with <3 trips: not compared
+    ex("d1", "TOLL_PARKING", 450000, "2026-12-08"), ex("d2", "TOLL_PARKING", 450000, "2026-12-09"), // same within 3 days -> possible double
+    ex("d3", "TOLL_PARKING", 450000, "2026-12-16"), // 7 days later: not a double
+    ...[1, 2, 3, 4, 5].map((i) => ex(`s${i}`, "SPAREPART", 400000 + i * 10000, `2026-12-0${i}`)),
+    ex("big", "SPAREPART", 4800000, "2026-12-14", { reason: "Ganti kopling" }), // ~11x median -> unusual
+    ex("rej", "SPAREPART", 9000000, "2026-12-15", { status: "REJECTED" }), // rejected: ignored
+    ex("pj", "PANJAR", 9000000, "2026-12-15"), // advance: not "unusual amount"
+  ];
+  const db = createFakePrisma({ truck: [truckA], trip: trips, expense: expenses, journalEntry: [] });
+  const r = await call(db, "findAnomalies", { period: { from: "2026-12-01", to: "2026-12-18" } });
+  assert.equal(r.data.counts.possibleDuplicates, 1);
+  assert.deepEqual([r.data.possibleDuplicates[0].first.id, r.data.possibleDuplicates[0].second.id], ["d1", "d2"]);
+  assert.equal(r.data.counts.fuelPerTripHigh, 1);
+  assert.equal(r.data.fuelPerTripHigh[0].tripNo, "TR-t5");
+  assert.equal(r.data.fuelPerTripHigh[0].routeMedian, 2050000);
+  assert.equal(r.data.routesCompared, 1);
+  assert.equal(r.data.counts.unusualAmounts, 1);
+  assert.equal(r.data.unusualAmounts[0].id, "big");
+  assert.match(r.data.note, /bukan bukti/);
+  assert.equal(r.turn.visuals[0].type, "table");
+  assert.equal(r.turn.visuals[0].rows.length, 3);
+
+  const clean = await call(createFakePrisma({ truck: [truckA], trip: [], expense: [ex("only", "FUEL", 100000, "2026-12-10")], journalEntry: [] }), "findAnomalies", {});
+  assert.equal(clean.turn.visuals[0].type, "cards");
 });
