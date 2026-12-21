@@ -5,10 +5,10 @@ import { useAuth } from "../AuthContext";
 import { archiveApi, dateLabel, typeLabel } from "./archiveApi";
 import "./archive.css";
 
-/** "Dokumen arsip" block shown inside an invoice (piutang) — Owner/Admin only. */
+/** "Dokumen arsip" block shown inside an invoice (piutang). */
 export default function LinkedArchiveDocuments({ invoice }) {
   const { user } = useAuth();
-  const allowed = user?.role === "OWNER" || user?.role === "ADMIN";
+  const allowed = ["OWNER", "ADMIN", "STAFF"].includes(user?.role);
   const [docs, setDocs] = useState(null);
   useEffect(() => {
     if (!allowed || !invoice?.id) return undefined;

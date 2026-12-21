@@ -35,7 +35,7 @@ export function buildNavigation(role, access, mitra) {
       { to: "/expenses", label: "Pengeluaran", icon: FiDollarSign },
       ...(isOwnerAdmin || isStaff ? [{ to: "/expenses/vehicle", label: "Pengeluaran per Mobil", icon: FiTruck, child: true }] : []),
       { to: "/receivables", label: "Piutang", icon: FiCreditCard },
-      ...(isOwnerAdmin ? [{ to: "/documents", label: "Arsip Dokumen", icon: FiArchive }] : []),
+      ...(isOwnerAdmin || isStaff ? [{ to: "/documents", label: "Arsip Dokumen", icon: FiArchive }] : []),
       ...((isOwnerAdmin || isStaff) && access?.canViewFleetProfitability !== false ? [{ to: "/fleet-profitability", label: "Profit Armada", icon: FiPieChart }] : []),
       ...(isOwnerAdmin ? [{ to: "/accounting", label: "Akuntansi", icon: FiBookOpen }] : []),
     ] },

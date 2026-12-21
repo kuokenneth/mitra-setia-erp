@@ -18,7 +18,7 @@ const orderInclude = {
   pickupLocation: { select: { name: true } },
   destinationLocation: { select: { name: true } },
   trips: { select: { id: true, tripNo: true, status: true, qtyPlanned: true, qtyActual: true, dispatchedAt: true, arrivedAt: true, completedAt: true, plannedDepartAt: true, createdAt: true, plateNumberSnap: true, driverNameSnap: true } },
-  tripAllocations: { select: { qtyPlanned: true, qtyActual: true, trip: { select: { id: true, tripNo: true, status: true, dispatchedAt: true, arrivedAt: true, completedAt: true, plannedDepartAt: true, createdAt: true, plateNumberSnap: true, driverNameSnap: true } } } },
+  tripAllocations: { select: { qtyPlanned: true, qtyActual: true, actualWeightKg: true, destinationCompletedAt: true, trip: { select: { id: true, tripNo: true, status: true, dispatchedAt: true, arrivedAt: true, completedAt: true, plannedDepartAt: true, createdAt: true, plateNumberSnap: true, driverNameSnap: true } } } },
 };
 
 function tripsOf(order) {

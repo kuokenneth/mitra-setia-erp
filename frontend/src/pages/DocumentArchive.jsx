@@ -1,3 +1,5 @@
+import FolderDialog from "../archive/FolderDialog";
+import { confirmDialog } from "../ui/dialogService";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FiArchive, FiEdit2, FiFileText, FiFolder, FiFolderPlus, FiInbox, FiLink, FiMail, FiPaperclip, FiTrash2, FiUploadCloud, FiX } from "react-icons/fi";
@@ -30,6 +32,8 @@ function DocCard({ doc, onOpen }) {
 
 export default function DocumentArchive() {
   const { user } = useAuth();
+  const manageFolders = ["ADMIN", "OWNER"].includes(user?.role);
+  const canEdit = manageFolders || user?.role === "STAFF";
   const isOwner = user?.role === "OWNER";
   const [params, setParams] = useSearchParams();
   const folderId = params.get("folder") || "";
@@ -61,7 +65,7 @@ export default function DocumentArchive() {
   useEffect(() => {
     const docParam = params.get("doc");
     if (docParam) archiveApi.get(docParam).then(setDetail).catch((e) => setError(e.message));
-    if (params.get("new") === "1") {
+    if (canEdit && params.get("new") === "1") {
       const preset = {};
       if (invoiceId) preset.invoice = { id: invoiceId, number: params.get("invoiceNo") || "", customerName: params.get("customer") || "" };
       setForm({ preset });
@@ -78,18 +82,21 @@ export default function DocumentArchive() {
   };
   const folders = useMemo(() => meta?.folders || [], [meta]);
   const createFolder = async (name) => { const f = await archiveApi.createFolder(name); reload(); return f; };
-  const newFolder = async () => {
-    const name = window.prompt("Nama folder baru (mis. Berita Acara 2026)");
-    if (!name?.trim()) return;
-    try { const f = await createFolder(name.trim()); go({ folder: f.id, trash: "" }); push("Folder dibuat"); } catch (e) { push(e.message, "danger"); }
-  };
-  const renameFolder = async (f) => {
-    const name = window.prompt("Ganti nama folder", f.name);
-    if (!name?.trim() || name.trim() === f.name) return;
-    try { await archiveApi.renameFolder(f.id, name.trim()); reload(); push("Nama folder diganti"); } catch (e) { push(e.message, "danger"); }
+  const [folderEditor, setFolderEditor] = useState(null);
+  const saveFolder = async name => {
+    if (folderEditor.id) {
+      await archiveApi.renameFolder(folderEditor.id, name);
+      reload();
+      push("Nama folder diganti");
+    } else {
+      const f = await createFolder(name);
+      go({ folder: f.id, trash: "" });
+      push("Folder dibuat");
+    }
   };
   const deleteFolder = async (f) => {
-    if (!window.confirm(`Hapus folder "${f.name}"? Dokumen di dalamnya tidak dihapus, hanya pindah ke "Tanpa folder".`)) return;
+    if (!(await confirmDialog({ title: "Hapus folder?", destructive: true, confirmLabel: "Hapus folder",
+      message: `Dokumen di dalam “${f.name}” akan dipindahkan ke “Tanpa folder”.` }))) return;
     try { await archiveApi.deleteFolder(f.id); go({ folder: "" }); reload(); push("Folder dihapus"); } catch (e) { push(e.message, "danger"); }
   };
   const current = trash ? "Sampah" : folderId === "none" ? "Tanpa folder" : folders.find((f) => f.id === folderId)?.name || "Semua dokumen";
@@ -103,12 +110,14 @@ export default function DocumentArchive() {
 
   return (
     <Page className="arc-page">
-      <PageHeader title="Arsip Dokumen" description="Kelola dokumen, unduh PDF, dan kirim salinan ke klien."
-        actions={<>
-          <Button icon={<FiFolderPlus />} onClick={newFolder}>Folder baru</Button>
+      <PageHeader title="Arsip Dokumen" description={canEdit ? "Kelola dokumen, unduh PDF, dan kirim salinan ke klien." : "Cari dan lihat dokumen perusahaan."}
+        actions={canEdit && <>
+          {manageFolders && <Button icon={<FiFolderPlus />} onClick={() => setFolderEditor({})}>Folder baru</Button>}
           {!trash && <PrimaryButton icon={<FiUploadCloud />} onClick={() => setForm({ preset: invoiceId && list?.items?.[0]?.invoice ? { invoice: list.items[0].invoice } : {} })}>Unggah dokumen</PrimaryButton>}
         </>} />
       {node}
+      {folderEditor && <FolderDialog folder={folderEditor.id ? folderEditor : null}
+        onClose={() => setFolderEditor(null)} onSave={saveFolder} />}
       {error && <p className="arc-error" role="alert">{error}</p>}
       <nav className="arc-summary" aria-label="Ringkasan arsip">
         {nav.map(n => (
@@ -137,7 +146,7 @@ export default function DocumentArchive() {
             <h2>{current}</h2>
             {list && <small>{list.total} dokumen</small>}
             {invoiceId && <span className="arc-filter-chip"><FiLink aria-hidden="true" />Invoice {list?.items?.[0]?.invoice?.number || "terpilih"}<button type="button" onClick={() => go({ invoiceId: "" })} aria-label="Hapus filter invoice"><FiX /></button></span>}
-            {currentFolder && <span className="arc-folder-tools"><Button size="sm" variant="ghost" icon={<FiEdit2 />} onClick={() => renameFolder(currentFolder)}>Ganti nama</Button>{isOwner && <Button size="sm" variant="ghost" icon={<FiTrash2 />} onClick={() => deleteFolder(currentFolder)}>Hapus folder</Button>}</span>}
+            {manageFolders && currentFolder && <span className="arc-folder-tools"><Button size="sm" variant="ghost" icon={<FiEdit2 />} onClick={() => setFolderEditor(currentFolder)}>Ganti nama</Button>{isOwner && <Button size="sm" variant="ghost" icon={<FiTrash2 />} onClick={() => deleteFolder(currentFolder)}>Hapus folder</Button>}</span>}
           </div>
 
           <div className="arc-toolbar">
@@ -149,7 +158,7 @@ export default function DocumentArchive() {
           </div>
           {!list ? <LoadingSkeleton rows={4} label="Memuat dokumen" /> : !list.items.length ? (
             <EmptyState icon={q || type ? <FiFileText /> : trash ? <FiTrash2 /> : <FiFolder />} title={q || type ? "Tidak ada dokumen yang cocok" : trash ? "Sampah kosong" : "Belum ada dokumen"}
-              description={q || type ? "Coba kata kunci lain atau hapus filter jenis." : trash ? "Dokumen yang dihapus akan muncul di sini dan bisa dipulihkan." : "Pilih “Unggah dokumen” untuk menyimpan foto atau PDF di sini."}
+              description={q || type ? "Coba kata kunci lain atau hapus filter jenis." : trash ? "Dokumen yang dihapus akan muncul di sini dan bisa dipulihkan." : !canEdit ? "Belum ada dokumen untuk ditampilkan." : "Pilih “Unggah dokumen” untuk menyimpan foto atau PDF di sini."}
               action={q || type ? <Button onClick={() => { setQ(""); setType(""); setPage(1); }}>Reset pencarian</Button> : null} />
           ) : (
             <>
@@ -161,12 +170,12 @@ export default function DocumentArchive() {
       </div>
 
       {detail && !form && (
-        <DocumentDetail open doc={detail} onClose={() => setDetail(null)} isOwner={isOwner} emailConfigured={meta?.emailConfigured} notify={push}
-          onEdit={() => setForm({ doc: detail })}
+        <DocumentDetail open doc={detail} onClose={() => setDetail(null)} isOwner={isOwner} canDelete={isOwner || user?.role === "STAFF"} emailConfigured={meta?.emailConfigured} notify={push}
+          onEdit={canEdit ? () => setForm({ doc: detail }) : undefined}
           onChanged={async (r) => { if (r.removed || r.restored) setDetail(null); else setDetail(await archiveApi.get(detail.id).catch(() => detail)); reload(); }} />
       )}
-      {form && (
-        <DocumentForm open doc={form.doc || null} preset={form.preset} folders={folders} defaultFolderId={folderId} onCreateFolder={createFolder}
+      {canEdit && form && (
+        <DocumentForm open doc={form.doc || null} preset={form.preset} folders={folders} defaultFolderId={folderId} onCreateFolder={manageFolders ? createFolder : undefined}
           onClose={() => setForm(null)}
           onSaved={(saved) => { setForm(null); setDetail(saved); reload(); push(form.doc ? "Perubahan disimpan" : "Dokumen tersimpan di arsip"); }} />
       )}

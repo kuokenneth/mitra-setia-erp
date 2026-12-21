@@ -1,3 +1,4 @@
+import FolderDialog from "./FolderDialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FiArrowDown, FiArrowUp, FiCamera, FiFileText, FiLink, FiPlus, FiTrash2, FiUploadCloud, FiX } from "react-icons/fi";
 import { Button, FormField, Input, Modal, PrimaryButton, SelectField } from "../ui";
@@ -109,14 +110,15 @@ export default function DocumentForm({ open, onClose, onSaved, doc, folders, def
     }
   };
 
-  const newFolder = async () => {
-    const name = window.prompt("Nama folder baru");
-    if (!name?.trim()) return;
-    try { const f = await onCreateFolder(name.trim()); if (f?.id) set("folderId", f.id); } catch (e) { setError(e.message); }
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const saveFolder = async name => {
+    const folder = await onCreateFolder(name);
+    set("folderId", folder.id);
   };
 
   return (
-    <Modal open={open} onClose={busy ? undefined : onClose} dismissible={!busy} size="lg" title={editing ? "Ubah dokumen" : "Unggah dokumen"}
+    <>
+    <Modal open={open} onClose={busy ? undefined : onClose} dismissible={!busy && !creatingFolder} size="lg" title={editing ? "Ubah dokumen" : "Unggah dokumen"}
       description="Foto atau PDF disimpan di penyimpanan cloud perusahaan dan bisa dicari kapan saja."
       footer={<><Button onClick={onClose} disabled={busy}>Batal</Button><PrimaryButton type="submit" form="arc-doc-form" loading={busy}>{busy && progress < 100 ? `Mengunggah ${progress}%` : "Simpan"}</PrimaryButton></>}>
       <form id="arc-doc-form" className="arc-form" onSubmit={save}>
@@ -156,7 +158,7 @@ export default function DocumentForm({ open, onClose, onSaved, doc, folders, def
                 <option value="">Tanpa folder</option>
                 {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </SelectField>
-              <Button type="button" icon={<FiPlus />} onClick={newFolder} aria-label="Folder baru">Baru</Button>
+              {onCreateFolder && <Button type="button" icon={<FiPlus />} onClick={() => setCreatingFolder(true)} aria-label="Folder baru">Baru</Button>}
             </span>
           )}</FormField>
           <FormField label="Tautkan ke pelanggan / invoice piutang" hint="Dokumen akan muncul juga di rincian invoice tersebut." className="arc-span-2">{() => <LinkPicker value={form.link} onChange={(link) => set("link", link)} />}</FormField>
@@ -166,5 +168,7 @@ export default function DocumentForm({ open, onClose, onSaved, doc, folders, def
         {error && <p className="arc-error" role="alert">{error}</p>}
       </form>
     </Modal>
+    {creatingFolder && <FolderDialog onClose={() => setCreatingFolder(false)} onSave={saveFolder} />}
+    </>
   );
 }

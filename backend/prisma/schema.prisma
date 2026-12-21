@@ -986,6 +986,7 @@ model TripOrderAllocation {
   orderId                String
   qtyPlanned             Float?
   qtyActual              Float?
+  actualWeightKg         Float?
   unitSnap               String?
   sackCount              Int?
   kgPerSack              Float?

@@ -79,10 +79,14 @@ async function api(method, url, userId, body) {
 let docId;
 let folderId;
 
-test("only Owner and Admin can open the archive", async () => {
+test("staff can access documents but cannot manage folders", async () => {
   assert.equal((await api("GET", "/archive/folders", "u-owner")).status, 200);
   assert.equal((await api("GET", "/archive/folders", "u-admin")).status, 200);
-  assert.equal((await api("GET", "/archive/folders", "u-staff")).status, 403);
+  assert.equal((await api("GET", "/archive/folders", "u-staff")).status, 200);
+  assert.equal((await api("GET", "/archive/documents", "u-staff")).status, 200);
+  for (const [method,path] of [["POST","folders"],["PATCH","folders/f"],["DELETE","folders/f"],["POST","documents/d/restore"]]) {
+    assert.equal((await api(method, "/archive/" + path, "u-staff")).status, 403);
+  }
   assert.equal((await api("GET", "/archive/documents", "u-driver")).status, 403);
 });
 
@@ -110,6 +114,7 @@ test("create a document from uploaded photos; linking an invoice also links its 
   });
   assert.equal(res.status, 201);
   docId = res.json.id;
+  assert.equal((await api("GET", "/archive/documents/" + docId, "u-staff")).status, 200);
   assert.equal(res.json.customer.name, "PT MAL", "customer taken from the invoice");
   assert.equal(res.json.invoice.number, "INV-2612-0007");
   assert.deepEqual(res.json.files.map((f) => f.fileName), ["BA-hal1.jpg", "BA-hal2.jpg"]);
@@ -187,7 +192,7 @@ test("email: validates recipients, attaches the PDF, records history", async () 
   assert.deepEqual(doc.emails[0].recipients, ["finance@ptmal.co.id", "ap@ptmal.co.id", "owner@mitrasetia.id"]);
 });
 
-test("delete is Owner-only, soft, and restorable; deleting a folder keeps its documents", async () => {
+test("document deletion is soft, and restorable; deleting a folder keeps its documents", async () => {
   assert.equal((await api("DELETE", `/archive/documents/${docId}`, "u-admin")).status, 403);
   assert.equal((await api("DELETE", `/archive/documents/${docId}`, "u-owner")).status, 200);
   assert.equal((await api("GET", "/archive/documents?q=bongkar", "u-owner")).json.total, 0);
@@ -207,4 +212,19 @@ test("lookup lists customers and invoices for linking", async () => {
   const r = await api("GET", "/archive/lookup?q=mal", "u-admin");
   assert.deepEqual(r.json.customers.map((c) => c.name), ["PT MAL"]);
   assert.equal(r.json.invoices[0].number, "INV-2612-0007");
+});
+
+test("staff can create, edit, email and trash documents while restore stays owner-only", async () => {
+  const created = await api("POST", "/archive/documents", "u-staff", {
+    title: "Surat jalan", files: [{ url: "/api/uploads/file-photo-1" }],
+  });
+  assert.equal(created.status, 201);
+  const path = "/archive/documents/" + created.json.id;
+  assert.equal((await api("PATCH", path, "u-staff", { title: "Surat jalan baru" })).status, 200);
+  assert.equal((await api("POST", path + "/email", "u-staff", { to: "finance@example.com" })).status, 200);
+  assert.match(emails.at(-1).text, /Staf/);
+  assert.equal((await api("DELETE", path, "u-staff")).status, 200);
+  assert.equal((await api("GET", path, "u-staff")).status, 404);
+  assert.equal((await api("POST", path + "/restore", "u-staff")).status, 403);
+  assert.equal((await api("POST", path + "/restore", "u-owner")).status, 200);
 });

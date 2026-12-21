@@ -8,11 +8,18 @@
 // - cargo loss = planned − actual on COMPLETED trips (never negative).
 // Multi-stop trips are read from tripAllocations when present so a trip that
 // serves several orders is counted once per order with that order's share.
+// A confirmed DO contributes to this order even while the truck serves another DO.
+function allocationStatus(allocation) {
+  const status = allocation.trip?.status;
+  return status !== "CANCELLED" && allocation.actualWeightKg != null && allocation.destinationCompletedAt
+    ? "COMPLETED" : status;
+}
+
 function shipmentRows(order) {
   return order?.tripAllocations?.length
     ? order.tripAllocations.map((allocation) => ({
       id: allocation.trip?.id,
-      status: allocation.trip?.status,
+      status: allocationStatus(allocation),
       qtyPlanned: allocation.qtyPlanned,
       qtyActual: allocation.qtyActual,
     }))
@@ -38,4 +45,4 @@ function computeOrderProgress(order) {
   return { total, tripped, remaining, delivered, inProgress, cargoLoss };
 }
 
-module.exports = { computeOrderProgress, shipmentRows };
+module.exports = { allocationStatus, computeOrderProgress, shipmentRows };

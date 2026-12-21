@@ -1,5 +1,3 @@
-// Arsip Dokumen API. Owner + Admin can view, upload and edit; only the Owner
-// can delete (soft delete, restorable) or remove folders.
 const express = require("express");
 const { z } = require("zod");
 const { prisma } = require("../prisma");
@@ -8,7 +6,8 @@ const { requireRole } = require("../middleware/requireRole");
 const A = require("../services/documentArchive");
 
 const router = express.Router();
-router.use(authRequired, requireRole("OWNER", "ADMIN"));
+router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF"));
+const manageFolders = requireRole("OWNER", "ADMIN");
 const ownerOnly = requireRole("OWNER");
 
 const PAGE_SIZE = 30;
@@ -81,7 +80,7 @@ router.get("/folders", async (_req, res) => {
 });
 
 const folderBody = z.object({ name: z.string().trim().min(1, "Nama folder wajib diisi").max(60) });
-router.post("/folders", async (req, res) => {
+router.post("/folders", manageFolders, async (req, res) => {
   const parsed = folderBody.safeParse(req.body);
   if (!parsed.success) return fail(res, 400, zodMessage(parsed.error));
   const exists = await prisma.archiveFolder.findFirst({ where: { name: { equals: parsed.data.name, mode: "insensitive" } } });
@@ -89,7 +88,7 @@ router.post("/folders", async (req, res) => {
   res.status(201).json(await prisma.archiveFolder.create({ data: { name: parsed.data.name, createdById: req.user.id }, select: { id: true, name: true } }));
 });
 
-router.patch("/folders/:id", async (req, res) => {
+router.patch("/folders/:id", manageFolders, async (req, res) => {
   const parsed = folderBody.safeParse(req.body);
   if (!parsed.success) return fail(res, 400, zodMessage(parsed.error));
   const folder = await prisma.archiveFolder.findUnique({ where: { id: req.params.id } });
@@ -201,7 +200,7 @@ router.patch("/documents/:id", async (req, res) => {
   }
 });
 
-router.delete("/documents/:id", ownerOnly, async (req, res) => {
+router.delete("/documents/:id", requireRole("OWNER", "STAFF"), async (req, res) => {
   const doc = await loadDoc(req, res);
   if (!doc) return;
   await prisma.archiveDocument.update({ where: { id: doc.id }, data: { deletedAt: new Date(), deletedById: req.user.id } });

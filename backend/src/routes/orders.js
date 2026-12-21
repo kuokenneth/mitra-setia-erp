@@ -1,6 +1,6 @@
 // backend/src/routes/orders.js
 const express = require("express");
-const { computeOrderProgress } = require("../utils/orderProgress");
+const { computeOrderProgress, allocationStatus } = require("../utils/orderProgress");
 const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
@@ -137,7 +137,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
             qtyActual: true,
           },
         },
-        tripAllocations: { select: { qtyPlanned: true, qtyActual: true, trip: { select: { id: true, status: true } } } },
+        tripAllocations: { select: { qtyPlanned: true, qtyActual: true, actualWeightKg: true, destinationCompletedAt: true, trip: { select: { id: true, status: true } } } },
       },
     });
 
@@ -376,6 +376,10 @@ router.get("/:id", authRequired, async (req, res) => {
     if (!order) return res.status(404).json({ error: "Order not found" });
     const associatedTrips = order.tripAllocations.map((allocation) => ({
       ...allocation.trip,
+      status: allocationStatus(allocation),
+      ...(allocation.actualWeightKg != null && {
+        arrivedAt: allocation.destinationArrivedAt, completedAt: allocation.destinationCompletedAt,
+      }),
       allocation,
       qtyPlanned: allocation.qtyPlanned,
       qtyActual: allocation.qtyActual,

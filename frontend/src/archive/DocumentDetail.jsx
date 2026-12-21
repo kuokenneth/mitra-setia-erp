@@ -38,7 +38,7 @@ export function EmailDialog({ open, onClose, doc, emailConfigured, onSent }) {
   );
 }
 
-export default function DocumentDetail({ doc, open, onClose, onEdit, onChanged, isOwner, emailConfigured, notify }) {
+export default function DocumentDetail({ doc, open, onClose, onEdit, onChanged, isOwner, canDelete, emailConfigured, notify }) {
   const [busy, setBusy] = useState("");
   const [withInfo, setWithInfo] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
@@ -78,10 +78,10 @@ export default function DocumentDetail({ doc, open, onClose, onEdit, onChanged, 
           <>{isOwner && <PrimaryButton icon={<FiRotateCcw />} loading={busy === "restore"} onClick={restore}>Pulihkan</PrimaryButton>}<Button onClick={onClose}>Tutup</Button></>
         ) : (
           <>
-            {isOwner && <Button variant="danger" icon={<FiTrash2 />} loading={busy === "delete"} onClick={remove} className="arc-foot-left">Hapus</Button>}
-            <Button icon={<FiEdit2 />} onClick={onEdit}>Ubah</Button>
-            <Button icon={<FiMail />} onClick={() => setEmailOpen(true)}>Kirim Email</Button>
-            {!onlyPdfs && <PrimaryButton icon={<FiDownload />} loading={busy === "pdf"} onClick={download}>Unduh PDF</PrimaryButton>}
+            {canDelete && <Button variant="danger" icon={<FiTrash2 />} loading={busy === "delete"} onClick={remove} className="arc-foot-left">Hapus</Button>}
+            {onEdit && <Button icon={<FiEdit2 />} onClick={onEdit}>Ubah</Button>}
+            {onEdit && <Button icon={<FiMail />} onClick={() => setEmailOpen(true)}>Kirim Email</Button>}
+            {onEdit && !onlyPdfs && <PrimaryButton icon={<FiDownload />} loading={busy === "pdf"} onClick={download}>Unduh PDF</PrimaryButton>}
           </>
         )}>
         <div className="arc-detail">

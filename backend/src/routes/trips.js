@@ -1,3 +1,5 @@
+const { allocationStatus } = require("../utils/orderProgress");
+const { separateDOs, finishDO } = require("../utils/doCompletion");
 const { canFinishStops } = require("../utils/tripCompletion");
 // backend/src/routes/trips.js
 const express = require("express");
@@ -230,10 +232,10 @@ async function recomputeOrderStatus(tx, orderId) {
 
   const allocations = await tx.tripOrderAllocation.findMany({
     where: { orderId },
-    select: { qtyPlanned: true, qtyActual: true, trip: { select: { status: true } } },
+    select: { qtyPlanned: true, qtyActual: true, actualWeightKg: true, destinationCompletedAt: true, trip: { select: { status: true } } },
   });
   const trips = allocations.length
-    ? allocations.map((item) => ({ status: item.trip.status, qtyPlanned: item.qtyPlanned, qtyActual: item.qtyActual }))
+    ? allocations.map((item) => ({ status: allocationStatus(item), qtyPlanned: item.qtyPlanned, qtyActual: item.qtyActual }))
     : await tx.trip.findMany({ where: { orderId }, select: { status: true, qtyPlanned: true, qtyActual: true } });
 
   if (!trips.length) return;
@@ -947,6 +949,11 @@ router.patch("/:id/order-stops/:allocationId/complete", authRequired, async (req
     if (allocation.order.cargoCategory === "MATERIAL") return res.status(400).json({ error: "Tujuan material diselesaikan melalui Faktur Muatan" });
     if (!allocation.destinationArrivedAt) return res.status(400).json({ error: "Kendaraan belum terdeteksi tiba di tujuan order ini" });
     const saved = await prisma.$transaction(async (tx) => {
+      const parent = await tx.trip.findUniqueOrThrow({ where: { id: allocation.tripId }, include: {
+        orderAllocations: { include: { order: { select: { cargoCategory: true } } } },
+        materialInvoices: { select: { destinationLocationId: true } },
+      } });
+      if (separateDOs(parent)) throw new Error("Selesaikan DO dengan berat dan waktu di detail trip");
       const updated = await tx.tripOrderAllocation.update({ where: { id: allocation.id }, data: { destinationCompletedAt: new Date(), qtyActual: allocation.qtyActual ?? allocation.qtyPlanned } });
       const [remainingOrders, remainingMaterials] = await Promise.all([
         tx.tripOrderAllocation.count({ where: { tripId: allocation.tripId, destinationCompletedAt: null } }),
@@ -1264,7 +1271,9 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       const ownerOverride = forceComplete && nextStatus === "COMPLETED" && req.user?.role === "OWNER";
       if (forceComplete && !ownerOverride) throw new Error("Penyelesaian langsung hanya tersedia untuk OWNER");
       if (nextStatus === "COMPLETED" && ["COMPLETED", "CANCELLED"].includes(trip.status)) throw new Error("Trip yang sudah ditutup tidak dapat diselesaikan ulang");
-      if (!ownerOverride && nextStatus === "COMPLETED" && !canFinishStops(trip)) {
+      const perDO = separateDOs(trip) && nextStatus === "COMPLETED";
+      if (req.body?.allocationId && !perDO) throw new Error("Alokasi DO berubah. Muat ulang trip.");
+      if (!perDO && !ownerOverride && nextStatus === "COMPLETED" && !canFinishStops(trip)) {
         throw new Error("Trip belum tiba di semua tujuan");
       }
 
@@ -1299,7 +1308,7 @@ router.patch("/:id/status", authRequired, async (req, res) => {
           CANCELLED: [],
         };
 
-        if (!legal[trip.status]?.includes(nextStatus)) {
+        if (!perDO && !legal[trip.status]?.includes(nextStatus)) {
           throw new Error(`Driver cannot change status from ${trip.status} to ${nextStatus}`);
         }
       }
@@ -1314,6 +1323,19 @@ router.patch("/:id/status", authRequired, async (req, res) => {
 
       if (nextStatus === "ARRIVED" && trip.purpose === "DELIVERY" && trip.phase !== "TO_DESTINATION" && trip.phase !== "AT_DESTINATION") {
         throw new Error("Trip belum menjalani tahap pengiriman dari lokasi muat ke tujuan");
+      }
+
+      if (perDO) {
+        const change = await finishDO(tx, trip, req.body?.allocationId, submittedQtyActual, completedAt, req.user.role === "OWNER");
+        const saved = await tx.trip.update({
+          where: { id, status: trip.status, updatedAt: trip.updatedAt },
+          data: change,
+        });
+        if (change.status === "COMPLETED" || change.status === "DISPATCHED") {
+          await updateTruckOperationalState(tx, trip, change.status, new Date());
+        }
+        for (const orderId of new Set(trip.orderAllocations.map(a => a.orderId))) await recomputeOrderStatus(tx, orderId);
+        return saved;
       }
 
       // timestamps + snapshots
