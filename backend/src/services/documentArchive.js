@@ -1,3 +1,4 @@
+const { renderPdf } = require("../utils/renderPdf");
 // Arsip Dokumen helpers: read stored files, combine photos into one PDF,
 // and email a document to a client through Resend.
 const { prisma } = require("../prisma");
@@ -78,19 +79,6 @@ function photosHtml(doc, images, { withInfo }) {
     th { text-align: left; color: #59665e; font-weight: 600; padding: 1mm 6mm 1mm 0; vertical-align: top; white-space: nowrap; }
     td { padding: 1mm 0; white-space: pre-line; }
   </style></head><body>${pages || info}</body></html>`;
-}
-
-async function renderPdf(html) {
-  const puppeteer = require("puppeteer");
-  const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] });
-  try {
-    const page = await browser.newPage();
-    await page.setJavaScriptEnabled(false);
-    await page.setContent(html, { waitUntil: "load", timeout: 60000 });
-    return Buffer.from(await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }));
-  } finally {
-    await browser.close();
-  }
 }
 
 /**

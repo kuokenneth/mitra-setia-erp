@@ -254,7 +254,7 @@ export default function Receivables() {
 
   async function printInvoice(invoice) {
     setError("");
-    try { await openPrintDocument(`/receivables/invoices/${invoice.id}/print`); }
+    try { await openPrintDocument(`/receivables/invoices/${invoice.id}/print?format=pdf`); }
     catch (err) { setError(err.message || "Gagal membuka invoice"); }
   }
 

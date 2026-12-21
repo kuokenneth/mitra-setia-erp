@@ -1,3 +1,4 @@
+const { renderPdf } = require("../utils/renderPdf");
 const { allocationActual } = require("../utils/orderProgress");
 const { summarizeEmployeeReceivables } = require("../utils/employeeReceivables");
 const { invoiceDate, receiptDate } = require("../utils/invoiceDate");
@@ -1042,7 +1043,21 @@ router.get("/invoices/:id/print", async (req, res) => {
       to,
       total: totalTagihan,
     }) + evidenceHtml + deliveryEvidenceHtml;
-    sendPrintable(res, documentHtml({ title: "RINCIAN TAGIHAN ONGKOS ANGKUT", subtitle: invoice.number, cover, body, styles: invoiceReceiptStyles }));
+    const title = "RINCIAN TAGIHAN ONGKOS ANGKUT";
+    const html = documentHtml({ title, subtitle: invoice.number, cover, body, styles: invoiceReceiptStyles });
+    if (req.query?.format !== "pdf") return sendPrintable(res, html);
+    const pdf = await renderPdf(html, {
+      preparePage: async page => {
+        await page.emulateMediaType("print");
+        // Page scripts are disabled during PDF rendering. Fit the detail at A4 width.
+        await page.evaluate(() => {
+          const detail = document.querySelector(".freight-detail");
+          if (detail) detail.style.setProperty("--detail-scale", String(Math.min(1, (246 * 96 / 25.4) / detail.scrollHeight)));
+        });
+      },
+    });
+    res.locals.printDocument = { title, subtitle: invoice.number, entityId: invoice.id };
+    res.type("application/pdf").send(pdf);
   } catch (error) {
     res.status(400).send(error.message || "Gagal membuat dokumen invoice");
   }

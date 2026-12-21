@@ -91,6 +91,12 @@ export async function openPrintDocument(path, existingPopup = null, { writeToPop
       credentials: "include",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    if (response.ok && response.headers.get("content-type")?.includes("application/pdf")) {
+      const pdfUrl = URL.createObjectURL(await response.blob());
+      popup.location.replace(pdfUrl);
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
+      return;
+    }
     const html = await response.text();
     if (!response.ok) {
       let message = `Dokumen tidak dapat dibuat (${response.status}). Silakan coba lagi.`;
