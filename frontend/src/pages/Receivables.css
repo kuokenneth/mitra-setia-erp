@@ -216,3 +216,31 @@
 @media (min-width: 901px) {
   .ar-stats.ar-customer-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+.ar-sacks > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ar-sacks > header p { margin: 5px 0 0; color: #52647d; font-size: 12px; line-height: 1.5; }
+.ar-sacks > header b { padding: 5px 10px; border-radius: 16px; background: #e5f5ed; color: #116942; font-size: 12px; white-space: nowrap; }
+.ar-sacks .ar-sacks-scroll { overflow-x: auto; margin: 0; }
+.ar-sacks table { width: 100%; min-width: 560px; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.ar-sacks table :is(th,td) { padding: 9px 16px; vertical-align: middle; text-align: left; font-size: 13px; }
+.ar-sacks table th { background: #f1f5f9; color: #465973; font-size: 12px; font-weight: 600; }
+.ar-sacks tbody td { height: 52px; border-bottom: 1px solid #e5eaf0; }
+.ar-sacks tbody tr:last-child td { border-bottom: 0; }
+.ar-sacks tbody tr:focus-within { background: #f2fbf6; }
+.ar-sacks tbody td:first-child { font-weight: 650; white-space: nowrap; }
+.ar-sacks table :is(th,td):nth-child(3) { text-align: right; padding-right: 28px; }
+.ar-sacks table :is(th,td):last-child { width: 35%; min-width: 232px; }
+.ar-sacks td form { margin: 0; }
+.ar-sacks td form :is(input,button) { box-sizing: border-box; height: 34px; font-size: 13px; }
+.ar-sacks td form input { flex: 1; min-width: 76px; }
+.ar-sacks td form small { flex-basis: 100%; }
+.ar-sacks td:last-child > span { color: #116942; font-weight: 600; }
+@media (max-width: 600px) {
+  .ar-sacks > header { flex-wrap: wrap; gap: 6px; }
+  .ar-sacks table :is(th,td) { padding-inline: 9px; }
+}

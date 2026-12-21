@@ -40,7 +40,12 @@ test("grouped invoice uses billing locations and keeps original destinations whe
     assert.equal(res.code, 201, JSON.stringify(res.body));
     assert.equal(invoice.manualData.fromText, "Pabrik & Kebun");
     assert.equal(invoice.manualData.toText, toText.trim());
+    invoice.total = 1250000;
+    invoice.discount = 25000;
     await handler("/invoices/:id/print", "get")({ params: { id: invoice.id } }, res);
+    assert.ok(res.html.split("1.250.000").length >= 3, "receipt and detail use the total before withholding");
+    assert.doesNotMatch(res.html, /1\.225\.000|<th>Tgl<\/th>/);
+    assert.match(res.html, /<th>No\. Polisi<\/th><th>Tgl Bongkar<\/th>/);
     assert.ok(res.html.split("Pabrik &amp; Kebun").length >= 3, "receipt and details");
     assert.doesNotMatch(res.html, /GPS Utama/);
     assert.match(res.html, toText.trim() ? /Pelabuhan/ : /Gudang A, Gudang B/);

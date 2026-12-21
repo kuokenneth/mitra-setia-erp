@@ -20,14 +20,21 @@ function InvoiceSacks({ invoice, onSaved }) {
     ? invoice.order.tripAllocations.filter(a => ids.has(a.trip.id)).map(a => ({ trip: a.trip, allocation: a }))
     : (invoice.order?.trips || []).filter(t => ids.has(t.id)).map(trip => ({ trip }));
   if (!rows.length || invoice.status === "VOID") return null;
-  return <section className="ar-view-section">
-    <header><div><span>{invoice.order.deliveryOrderNo}</span><h3>Jumlah sak per armada</h3></div></header>
-    <p>Isi sesuai bukti bongkar, lalu simpan tiap baris. Biarkan kosong jika belum diketahui.</p>
-    <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", textAlign: "left" }}>
-        <thead><tr><th>No. polisi</th><th>Sak awal</th><th>Sak tiba</th></tr></thead>
+  return <section className="ar-view-section ar-sacks">
+    <header>
+      <div>
+        {invoice.order.deliveryOrderNo && <span>{invoice.order.deliveryOrderNo}</span>}
+        <h3>Jumlah sak per armada</h3>
+        <p>Isi sak tiba sesuai bukti bongkar dan simpan per baris. Kosongkan jika belum diketahui.</p>
+      </div>
+      <b>{rows.length} pengiriman</b>
+    </header>
+    <div className="ar-sacks-scroll">
+      <table aria-label="Jumlah sak per armada">
+        <thead><tr><th>No. polisi</th><th>Tgl bongkar</th><th>Sak awal</th><th>Sak tiba</th></tr></thead>
         <tbody>{rows.map(({ trip, allocation }) => <tr key={allocation?.id || trip.id}>
           <td>{trip.truck?.plateNumber || trip.plateNumberSnap || "—"}</td>
+          <td>{tanggal(allocation?.destinationCompletedAt || trip.arrivedAt || trip.completedAt)}</td>
           <td>{(allocation || trip).sackCount ?? "—"}</td>
           <td><ReceivedSacks trip={trip} allocation={allocation} onSaved={onSaved} /></td>
         </tr>)}</tbody>
@@ -66,7 +73,7 @@ const deliveryEvidence = invoice => {
 const manualLine = type => type === "MATERIAL" ? { date: new Date().toISOString().slice(0,10), truckId: "", documentNo: "", cargoName: "", qty: "", unit: "PCS", rate: "" } : { date: new Date().toISOString().slice(0,10), truckId: "", unloadingDate: "", cargoName: type === "CANGKANG" ? "Cangkang" : "Pupuk", sentPackages: "", sentKg: "", receivedPackages: "", receivedKg: "", billableKg: "", rate: "" };
 const manualSubtotal = form => form.lines.reduce((sum, line) => sum + (form.type === "MATERIAL" ? Number(line.qty || 0) : Number(line.billableKg || line.receivedKg || line.sentKg || 0)) * Number(line.rate || 0), 0);
 const manualPph23 = form => Math.round(manualSubtotal(form) * Number(form.pph23Rate || 0) / 100);
-const invoiceWithoutPph23 = invoice => Math.max(0, Number(invoice?.total || 0) - Number(invoice?.discount || 0));
+const invoiceAfterPph23 = invoice => Math.max(0, Number(invoice?.total || 0) - Number(invoice?.discount || 0));
 const paymentNet = payment => Math.max(0, Number(payment?.amount || 0) - Number(payment?.pph23Amount || 0) - Number(payment?.claimAmount || 0) - Number(payment?.adminFee || 0));
 function invoiceRoute(invoice) {
   const trips = invoice.singleTripLines?.map(line => line.trip) || [];
@@ -100,7 +107,7 @@ export default function Receivables() {
   const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("ALL");
+  const [filter, setFilter] = useState("NOT_PAID");
   const [query, setQuery] = useState("");
   const [invoicePage, setInvoicePage] = useState(1);
   const [modal, setModal] = useState("");
@@ -128,7 +135,7 @@ export default function Receivables() {
   useLiveRefresh(load);
 
   const rows = useMemo(() => data.invoices.filter(invoice => {
-    const matchesStatus = filter === "ALL" || invoice.status === filter;
+    const matchesStatus = filter === "NOT_PAID" ? invoice.status !== "PAID" : filter === "ALL" || invoice.status === filter;
     const needle = query.trim().toLowerCase();
     const matchesQuery = !needle || [invoice.number, invoice.customerName, invoice.order?.orderNo, invoice.manualData?.receipt].some(value => String(value || "").toLowerCase().includes(needle));
     return matchesStatus && matchesQuery;
@@ -380,13 +387,13 @@ export default function Receivables() {
     </section> :
     <section className="ar-panel">
       <div className="ar-panel-heading"><div><span>Daftar invoice</span><h2>Tagihan & pembayaran</h2><p>{rows.length} invoice ditampilkan</p></div><div className="ar-panel-head-actions"><div className="ar-status-legend"><span><i className="draft"/>Draft</span><span><i className="sent"/>Belum Lunas</span><span><i className="paid"/>Lunas</span></div><div className="ar-report-controls"><input className="ar-report-period" aria-label="Periode laporan piutang" type="month" value={reportMonth} onChange={event => setReportMonth(event.target.value)}/><button type="button" disabled={exportBusy} onClick={exportReceivables}><FiDownload/> {exportBusy ? "Mengekspor…" : "Export Excel"}</button><button type="button" disabled={reportBusy} onClick={printMonthlyCashReceipts}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Penerimaan Kas"}</button><button type="button" disabled={reportBusy} onClick={printOutstandingReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Semua Belum Bayar"}</button><button type="button" disabled={reportBusy} onClick={printReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Cetak Periode"}</button></div></div></div>
-      <div className="ar-tools"><input className="ar-search" value={query} onChange={e => { setQuery(e.target.value); setInvoicePage(1); }} placeholder="Cari nomor invoice, pesanan, atau pelanggan..."/><select className="ar-filter" value={filter} onChange={e => { setFilter(e.target.value); setInvoicePage(1); }}><option value="ALL">Semua Status</option><option value="DRAFT">Draft</option><option value="SENT">Belum Lunas</option><option value="PARTIALLY_PAID">Dibayar Sebagian</option><option value="PAID">Lunas</option><option value="VOID">Dibatalkan</option></select><button className="ar-refresh" onClick={load} aria-label="Muat ulang"><FiRefreshCw className={loading ? "ar-spin" : ""}/></button></div>
+      <div className="ar-tools"><input className="ar-search" value={query} onChange={e => { setQuery(e.target.value); setInvoicePage(1); }} placeholder="Cari nomor invoice, pesanan, atau pelanggan..."/><select className="ar-filter" value={filter} onChange={e => { setFilter(e.target.value); setInvoicePage(1); }}><option value="NOT_PAID">Selain Lunas</option><option value="ALL">Semua Status</option><option value="DRAFT">Draft</option><option value="SENT">Belum Lunas</option><option value="PARTIALLY_PAID">Dibayar Sebagian</option><option value="PAID">Lunas</option><option value="VOID">Dibatalkan</option></select><button className="ar-refresh" onClick={load} aria-label="Muat ulang"><FiRefreshCw className={loading ? "ar-spin" : ""}/></button></div>
       <div className={`ar-table-wrap ${loading && !rows.length ? "initial-loading" : ""}`}>{loading && !rows.length && <LoadingState compact label="Memuat piutang" note="Menghitung invoice, pembayaran, dan sisa tagihan…" rows={3} />}<table className="ar-invoice-table"><colgroup><col className="invoice"/><col className="customer"/><col className="due"/><col className="money"/><col className="money"/><col className="money"/><col className="status"/><col className="actions"/></colgroup><thead><tr><th>Invoice</th><th>Pelanggan</th><th>Tanggal Kwitansi</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>
         {pagedInvoiceRows.map(invoice => <tr key={invoice.id} className="ar-clickable-row" tabIndex="0" role="button" aria-label={`Lihat rincian piutang ${invoice.number}`} onClick={() => openInvoiceView(invoice)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openInvoiceView(invoice); } }}>
           <td className="ar-invoice-cell" data-label="Kwitansi / Invoice"><small className="ar-issued-date">Tanggal tagihan: {tanggal(invoice.issuedAt)}</small>{invoice.manualData?.receipt && <strong className="ar-receipt-number"><small>Kwitansi</small>{invoice.manualData.receipt}</strong>}<button type="button" className={`ar-invoice-link ${invoice.manualData?.receipt ? "ar-invoice-link-secondary" : ""}`} onClick={event => { event.stopPropagation(); openInvoiceView(invoice); }}><b>{invoice.number}</b><FiEye aria-hidden="true"/></button><small>{invoice.sourceType?.startsWith("MANUAL_") ? `Tagihan Tunggal · ${invoice.sourceType.replace("MANUAL_FERTILIZER","Pupuk").replace("MANUAL_CANGKANG","Cangkang").replace("MANUAL_MATERIAL","Ambang / Material")}` : invoice.order?.orderNo || (invoice.materialInvoices?.length ? `${invoice.materialInvoices.length} Faktur Muatan` : invoice.singleTrip?.tripNo)}</small>{invoice.order?.shipment?.loss > 0 && <small className="ar-loss">Selisih {invoice.order.shipment.loss.toLocaleString("id-ID")} {invoice.order.shipment.unit || ""}</small>}</td>
           <td className="ar-customer-cell" data-label="Pelanggan"><b>{invoice.customerName}</b><small>{invoiceRoute(invoice)}</small></td>
           <td data-label="Tanggal Kwitansi"><span className="ar-date-value">{tanggal(invoice.manualData?.receiptDate)}</span></td>
-          <td className="ar-money-cell ar-total-cell" data-label="Total"><b>{rupiah(invoice.total)}</b>{Number(invoice.discount || 0) > 0 && <small>Tanpa PPh 23: {rupiah(invoiceWithoutPph23(invoice))}</small>}</td>
+          <td className="ar-money-cell ar-total-cell" data-label="Total"><b>{rupiah(invoice.total)}</b>{Number(invoice.discount || 0) > 0 && <small>Setelah PPh 23: {rupiah(invoiceAfterPph23(invoice))}</small>}</td>
           <td className="ar-money-cell paid" data-label="Dibayar"><b>{rupiah(invoice.paid)}</b>{invoice.payments?.length > 0 && <small>Masuk kas: {rupiah(invoice.cashReceived)}</small>}</td>
           <td className="ar-money-cell ar-balance-cell" data-label="Sisa"><b>{rupiah(invoice.balance)}</b></td>
           <td data-label="Status"><span className={`ar-status ${invoice.status}`}>{statusLabel[invoice.status]}</span></td>
@@ -492,7 +499,7 @@ export default function Receivables() {
           {materialSubtotal > 0 && <div className="ar-order-summary"><span><small>Faktur muatan</small><strong>Tambahan material</strong></span><span><small>Subtotal material</small><strong>{rupiah(materialSubtotal)}</strong></span></div>}
           <div className="ar-grid2"><label>Pajak (%)<input min="0" max="100" step="0.01" type="number" value={invoiceForm.taxRate} onChange={e => setInvoiceForm({...invoiceForm, taxRate:e.target.value})} placeholder="Kosongkan jika tidak ada"/><small className="ar-optional">Opsional, mengurangi subtotal.</small></label><label>PPH23 (%)<input min="0" max="100" step="0.01" type="number" value={invoiceForm.pph23Rate} onChange={e => setInvoiceForm({...invoiceForm, pph23Rate:e.target.value})}/><small className="ar-optional">Otomatis 2%, dapat diubah.</small></label></div>
           <label>Catatan <small className="ar-optional">Opsional</small><textarea rows="2" value={invoiceForm.notes} onChange={e => setInvoiceForm({...invoiceForm, notes:e.target.value})} placeholder="Keterangan tambahan untuk pelanggan"/></label>
-          <div className="ar-total"><span><small>Draft tagihan</small>Harga dilengkapi melalui Detail &amp; Harga setelah Draft dibuat{selectedSource?.type === "MATERIAL" && pph23 > 0 && <small>Tanpa PPh 23: {rupiah(total - pph23)}</small>}</span><strong>{selectedSource?.type === "MATERIAL" ? rupiah(total) : "Belum dihitung"}</strong></div>
+          <div className="ar-total"><span><small>Draft tagihan</small>Harga dilengkapi melalui Detail &amp; Harga setelah Draft dibuat{selectedSource?.type === "MATERIAL" && pph23 > 0 && <small>Setelah PPh 23: {rupiah(total - pph23)}</small>}</span><strong>{selectedSource?.type === "MATERIAL" ? rupiah(total) : "Belum dihitung"}</strong></div>
         </section>
       </div>
       <div className="ms-dialog-foot ar-modal-actions"><span className={`ar-save-hint ${invoiceBlockReason ? "waiting" : "ready"}`}>{invoiceBlockReason || "Sumber siap disimpan sebagai Draft"}</span><button type="button" className="secondary" onClick={() => setModal("")}>Batal</button><button className="ar-primary ar-save-invoice" disabled={!canSaveInvoice} title={invoiceBlockReason || "Buat Draft Invoice"}>{busy ? <><FiRefreshCw className="ar-spin"/> Menyimpan...</> : <><FiCheck/> Buat Draft</>}</button></div>
@@ -503,7 +510,7 @@ export default function Receivables() {
       <div className="ar-invoice-view-body">
         <section className="ar-view-summary">
           <div><small>Status</small><span className={`ar-status ${selected.status}`}>{statusLabel[selected.status]}</span></div>
-          <div><small>Total tagihan</small><strong>{rupiah(selected.total)}</strong>{Number(selected.discount || 0) > 0 && <span>Tanpa PPh 23: {rupiah(invoiceWithoutPph23(selected))}</span>}</div>
+          <div><small>Total tagihan{Number(selected.discount) > 0 && " sebelum PPh 23"}</small><strong>{rupiah(selected.total)}</strong>{Number(selected.discount || 0) > 0 && <span>Setelah PPh 23: {rupiah(invoiceAfterPph23(selected))}</span>}</div>
           <div><small>Sudah dibayar</small><strong className="paid">{rupiah(selected.paid)}</strong></div>
           <div className="balance"><small>Sisa piutang</small><strong>{rupiah(selected.balance)}</strong></div>
         </section>

@@ -30,7 +30,7 @@ const invoiceReceiptStyles = `
   .detail-grid{table-layout:fixed;margin:0}
   .detail-grid th,.detail-grid td{padding:6px;border:1px solid #aab8af;vertical-align:middle;letter-spacing:0}
   .detail-grid th{font-size:10px;text-align:center;text-transform:none;color:inherit;background:#edf2ee}
-  .detail-grid tbody td:nth-child(-n+3){font-size:10px}
+  .detail-grid:not(.permata-grid) tbody td:nth-child(-n+2), .permata-grid tbody td:nth-child(-n+3){font-size:10px}
   .detail-grid .right{font-variant-numeric:tabular-nums}
   .detail-grid tfoot{font-weight:700;background:#edf2ee}
   .detail-grid tfoot th,.detail-grid tfoot td{border-top:1.5px solid #52695b}
@@ -138,13 +138,13 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total }) {
     </div>
     <p class="detail-address">Kepada Yth.<br><strong>${esc(invoice.customerName)}</strong><br>${esc(invoice.billingAddress || "Di tempat")}</p>
     <table class="detail-grid">
-      <colgroup>${(showSacks ? [11,11,11,19,7,11,7,13,10] : [13,14,13,24,12,13,11]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
-      <thead><tr><th>Tgl</th><th>No. Polisi</th><th>Tgl Bongkar</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
+      <colgroup>${(showSacks ? [13,13,21,7,13,7,15,11] : [16,15,26,15,16,12]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
+      <thead><tr><th>No. Polisi</th><th>Tgl Bongkar</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
       <tbody>${loads.map(row => `<tr>
-        <td>${formatDate(row.date)}</td><td>${esc(row.plate || "-")}</td><td>${formatDate(row.unloadingDate)}</td><td>${esc(row.cargo || "-")}</td>
+        <td>${esc(row.plate || "-")}</td><td>${formatDate(row.unloadingDate)}</td><td>${esc(row.cargo || "-")}</td>
         ${showSacks ? `<td class="right">${number(row.sentPackages)}</td>` : ""}<td class="right">${number(row.initial)}</td>${showSacks ? `<td class="right">${number(row.receivedPackages)}</td>` : ""}<td class="right">${number(row.unloaded)}</td><td class="right">${difference(row.delta)}</td>
       </tr>`).join("")}</tbody>
-      <tfoot><tr><th scope="row" colspan="4">TOTAL</th>${showSacks ? `<td class="right">${number(sackTotal("sentPackages"))}</td>` : ""}<td class="right">${number(sum("initial"))}</td>${showSacks ? `<td class="right">${number(sackTotal("receivedPackages"))}</td>` : ""}<td class="right">${number(sum("unloaded"))}</td><td class="right">${difference(sum("delta"))}</td></tr></tfoot>
+      <tfoot><tr><th scope="row" colspan="3">TOTAL</th>${showSacks ? `<td class="right">${number(sackTotal("sentPackages"))}</td>` : ""}<td class="right">${number(sum("initial"))}</td>${showSacks ? `<td class="right">${number(sackTotal("receivedPackages"))}</td>` : ""}<td class="right">${number(sum("unloaded"))}</td><td class="right">${difference(sum("delta"))}</td></tr></tfoot>
     </table>
     <dl class="detail-summary">
       ${summaryRow("Angkut dari", from || origins.join(", "))}
@@ -152,7 +152,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total }) {
       ${rates.length ? summaryRow(rateLabel, rates.join(", ")) : ""}
       ${invoice.tax ? summaryRow("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? summaryRow("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${invoice.discount ? summaryRow("PPh 23", `-${money(invoice.discount)}`) : ""}
+      ${invoice.discount ? summaryRow("PPh 23 saat pembayaran", money(invoice.discount)) : ""}
       ${summaryRow("Total ongkos", `${money(total)} (${total === 0 ? "Nol rupiah" : terbilang(total)})`, "detail-total")}
       ${invoice.notes ? summaryRow("Catatan", invoice.notes) : ""}
     </dl>
@@ -217,7 +217,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total }) {
       ${field("Ongkos", calculation, subtotal === total ? "permata-charge-total" : "")}
       ${invoice.tax ? field("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? field("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${invoice.discount ? field("PPh 23", `-${money(invoice.discount)}`) : ""}
+      ${invoice.discount ? field("PPh 23 saat pembayaran", money(invoice.discount)) : ""}
       ${subtotal !== total ? field("Total Tagihan", money(total), "permata-charge-total") : ""}
       ${field("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? field("Catatan", invoice.notes) : ""}
