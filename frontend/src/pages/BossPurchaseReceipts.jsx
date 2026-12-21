@@ -333,8 +333,30 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
               return <article className="boss-purchase-line" key={entry.id}>
                 <strong>{payload.supplierName} · {payload.deliveryNote}</strong>
                 <small>{payload.receivedDate} · {payload.locationName} · {entry.receipt?.number || (entry.rejectedAt ? "Ditolak" : "Menunggu owner")}</small>
-                <ul>{payload.items.map((line, i) => <li key={i}><b>{destination(line)}</b> · {line.name} · {line.qty} {line.unit} × {money(line.unitPrice)} · diskon {line.discountBps / 100}% · {money(lineTotal(line.qty, line.unitPrice, line.discountBps))}{line.serials.length > 0 && ` · Seri ${line.serials.join(", ")}`}</li>)}</ul>
-                <strong>Total setelah diskon {money(payload.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, line.discountBps), 0))}</strong>
+                <div className="boss-review-scroll" tabIndex={0} role="region" aria-label="Rincian barang">
+                  <table aria-label={`Rincian pesanan ${payload.deliveryNote}`}>
+                    <thead><tr>
+                      {["Barang / jasa", "Tujuan", "Jumlah", "Harga satuan", "Diskon", "Subtotal"].map(label =>
+                        <th key={label} scope="col">{label}</th>)}
+                    </tr></thead>
+                    <tbody>{payload.items.map((line, i) => (
+                      <tr key={i}>
+                        <th scope="row">{line.name}
+                          {line.serials.length > 0 && <small>Seri {line.serials.join(", ")}</small>}
+                        </th>
+                        <td>{destination(line)}</td>
+                        <td>{line.qty} {line.unit}</td>
+                        <td>{money(line.unitPrice)}</td>
+                        <td>{(line.discountBps / 100).toLocaleString("id-ID")}%</td>
+                        <td>{money(lineTotal(line.qty, line.unitPrice, line.discountBps))}</td>
+                      </tr>
+                    ))}</tbody>
+                    <tfoot><tr>
+                      <th scope="row" colSpan={5}>Total setelah diskon</th>
+                      <td>{money(payload.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, line.discountBps), 0))}</td>
+                    </tr></tfoot>
+                  </table>
+                </div>
                 {sharedTotal > 0 && pendingReview && <section className="service-cost">
                   <strong>Pilih barang untuk pembagian jasa · {money(sharedTotal)}</strong>
                   {payload.items.map((line, i) => line.kind !== "SERVICE" && <label key={i}>

@@ -871,7 +871,9 @@ export default function Trucks() {
               )}
               <Field label="Catatan (opsional)"><textarea style={{ ...s.input, minHeight: 82, resize: "vertical" }} value={stnkRenewal.notes} onChange={(e) => setStnkRenewal((v) => ({ ...v, notes: e.target.value }))} placeholder="Pajak, administrasi, atau keterangan lainnya" /></Field>
               <div style={{ padding: 12, borderRadius: 7, background: BRAND.warningBg, color: "#92400E", fontSize: 13, lineHeight: 1.5 }}>
-                Setelah disimpan, transaksi berstatus <strong>Diajukan</strong>. Unggah bukti pembayaran melalui halaman Pengeluaran agar dapat disetujui dan masuk ke laporan laba/rugi armada.
+                Setelah disimpan, transaksi berstatus <strong>Diajukan</strong>. {stnkRenewal.paymentMethod === "CASH"
+                  ? <>Setelah membayar tunai, tekan <strong>Bayar</strong> di halaman Pengeluaran tanpa mengunggah bukti.</>
+                  : "Unggah bukti pembayaran melalui halaman Pengeluaran agar dapat disetujui dan masuk ke laporan laba/rugi armada."}
               </div>
               <div style={{ display: "flex", gap: 12 }}>
                 <button style={{ ...s.primaryBtn, flex: 1 }} disabled={stnkSaving}>{stnkSaving ? "Menyimpan…" : "Simpan & Catat Pengeluaran"}</button>

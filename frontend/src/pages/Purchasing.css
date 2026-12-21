@@ -646,3 +646,46 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
 }
 .supplier-bill-items li + li { border-top: 1px solid #edf1f6; }
 .supplier-bill-items strong { flex-shrink: 0; max-width: 45%; text-align: right; }
+
+.boss-purchase-line .boss-review-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+}
+.boss-review-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.boss-review-scroll table :is(th, td) {
+  padding: 10px;
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: top;
+  border-bottom: 1px solid #e5eaf0;
+}
+.boss-review-scroll table :is(thead, tbody) tr > :nth-child(-n+2) {
+  text-align: left;
+}
+.boss-review-scroll table tbody th {
+  min-width: 145px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.boss-review-scroll tbody small {
+  display: block;
+  font-weight: 400;
+  color: #526580;
+}
+.boss-review-scroll thead th {
+  background: #f5f7fa;
+  color: #475b78;
+  font-size: 12px;
+}
+.boss-review-scroll table tfoot :is(th, td) {
+  background: #ecf8f1;
+  color: #11643e;
+  border: none;
+  font-weight: 700;
+}

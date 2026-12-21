@@ -1433,7 +1433,7 @@ export default function Purchasing() {
             <label className="receipt-upload">
               <input required={requiresPaymentProof(row.method)} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => updatePaymentRow(index, { proofFile: event.target.files?.[0] || null })} />
               <span className="receipt-upload-icon"><FiUploadCloud aria-hidden="true" /></span>
-              <span><strong>{row.proofFile?.name || "Lampirkan bukti pembayaran"}</strong><small>{requiresPaymentProof(row.method) ? "Wajib" : "Opsional"} · gambar atau PDF</small></span>
+              <span><strong>{row.proofFile?.name || (row.method === "CASH" ? "Tunai bisa diajukan tanpa bukti" : "Lampirkan bukti pembayaran")}</strong><small>{requiresPaymentProof(row.method) ? "Wajib" : "Opsional"} · gambar atau PDF</small></span>
             </label>
           </fieldset>)}
           <div className="payment-totals" aria-live="polite">

@@ -937,7 +937,7 @@ export default function Expenses() {
                       ) : null}
                       {canUploadProof && x.paymentMethod === "CASH" && x.status === "SUBMITTED" && (
                         <button type="button" className="exp-btn sm approve" disabled={Boolean(actionBusy[x.id])}
-                          onClick={event => { event.stopPropagation(); payCash(x.id); }}>
+                          title="Tandai dibayar tunai tanpa mengunggah bukti" onClick={event => { event.stopPropagation(); payCash(x.id); }}>
                           <FiCheckCircle aria-hidden="true" /> {actionBusy[x.id] === "cash" ? "Menyimpan…" : "Bayar"}
                         </button>
                       )}
