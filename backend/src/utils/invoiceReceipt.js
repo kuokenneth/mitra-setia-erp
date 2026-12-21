@@ -114,6 +114,8 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total }) {
     return { ...row, initial, unloaded, delta: initial == null || unloaded == null ? null : unloaded - initial };
   });
   const sum = key => loads.reduce((total, row) => row[key] == null ? total : (total ?? 0) + row[key], null);
+  const showSacks = loads.some(row => row.sentPackages != null || row.receivedPackages != null);
+  const sackTotal = key => loads.every(row => row[key] != null) ? sum(key) : null;
   const number = value => value == null ? "-" : esc(num(value));
   const rates = [...new Set(rows.filter(row => Number(row.rate) > 0 && row.unit).map(row => {
     const unit = String(row.unit).trim().toLowerCase();
@@ -136,13 +138,13 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total }) {
     </div>
     <p class="detail-address">Kepada Yth.<br><strong>${esc(invoice.customerName)}</strong><br>${esc(invoice.billingAddress || "Di tempat")}</p>
     <table class="detail-grid">
-      <colgroup><col style="width:13%"><col style="width:14%"><col style="width:13%"><col style="width:24%"><col style="width:12%"><col style="width:13%"><col style="width:11%"></colgroup>
-      <thead><tr><th>Tgl</th><th>No. Polisi</th><th>Tgl Bongkar</th><th>Jenis Barang</th><th>Timbangan Awal<br>(kg)</th><th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
+      <colgroup>${(showSacks ? [11,11,11,19,7,11,7,13,10] : [13,14,13,24,12,13,11]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
+      <thead><tr><th>Tgl</th><th>No. Polisi</th><th>Tgl Bongkar</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
       <tbody>${loads.map(row => `<tr>
         <td>${formatDate(row.date)}</td><td>${esc(row.plate || "-")}</td><td>${formatDate(row.unloadingDate)}</td><td>${esc(row.cargo || "-")}</td>
-        <td class="right">${number(row.initial)}</td><td class="right">${number(row.unloaded)}</td><td class="right">${difference(row.delta)}</td>
+        ${showSacks ? `<td class="right">${number(row.sentPackages)}</td>` : ""}<td class="right">${number(row.initial)}</td>${showSacks ? `<td class="right">${number(row.receivedPackages)}</td>` : ""}<td class="right">${number(row.unloaded)}</td><td class="right">${difference(row.delta)}</td>
       </tr>`).join("")}</tbody>
-      <tfoot><tr><th scope="row" colspan="4">TOTAL</th><td class="right">${number(sum("initial"))}</td><td class="right">${number(sum("unloaded"))}</td><td class="right">${difference(sum("delta"))}</td></tr></tfoot>
+      <tfoot><tr><th scope="row" colspan="4">TOTAL</th>${showSacks ? `<td class="right">${number(sackTotal("sentPackages"))}</td>` : ""}<td class="right">${number(sum("initial"))}</td>${showSacks ? `<td class="right">${number(sackTotal("receivedPackages"))}</td>` : ""}<td class="right">${number(sum("unloaded"))}</td><td class="right">${difference(sum("delta"))}</td></tr></tfoot>
     </table>
     <dl class="detail-summary">
       ${summaryRow("Angkut dari", from || origins.join(", "))}

@@ -1,3 +1,4 @@
+import ReceivedSacks from "../components/ReceivedSacks";
 import LinkedArchiveDocuments from "../archive/LinkedArchiveDocuments";
 import { printEmployeeReceivables } from "./printEmployeeReceivables";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -13,6 +14,28 @@ import { confirmDialog } from "../ui/dialogService";
 const rupiah = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(value) || 0);
 const tanggal = value => value ? new Date(value).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const statusLabel = { DRAFT: "Draft", SENT: "Belum Lunas", PARTIALLY_PAID: "Dibayar Sebagian", PAID: "Lunas", VOID: "Dibatalkan" };
+function InvoiceSacks({ invoice, onSaved }) {
+  const ids = new Set(invoice.manualData?.orderTripIds || []);
+  const rows = invoice.order?.tripAllocations?.length
+    ? invoice.order.tripAllocations.filter(a => ids.has(a.trip.id)).map(a => ({ trip: a.trip, allocation: a }))
+    : (invoice.order?.trips || []).filter(t => ids.has(t.id)).map(trip => ({ trip }));
+  if (!rows.length || invoice.status === "VOID") return null;
+  return <section className="ar-view-section">
+    <header><div><span>{invoice.order.deliveryOrderNo}</span><h3>Jumlah sak per armada</h3></div></header>
+    <p>Isi sesuai bukti bongkar, lalu simpan tiap baris. Biarkan kosong jika belum diketahui.</p>
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", textAlign: "left" }}>
+        <thead><tr><th>No. polisi</th><th>Sak awal</th><th>Sak tiba</th></tr></thead>
+        <tbody>{rows.map(({ trip, allocation }) => <tr key={allocation?.id || trip.id}>
+          <td>{trip.truck?.plateNumber || trip.plateNumberSnap || "—"}</td>
+          <td>{(allocation || trip).sackCount ?? "—"}</td>
+          <td><ReceivedSacks trip={trip} allocation={allocation} onSaved={onSaved} /></td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
 const initialData = { customers: [], trucks: [], invoices: [], employeeReceivables: [], eligibleOrders: [], eligibleSources: [], stats: { invoiced: 0, received: 0, outstanding: 0 } };
 const invoiceDateKey = (value = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(value));
 const invoicePeriodLabel = date => date
@@ -490,6 +513,7 @@ export default function Receivables() {
           <div><small>Sumber tagihan</small><b>{selected.manualData?.title || selected.order?.orderNo || selected.singleTrip?.tripNo || (selected.materialInvoices?.length ? `${selected.materialInvoices.length} Faktur Muatan` : "Tagihan pelanggan")}</b><span>{invoiceRoute(selected) || "—"}</span></div>
           <div><small>Kwitansi / referensi</small><b>{selected.manualData?.receipt || selected.manualData?.reference || selected.order?.deliveryOrderNo || "—"}</b><span>{selected.billingAddress || "Alamat penagihan belum dicatat"}</span></div>
         </div>{selected.notes && <div className="ar-view-notes"><small>Catatan</small><p>{selected.notes}</p></div>}</section>
+        <InvoiceSacks invoice={selected} onSaved={load} />
         {!!selected.manualLines?.length && <section className={`ar-view-section ar-view-lines-section ${selected.manualLines.length > 3 ? "scrollable" : ""}`}><header><div><span>Rincian tagihan</span><h3>{selected.manualLines.length} baris pekerjaan</h3></div></header><div className={`ar-view-lines ${selected.manualLines.length > 3 ? "scrollable" : ""}`} role="region" aria-label="Daftar rincian tagihan" tabIndex={selected.manualLines.length > 3 ? 0 : undefined}>{selected.manualLines.map((line, index) => <article key={line.id || index}><span><b>{line.data?.cargoName || `Baris ${index + 1}`}</b><small>{line.truck?.plateNumber || line.data?.plateNumber || "Tanpa nopol"} · {tanggal(line.data?.date)}</small></span><span><b>{Number(line.quantity || 0).toLocaleString("id-ID")} {line.unit || ""}</b><small>{rupiah(line.rate)} / {line.unit || "unit"}</small></span><strong>{rupiah(line.amount)}</strong></article>)}</div></section>}
         <section className="ar-view-section"><header><div><span>Riwayat pembayaran</span><h3>{selected.payments?.length ? `${selected.payments.length} pembayaran diterima` : "Belum ada pembayaran"}</h3></div></header>{selected.payments?.length ? <div className="ar-view-payments">{selected.payments.map(payment => <article key={payment.id}><span><b>{tanggal(payment.receivedAt)}</b><small>{payment.method === "BANK_TRANSFER" ? "Transfer Bank" : payment.method === "CASH" ? "Tunai" : "Lainnya"}{payment.reference ? ` · ${payment.reference}` : ""}</small><small>PPh 23: -{rupiah(payment.pph23Amount)} · Klaim: -{rupiah(payment.claimAmount)} · Admin: -{rupiah(payment.adminFee)}</small></span><span className="ar-payment-values"><small>Dibayar {rupiah(payment.amount)}</small><strong>Kas masuk {rupiah(paymentNet(payment))}</strong></span></article>)}</div> : <p className="ar-view-empty">Sisa piutang belum memiliki transaksi pembayaran.</p>}</section>
         <LinkedArchiveDocuments invoice={selected} />

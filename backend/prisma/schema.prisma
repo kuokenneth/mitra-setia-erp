@@ -910,6 +910,7 @@ model Trip {
   qtyPlanned      Float? // planned load for this trip
   qtyActual       Float? // optional, fill when ARRIVED/COMPLETED
   unitSnap        String? // ✅ ADD THIS
+  receivedSackCount Int?
   sackCount       Int?
   kgPerSack       Float?
   plannedWeightKg Float?
@@ -988,6 +989,7 @@ model TripOrderAllocation {
   qtyActual              Float?
   actualWeightKg         Float?
   unitSnap               String?
+  receivedSackCount      Int?
   sackCount              Int?
   kgPerSack              Float?
   plannedWeightKg        Float?

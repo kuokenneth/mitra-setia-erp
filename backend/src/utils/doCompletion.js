@@ -14,7 +14,7 @@ function orderQuantity(row, kg) {
   return kg;
 }
 
-async function finishDO(tx, trip, allocationId, kg, time, owner) {
+async function finishDO(tx, trip, allocationId, kg, time, owner, receivedSackCount = null) {
   const row = trip.orderAllocations.find(a => a.id === allocationId);
   if (!row) throw new Error("Pilih satu DO untuk diselesaikan");
   if (row.actualWeightKg != null) throw new Error("Berat DO sudah dikonfirmasi");
@@ -26,7 +26,7 @@ async function finishDO(tx, trip, allocationId, kg, time, owner) {
   const arrival = row.destinationArrivedAt && row.destinationArrivedAt <= time ? row.destinationArrivedAt : time;
   const changed = await tx.tripOrderAllocation.updateMany({
     where: { id: row.id, tripId: trip.id, actualWeightKg: null },
-    data: { actualWeightKg: kg, qtyActual: orderQuantity(row, kg), destinationArrivedAt: arrival, destinationCompletedAt: time },
+    data: { receivedSackCount, actualWeightKg: kg, qtyActual: orderQuantity(row, kg), destinationArrivedAt: arrival, destinationCompletedAt: time },
   });
   if (!changed.count) throw new Error("DO sudah berubah. Muat ulang trip.");
   const others = trip.orderAllocations.filter(a => a.id !== row.id);
@@ -37,7 +37,10 @@ async function finishDO(tx, trip, allocationId, kg, time, owner) {
       gpsArrivalCandidateAt: null, arrivedAt: arrived ? trip.arrivedAt || arrival : null, qtyActual: null };
   }
   const total = others.reduce((sum, a) => sum + a.actualWeightKg, kg);
-  return { status: "COMPLETED", phase: "COMPLETED", qtyActual: orderQuantity(trip, total),
+  const counts = [...others.map(a => a.receivedSackCount), receivedSackCount];
+  const totalSacks = counts.every(n => n != null) ? counts.reduce((sum, n) => sum + n, 0) : null;
+  if (totalSacks > 2147483647) throw new Error("Total jumlah sak terlalu besar");
+  return { status: "COMPLETED", receivedSackCount: totalSacks, phase: "COMPLETED", qtyActual: orderQuantity(trip, total),
     arrivedAt: new Date(Math.max(arrival, ...others.map(a => a.destinationArrivedAt))),
     completedAt: new Date(Math.max(time, ...others.map(a => a.destinationCompletedAt))) };
 }

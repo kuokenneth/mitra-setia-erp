@@ -55,3 +55,15 @@ test("reject unknown DO, invalid weights and times, preserve single and material
   trip.orderAllocations[1].order={cargoCategory:"MATERIAL"};
   assert.equal(separateDOs(trip),false);
 });
+
+test("received sacks stay separate per DO and are summed only when complete", async () => {
+  const { tx, trip } = fixture();
+  trip.orderAllocations[0].sackCount = 400;
+  Object.assign(trip, await finishDO(tx, trip, "A", 19940, first, true, 399));
+  assert.equal(trip.orderAllocations[0].sackCount, 400);
+  assert.equal(trip.orderAllocations[0].receivedSackCount, 399);
+  assert.equal(trip.orderAllocations[1].receivedSackCount, undefined);
+  const result = await finishDO(tx, trip, "B", 9990, last, true, 200);
+  assert.equal(result.receivedSackCount, 599);
+  assert.equal(result.qtyActual, 29930);
+});

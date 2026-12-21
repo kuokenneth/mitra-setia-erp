@@ -906,6 +906,46 @@ router.patch("/:id/allocations/:allocationId/load", authRequired, async (req, re
   } catch (e) { res.status(400).json({ error: e.message || "Gagal mencatat muatan" }); }
 });
 
+router.patch("/:id/received-sacks", authRequired, async (req, res) => {
+  if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
+  const { receivedSackCount, allocationId } = req.body || {};
+  if (!Number.isInteger(receivedSackCount) || receivedSackCount < 0 || receivedSackCount > 2147483647) {
+    return res.status(400).json({ error: "Masukkan jumlah sak bulat, minimal 0." });
+  }
+  try {
+    await prisma.$transaction(async tx => {
+      const trip = await tx.trip.findUnique({
+        where: { id: req.params.id }, include: { orderAllocations: true },
+      });
+      if (!trip || trip.status === "CANCELLED") throw new Error("Trip tidak tersedia.");
+      const rows = trip.orderAllocations;
+      const row = rows.find(a => a.id === allocationId);
+      if (rows.length && !row || !rows.length && allocationId) throw new Error("Pilih DO yang sesuai.");
+      if (trip.status !== "COMPLETED" && !(row?.destinationCompletedAt && row.actualWeightKg != null)) {
+        throw new Error("Trip atau DO belum selesai.");
+      }
+      if (row) {
+        const result = await tx.tripOrderAllocation.updateMany({
+          where: { id: row.id, tripId: trip.id, receivedSackCount: null },
+          data: { receivedSackCount },
+        });
+        if (!result.count) throw new Error("Jumlah sak sudah diisi. Muat ulang halaman.");
+      } else if (trip.receivedSackCount != null) throw new Error("Jumlah sak sudah diisi.");
+      const others = rows.filter(a => a.id !== row?.id);
+      const total = others.every(a => a.receivedSackCount != null)
+        ? others.reduce((n, a) => n + a.receivedSackCount, receivedSackCount) : null;
+      if (total > 2147483647) throw new Error("Total jumlah sak terlalu besar.");
+      const result = await tx.trip.updateMany({
+        where: { id: trip.id, updatedAt: trip.updatedAt }, data: { receivedSackCount: total },
+      });
+      if (!result.count) throw new Error("Data trip berubah. Muat ulang halaman.");
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.patch("/:id/arrival-weight", authRequired, async (req, res) => {
   if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
   const qtyActual = req.body?.qtyActual;
@@ -1248,6 +1288,10 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       return res.status(400).json({ error: "Tanggal selesai harus valid dan tidak boleh di masa depan" });
     }
     const ts = completedAt || toDate(req.body?.timestamp) || new Date();
+    const receivedSackCount = req.body?.receivedSackCount ?? null;
+    if (receivedSackCount != null && (nextStatus !== "COMPLETED" || !Number.isInteger(receivedSackCount) || receivedSackCount < 0 || receivedSackCount > 2147483647)) {
+      return res.status(400).json({ error: "Jumlah sak tiba harus berupa bilangan bulat nonnegatif saat menyelesaikan trip" });
+    }
     const submittedQtyActual = req.body?.qtyActual === "" || req.body?.qtyActual == null ? null : Number(req.body.qtyActual);
     const forceComplete = req.body?.forceComplete === true;
 
@@ -1326,7 +1370,7 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       }
 
       if (perDO) {
-        const change = await finishDO(tx, trip, req.body?.allocationId, submittedQtyActual, completedAt, req.user.role === "OWNER");
+        const change = await finishDO(tx, trip, req.body?.allocationId, submittedQtyActual, completedAt, req.user.role === "OWNER", receivedSackCount);
         const saved = await tx.trip.update({
           where: { id, status: trip.status, updatedAt: trip.updatedAt },
           data: change,
@@ -1340,6 +1384,14 @@ router.patch("/:id/status", authRequired, async (req, res) => {
 
       // timestamps + snapshots
       const data = { status: nextStatus };
+      if (receivedSackCount != null) {
+        data.receivedSackCount = receivedSackCount;
+        if (trip.orderAllocations.length === 1) {
+          await tx.tripOrderAllocation.update({
+            where: { id: trip.orderAllocations[0].id }, data: { receivedSackCount },
+          });
+        }
+      }
       if (resolvedQtyActual !== null) {
         if (!Number.isFinite(resolvedQtyActual) || resolvedQtyActual <= 0) throw new Error("Berat tiba harus lebih dari nol");
         data.qtyActual = resolvedQtyActual;
