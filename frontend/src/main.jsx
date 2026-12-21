@@ -38,6 +38,7 @@ import Purchasing from "./pages/Purchasing";
 import ReceiptProofSearch from "./pages/ReceiptProofSearch";
 import PriceAnalytics from "./pages/PriceAnalytics";
 import Receivables from "./pages/Receivables";
+import DocumentArchive from "./pages/DocumentArchive";
 import Accounting from "./pages/Accounting";
 import FleetProfitability from "./pages/FleetProfitability";
 import FleetMap from "./pages/FleetMap";
@@ -93,6 +94,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/receipt-proof-search" element={<ReceiptProofSearch />} />
             <Route path="/price-analytics" element={<ProtectedRoute reportAccess="canViewPriceAnalytics"><PageErrorBoundary><PriceAnalytics /></PageErrorBoundary></ProtectedRoute>} />
             <Route path="/receivables" element={<Receivables />} />
+            <Route path="/documents" element={<PageErrorBoundary><DocumentArchive /></PageErrorBoundary>} />
             <Route path="/accounting" element={<Accounting />} />
             <Route path="/fleet-profitability" element={<ProtectedRoute reportAccess="canViewFleetProfitability"><FleetProfitability /></ProtectedRoute>} />
             <Route path="/audit-trail" element={<AuditTrail />} />

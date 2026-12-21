@@ -277,6 +277,7 @@ model User {
   truckManualRevenuesCreated       TruckManualRevenue[]        @relation("TruckManualRevenueCreatedBy")
   expenseReturnsCreated            ExpenseReturn[]             @relation("ExpenseReturnCreatedBy")
   aiConversations                  AiConversation[]            @relation("AiConversationUser")
+  archiveDocumentsCreated ArchiveDocument[] @relation("ArchiveDocumentCreatedBy")
 }
 
 model AuditLog {
@@ -656,6 +657,7 @@ model Customer {
   invoices       Invoice[]
   billingTrips   Trip[]                 @relation("TripBillingCustomer")
   materialStocks MaterialStockReceipt[]
+  archiveDocuments ArchiveDocument[]
 }
 
 ////////////////////////////////////////////////////
@@ -773,6 +775,7 @@ model Invoice {
   @@index([status])
   @@index([dueAt])
   @@index([customerId])
+  archiveDocuments ArchiveDocument[]
 }
 
 model ManualInvoiceLine {
@@ -1865,6 +1868,7 @@ model StoredFile {
 
   @@index([createdAt])
   @@index([storageProvider])
+  archiveDocumentFiles ArchiveDocumentFile[]
 }
 
 // Analitik Harga Sparepart: warning thresholds and reference-price rules.
@@ -2108,4 +2112,75 @@ model AiToolLog {
   @@index([createdAt])
   @@index([userId])
   @@index([kind])
+}
+
+// ---------------------------------------------------------------------------
+// Arsip Dokumen: important company documents (berita acara, surat jalan,
+// kontrak, bukti bayar, surat legal) kept in cloud storage and searchable.
+// Files live in StoredFile (R2); deleting a document is a soft delete.
+model ArchiveFolder {
+  id          String            @id @default(cuid())
+  name        String            @unique
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  documents   ArchiveDocument[]
+}
+
+model ArchiveDocument {
+  id           String                 @id @default(cuid())
+  title        String
+  type         String                 @default("LAINNYA")
+  number       String?
+  documentDate DateTime?
+  notes        String?
+  tags         String[]               @default([])
+  folderId     String?
+  folder       ArchiveFolder?         @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  customerId   String?
+  customer     Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  invoiceId    String?
+  invoice      Invoice?               @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdById  String?
+  createdBy    User?                  @relation("ArchiveDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  deletedAt    DateTime?
+  deletedById  String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  files        ArchiveDocumentFile[]
+  emails       ArchiveDocumentEmail[]
+
+  @@index([deletedAt, documentDate])
+  @@index([folderId])
+  @@index([customerId])
+  @@index([invoiceId])
+}
+
+model ArchiveDocumentFile {
+  id           String          @id @default(cuid())
+  documentId   String
+  document     ArchiveDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  storedFileId String
+  storedFile   StoredFile      @relation(fields: [storedFileId], references: [id])
+  fileName     String
+  mimeType     String
+  size         Int
+  sortOrder    Int             @default(0)
+  createdAt    DateTime        @default(now())
+
+  @@index([documentId, sortOrder])
+}
+
+model ArchiveDocumentEmail {
+  id         String          @id @default(cuid())
+  documentId String
+  document   ArchiveDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  recipients String[]
+  subject    String
+  sentById   String?
+  sentByName String?
+  providerId String?
+  createdAt  DateTime        @default(now())
+
+  @@index([documentId, createdAt])
 }

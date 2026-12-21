@@ -32,7 +32,7 @@ function matchField(value, cond) {
     if (op === "equals" && (value == null ? c !== null : lower(value, cond.mode) !== lower(c, cond.mode))) return false;
     if (op === "in" && !c.includes(value)) return false;
     if (op === "notIn" && c.includes(value)) return false;
-    if (op === "not" && (isObj(c) ? matchField(value, c) : value === c)) return false;
+    if (op === "not" && (isObj(c) ? matchField(value, c) : (value ?? null) === c)) return false;
     if (op === "contains" && (value == null || !lower(value, cond.mode).includes(lower(c, cond.mode)))) return false;
     if (op === "startsWith" && (value == null || !lower(value, cond.mode).startsWith(lower(c, cond.mode)))) return false;
     if (op === "endsWith" && (value == null || !lower(value, cond.mode).endsWith(lower(c, cond.mode)))) return false;
@@ -62,7 +62,8 @@ function sortRows(rows, orderBy) {
   const list = Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : [];
   return [...rows].sort((a, b) => {
     for (const o of list) {
-      const [k, dir] = Object.entries(o)[0];
+      const [k, spec] = Object.entries(o)[0];
+      const dir = typeof spec === "string" ? spec : spec?.sort;
       if (typeof dir !== "string") continue;
       const av = a[k]; const bv = b[k];
       if (av == null && bv == null) continue;
@@ -75,15 +76,61 @@ function sortRows(rows, orderBy) {
   });
 }
 
-function createFakePrisma(seed = {}, { writes = true } = {}) {
+/**
+ * @param seed      initial rows per model
+ * @param relations optional normalised relations, e.g.
+ *   { archiveDocument: { folder: { model: "archiveFolder", fk: "folderId" },
+ *                        files: { model: "archiveDocumentFile", fk: "documentId", many: true } } }
+ *   With relations, filters/includes resolve them and nested `create` /
+ *   `deleteMany` writes are applied to the child table.
+ */
+function createFakePrisma(seed = {}, { writes = true, relations = {} } = {}) {
   const tables = Object.fromEntries(Object.entries(seed).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
   const calls = [];
   const table = (name) => (tables[name] ||= []);
+  const rel = (name) => relations[name] || {};
+  // Attach related rows (one level) so relation filters and includes work.
+  const hydrate = (name, row) => {
+    const r = rel(name);
+    if (!Object.keys(r).length) return row;
+    const out = { ...row };
+    for (const [field, d] of Object.entries(r)) {
+      out[field] = d.many ? table(d.model).filter((c) => c[d.fk] === row.id) : (row[d.fk] == null ? null : table(d.model).find((c) => c.id === row[d.fk]) || null);
+    }
+    return out;
+  };
+  const project = (name, row, include) => {
+    const base = { ...row };
+    for (const field of Object.keys(rel(name))) delete base[field];
+    if (!include) return base;
+    const h = hydrate(name, row);
+    for (const [field, spec] of Object.entries(include)) {
+      if (!spec || !(field in rel(name))) continue;
+      let v = h[field];
+      if (Array.isArray(v)) {
+        v = sortRows(v.filter((c) => matches(c, spec.where)), spec.orderBy);
+        if (spec.take != null) v = v.slice(0, spec.take);
+        v = v.map((c) => ({ ...c }));
+      } else if (v) v = { ...v };
+      base[field] = v;
+    }
+    return base;
+  };
+  const filtered = (name, where) => table(name).filter((r) => matches(hydrate(name, r), where));
+  const nestedWrites = (name, row, data) => {
+    for (const [field, d] of Object.entries(rel(name))) {
+      const op = data[field];
+      if (!isObj(op) || !d.many) continue;
+      if (op.deleteMany) tables[d.model] = table(d.model).filter((c) => !(c[d.fk] === row.id && matches(c, op.deleteMany)));
+      for (const child of [].concat(op.create || [])) table(d.model).push({ id: randomUUID().replace(/-/g, "").slice(0, 24), createdAt: new Date(), ...plain(child), [d.fk]: row.id });
+    }
+  };
+  const ownData = (name, data) => Object.fromEntries(Object.entries(data).filter(([k]) => !(k in rel(name))));
   const model = (name) => ({
-    async findMany(args = {}) { calls.push([name, "findMany", args]); let rows = table(name).filter((r) => matches(r, args.where)); rows = sortRows(rows, args.orderBy); if (args.skip) rows = rows.slice(args.skip); if (args.take != null) rows = args.take < 0 ? rows.slice(args.take) : rows.slice(0, args.take); return rows.map((r) => ({ ...r })); },
-    async findFirst(args = {}) { calls.push([name, "findFirst", args]); const rows = sortRows(table(name).filter((r) => matches(r, args.where)), args.orderBy); return rows[0] ? { ...rows[0] } : null; },
-    async findUnique(args = {}) { calls.push([name, "findUnique", args]); const r = table(name).find((x) => matches(x, args.where)); return r ? { ...r } : null; },
-    async count(args = {}) { calls.push([name, "count", args]); return table(name).filter((r) => matches(r, args.where)).length; },
+    async findMany(args = {}) { calls.push([name, "findMany", args]); let rows = filtered(name, args.where); rows = sortRows(rows, args.orderBy); if (args.skip) rows = rows.slice(args.skip); if (args.take != null) rows = args.take < 0 ? rows.slice(args.take) : rows.slice(0, args.take); return rows.map((r) => project(name, r, args.include)); },
+    async findFirst(args = {}) { calls.push([name, "findFirst", args]); const rows = sortRows(filtered(name, args.where), args.orderBy); return rows[0] ? project(name, rows[0], args.include) : null; },
+    async findUnique(args = {}) { calls.push([name, "findUnique", args]); const r = filtered(name, args.where)[0]; return r ? project(name, r, args.include) : null; },
+    async count(args = {}) { calls.push([name, "count", args]); return filtered(name, args.where).length; },
     async aggregate(args = {}) {
       calls.push([name, "aggregate", args]);
       const rows = table(name).filter((r) => matches(r, args.where));
@@ -118,12 +165,12 @@ function createFakePrisma(seed = {}, { writes = true } = {}) {
       }).slice(0, args.take ?? Infinity);
     },
     ...(writes ? {
-      async create({ data }) { calls.push([name, "create", data]); const row = { id: data.id || randomUUID().replace(/-/g, "").slice(0, 24), createdAt: new Date(Date.now() + table(name).length), updatedAt: new Date(), ...defaults(name), ...plain(data) }; table(name).push(row); return { ...row }; },
-      async update({ where, data }) { calls.push([name, "update", { where, data }]); const row = table(name).find((r) => matches(r, where)); if (!row) throw new Error("not found"); applyData(row, data); return { ...row }; },
+      async create({ data, include }) { calls.push([name, "create", data]); const row = { id: data.id || randomUUID().replace(/-/g, "").slice(0, 24), createdAt: new Date(Date.now() + table(name).length), updatedAt: new Date(), ...defaults(name), ...plain(ownData(name, data)) }; table(name).push(row); nestedWrites(name, row, data); return project(name, row, include); },
+      async update({ where, data, include }) { calls.push([name, "update", { where, data }]); const row = table(name).find((r) => matches(r, where)); if (!row) throw new Error("not found"); applyData(row, ownData(name, data)); nestedWrites(name, row, data); return project(name, row, include); },
       async upsert({ where, create, update }) { const row = table(name).find((r) => matches(r, where)); if (row) { applyData(row, update); return { ...row }; } return this.create({ data: create }); },
       async delete({ where }) { calls.push([name, "delete", where]); const i = table(name).findIndex((r) => matches(r, where)); if (i < 0) throw new Error("not found"); const [row] = table(name).splice(i, 1); if (name === "aiConversation") tables.aiMessage = table("aiMessage").filter((m) => m.conversationId !== row.id); return row; },
       async deleteMany({ where }) { const before = table(name).length; tables[name] = table(name).filter((r) => !matches(r, where)); return { count: before - tables[name].length }; },
-      async updateMany() { throw new Error("updateMany not supported in fake"); },
+      async updateMany({ where, data }) { calls.push([name, "updateMany", { where, data }]); const rows = filtered(name, where); for (const r of rows) applyData(table(name).find((x) => x.id === r.id), data); return { count: rows.length }; },
     } : {}),
   });
   const defaults = (name) => ({ aiMessage: { status: "COMPLETE", inputTokens: 0, outputTokens: 0, costMicroUsd: 0 }, aiConversation: { title: "Percakapan baru", inputTokens: 0, outputTokens: 0, summary: null, entityRefs: null }, aiToolLog: { ok: true } }[name] || {});

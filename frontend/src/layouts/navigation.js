@@ -1,5 +1,5 @@
 import { LuSparkles } from "react-icons/lu";
-import { FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiImage, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
+import { FiArchive, FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiImage, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
 
 /**
  * Role-aware navigation. The visibility rules are identical to the previous
@@ -35,6 +35,7 @@ export function buildNavigation(role, access, mitra) {
       { to: "/expenses", label: "Pengeluaran", icon: FiDollarSign },
       ...(isOwnerAdmin || isStaff ? [{ to: "/expenses/vehicle", label: "Pengeluaran per Mobil", icon: FiTruck, child: true }] : []),
       { to: "/receivables", label: "Piutang", icon: FiCreditCard },
+      ...(isOwnerAdmin ? [{ to: "/documents", label: "Arsip Dokumen", icon: FiArchive }] : []),
       ...((isOwnerAdmin || isStaff) && access?.canViewFleetProfitability !== false ? [{ to: "/fleet-profitability", label: "Profit Armada", icon: FiPieChart }] : []),
       ...(isOwnerAdmin ? [{ to: "/accounting", label: "Akuntansi", icon: FiBookOpen }] : []),
     ] },

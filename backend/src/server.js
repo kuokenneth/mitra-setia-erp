@@ -142,6 +142,7 @@ app.use("/operational-locations", operationalLocationRoutes);
 app.use("/customers", customerRoutes);
 app.use("/material-stock", materialStockRoutes);
 app.use("/ai", require("./routes/ai")); // Mitra AI (read-only assistant)
+app.use("/archive", require("./routes/archive")); // Arsip Dokumen
 
 /**
  * ✅ Upload API should NOT be /uploads (conflicts with static).
