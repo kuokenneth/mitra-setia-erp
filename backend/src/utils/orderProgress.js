@@ -15,13 +15,26 @@ function allocationStatus(allocation) {
     ? "COMPLETED" : status;
 }
 
+// Legacy single-DO allocations sometimes copied planned weight into qtyActual.
+// Never use the whole truck's weight for one stop of a shared trip.
+function allocationActual(row, unit) {
+  const trip = row.trip;
+  const count = trip?._count?.orderAllocations ?? trip?.orderAllocations?.length;
+  const u = String(row.unitSnap || unit || "").toUpperCase();
+  if (u === "KG" || u === "TON") {
+    if (row.actualWeightKg != null) return row.actualWeightKg / (u === "TON" ? 1000 : 1);
+    if (count === 1 && trip.qtyActual != null && (!trip.unitSnap || trip.unitSnap.toUpperCase() === u)) return trip.qtyActual;
+  }
+  return row.qtyActual;
+}
+
 function shipmentRows(order) {
   return order?.tripAllocations?.length
     ? order.tripAllocations.map((allocation) => ({
       id: allocation.trip?.id,
       status: allocationStatus(allocation),
       qtyPlanned: allocation.qtyPlanned,
-      qtyActual: allocation.qtyActual,
+      qtyActual: allocationActual(allocation, order.unit),
     }))
     : (order?.trips || []);
 }
@@ -45,4 +58,4 @@ function computeOrderProgress(order) {
   return { total, tripped, remaining, delivered, inProgress, cargoLoss };
 }
 
-module.exports = { allocationStatus, computeOrderProgress, shipmentRows };
+module.exports = { allocationActual, allocationStatus, computeOrderProgress, shipmentRows };

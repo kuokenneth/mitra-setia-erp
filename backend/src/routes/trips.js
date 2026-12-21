@@ -1420,7 +1420,7 @@ router.patch("/:id/status", authRequired, async (req, res) => {
         for (const allocation of trip.orderAllocations.filter((item) => item.isPrimary)) {
           await tx.tripOrderAllocation.update({
             where: { id: allocation.id },
-            data: { qtyActual: allocation.plannedWeightKg != null ? allocation.qtyPlanned : resolvedQtyActual },
+            data: { qtyActual: trip.orderAllocations.length > 1 && allocation.plannedWeightKg != null ? allocation.qtyPlanned : resolvedQtyActual },
           });
         }
         if (nextStatus === "COMPLETED") {

@@ -25,3 +25,22 @@ test('overweight on one truck does not offset loss on another',async()=>{
   await create(1);assert.equal(stored.billableQuantity,49000);assert.equal(stored.cargoLossQuantity,0);
 });
 after(()=>prisma.$disconnect());
+
+test('DO pools tolerance across legacy trucks and a confirmed shared stop', async () => {
+  loads = [[30000,29740],[30000,29940],[30000,29960],[29000,28970],[29000,28990],[30000,29980]]
+    .map(([planned, actual], i) => ({
+      ...load(String(i), planned, planned),
+      trip: { id: String(i), qtyActual: actual, _count: { orderAllocations: 1 } },
+    }));
+  loads.push({ ...load('shared',22000,21870), actualWeightKg:21870,
+    trip:{id:'shared', qtyActual:30170, _count:{orderAllocations:2}} });
+  await create(0.3);
+  assert.equal(stored.plannedQuantity,200000);
+  assert.equal(stored.deliveredQuantity,199450);
+  assert.equal(stored.billableQuantity,200000);
+  assert.equal(stored.cargoLossQuantity,0);
+  assert.equal(stored.manualData.orderLoads.reduce((sum,row)=>sum+row.quantityKg,0),200000);
+  await create(0.2);
+  assert.equal(stored.billableQuantity,199850);
+  assert.equal(stored.cargoLossQuantity,150);
+});

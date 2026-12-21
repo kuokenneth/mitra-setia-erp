@@ -289,7 +289,13 @@ export default function Receivables() {
   const customerSources = (data.eligibleSources || []).filter(source => customerKey(source) === invoiceForm.billingCustomerKey);
   const invoiceOrder = selectedSource?.order;
   const selectedOrderLoads = selectedSource?.type === "ORDER" ? (invoiceOrder?.availableLoads || []).filter(load => invoiceForm.orderTripIds.includes(load.id)) : [];
-  const selectedOrderWeightKg = selectedOrderLoads.reduce((sum, load) => sum + Number(load.quantityKg || 0), 0);
+  const doBasis = invoiceOrder?.availableLoads?.[0]?.basis;
+  const toleranceKg = doBasis ? doBasis.plannedKg * Number(invoiceForm.tolerancePercent || 0) / 100 : 0;
+  const excessRatio = doBasis?.lossKg ? Math.max(0, doBasis.lossKg - toleranceKg) / doBasis.lossKg : 0;
+  const loadBillableKg = load => doBasis
+    ? load.plannedKg - Math.max(0, load.plannedKg - load.actualKg) * excessRatio
+    : Number(load.quantityKg || 0);
+  const selectedOrderWeightKg = selectedOrderLoads.reduce((sum, load) => sum + loadBillableKg(load), 0);
   const plannedQuantity = selectedSource?.type === "ORDER" ? selectedOrderWeightKg : Number(invoiceOrder?.shipment?.readyToBillKg || invoiceOrder?.shipment?.planned || invoiceOrder?.qty || 0);
   const deliveredQuantity = selectedSource?.type === "ORDER" ? selectedOrderWeightKg : Number(invoiceOrder?.shipment?.readyToBillKg || invoiceOrder?.shipment?.delivered || 0);
   const billableRatio = plannedQuantity > 0 ? Math.min(1, Math.max(0, deliveredQuantity / plannedQuantity)) : 1;
@@ -427,7 +433,11 @@ export default function Receivables() {
           {invoiceOrder && <div className="ar-order-summary"><span><small>Rute pengiriman</small><strong>{invoiceOrder.fromText || "—"} → {invoiceOrder.toText || "—"}</strong></span><span><small>Progres penagihan DO</small><strong>{Number(invoiceOrder.shipment?.billedKg || 0).toLocaleString("id-ID")} kg sudah ditagih</strong><small>{Number(invoiceOrder.shipment?.readyToBillKg || 0).toLocaleString("id-ID")} kg siap ditagih · total DO {Number(invoiceOrder.shipment?.orderedKg || 0).toLocaleString("id-ID")} kg</small></span></div>}
           {selectedSource?.type === "ORDER" && <div className="ar-material-picker">
             <div className="ar-material-picker-head"><div><small>Armada yang hendak ditagih</small><strong>{invoiceOrder?.deliveryOrderNo || invoiceOrder?.spkNo || "DO belum diisi"}</strong><span>{invoiceForm.orderTripIds.length} dari {(invoiceOrder?.availableLoads || []).length} armada dipilih</span></div><button type="button" onClick={() => setInvoiceForm(form => ({ ...form, orderTripIds: form.orderTripIds.length === (invoiceOrder?.availableLoads || []).length ? [] : (invoiceOrder?.availableLoads || []).map(load => load.id) }))}>{invoiceForm.orderTripIds.length === (invoiceOrder?.availableLoads || []).length ? "Batalkan semua" : "Pilih semua"}</button></div>
-            <div className="ar-material-list">{(invoiceOrder?.availableLoads || []).map(load => <label className={`ar-material-item ${invoiceForm.orderTripIds.includes(load.id) ? "selected" : ""}`} key={load.id}><input type="checkbox" checked={invoiceForm.orderTripIds.includes(load.id)} onChange={() => toggleOrderTrip(load.id)}/><span><b>{load.plateNumber || "Tanpa nomor polisi"}</b><small>{load.tripNo || "Trip"} · selesai {tanggal(load.completedAt)}</small></span><strong>{Number(load.quantityKg || 0).toLocaleString("id-ID")} kg</strong></label>)}</div>
+            <div className="ar-material-list">{(invoiceOrder?.availableLoads || []).map(load => <label className={`ar-material-item ${invoiceForm.orderTripIds.includes(load.id) ? "selected" : ""}`} key={load.id}><input type="checkbox" checked={invoiceForm.orderTripIds.includes(load.id)} onChange={() => toggleOrderTrip(load.id)}/><span><b>{load.plateNumber || "Tanpa nomor polisi"}</b><small>{load.tripNo || "Trip"} · selesai {tanggal(load.completedAt)}</small></span><strong>{loadBillableKg(load).toLocaleString("id-ID")} kg</strong></label>)}</div>
+            {doBasis && <div className="ar-order-summary">
+              <span><small>Susut seluruh armada selesai pada DO</small><strong>{doBasis.lossKg.toLocaleString("id-ID")} kg dari {doBasis.plannedKg.toLocaleString("id-ID")} kg ({(100 * doBasis.lossKg / doBasis.plannedKg).toLocaleString("id-ID")}%)</strong></span>
+              <span><small>Toleransi {toleranceKg.toLocaleString("id-ID")} kg</small><strong>Potongan DO {Math.max(0, doBasis.lossKg - toleranceKg).toLocaleString("id-ID")} kg</strong></span>
+            </div>}
             <div className="ar-material-subtotal"><span>Total berat armada terpilih</span><strong>{selectedOrderWeightKg.toLocaleString("id-ID")} kg</strong></div>
           </div>}
           {selectedSource?.type === "MATERIAL" && <div className="ar-material-picker">

@@ -1,6 +1,6 @@
 // backend/src/routes/orders.js
 const express = require("express");
-const { computeOrderProgress, allocationStatus } = require("../utils/orderProgress");
+const { computeOrderProgress, allocationStatus, allocationActual } = require("../utils/orderProgress");
 const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
@@ -137,7 +137,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
             qtyActual: true,
           },
         },
-        tripAllocations: { select: { qtyPlanned: true, qtyActual: true, actualWeightKg: true, destinationCompletedAt: true, trip: { select: { id: true, status: true } } } },
+        tripAllocations: { select: { qtyPlanned: true, qtyActual: true, actualWeightKg: true, destinationCompletedAt: true, unitSnap: true, trip: { select: { id: true, qtyActual: true, unitSnap: true, _count: { select: { orderAllocations: true } }, status: true } } } },
       },
     });
 
@@ -382,7 +382,7 @@ router.get("/:id", authRequired, async (req, res) => {
       }),
       allocation,
       qtyPlanned: allocation.qtyPlanned,
-      qtyActual: allocation.qtyActual,
+      qtyActual: allocationActual(allocation, order.unit),
       unitSnap: allocation.unitSnap,
     }));
     const tripsById = new Map([...order.trips, ...associatedTrips].map((trip) => [trip.id, trip]));

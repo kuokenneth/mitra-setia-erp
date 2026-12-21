@@ -1,3 +1,4 @@
+const { allocationActual } = require("../utils/orderProgress");
 const { summarizeEmployeeReceivables } = require("../utils/employeeReceivables");
 const { invoiceDate, receiptDate } = require("../utils/invoiceDate");
 const express = require("express");
@@ -28,7 +29,7 @@ const completedAllocationWhere = {
 };
 
 const invoiceInclude = {
-  order: { select: { id: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
+  order: { select: { id: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
   customer: true,
   singleTrip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } },
   singleTripLines: {
@@ -148,7 +149,7 @@ function summarize(invoice) {
 function shipmentSummary(order) {
   const trips = order?.tripAllocations?.length ? order.tripAllocations : (order?.trips || []);
   const planned = trips.reduce((sum, trip) => sum + Number(trip.qtyPlanned || 0), 0);
-  const delivered = trips.reduce((sum, trip) => sum + Number(trip.qtyActual ?? trip.qtyPlanned ?? 0), 0);
+  const delivered = trips.reduce((sum, trip) => sum + Number(allocationActual(trip, order.unit) ?? trip.qtyPlanned ?? 0), 0);
   return { planned, delivered, loss: Math.max(0, planned - delivered), unit: order?.unit || null };
 }
 
@@ -160,7 +161,7 @@ function orderCompletedLoads(order) {
         plateNumber: row.trip?.truck?.plateNumber || row.trip?.plateNumberSnap,
         completedAt: row.destinationCompletedAt ?? row.trip?.completedAt,
         plannedKg: quantityKg(row.qtyPlanned ?? row.qtyActual, row.unitSnap || order.unit),
-        actualKg: quantityKg(row.qtyActual ?? row.qtyPlanned, row.unitSnap || order.unit),
+        actualKg: quantityKg(allocationActual(row, order.unit) ?? row.qtyPlanned, row.unitSnap || order.unit),
       }))
     : (order?.trips || []).map(trip => ({
         id: trip.id,
@@ -170,8 +171,23 @@ function orderCompletedLoads(order) {
         plannedKg: quantityKg(trip.qtyPlanned ?? trip.qtyActual, trip.unitSnap || order.unit),
         actualKg: quantityKg(trip.qtyActual ?? trip.qtyPlanned, trip.unitSnap || order.unit),
       }));
-  return rows.map(row => ({ ...row, quantityKg: billingWeight(row.plannedKg, row.actualKg, order.customer?.cargoLossTolerancePercent || 0).billable }))
-    .filter(row => row.id && row.quantityKg > 0);
+  const loads = rows.filter(row => row.id && row.plannedKg > 0);
+  const basis = {
+    plannedKg: loads.reduce((sum, row) => sum + row.plannedKg, 0),
+    lossKg: loads.reduce((sum, row) => sum + Math.max(0, row.plannedKg - row.actualKg), 0),
+  };
+  return priceOrderLoads(loads, basis, order.customer?.cargoLossTolerancePercent || 0);
+}
+
+// Pool tolerance across completed allocations before filtering billed/selected trucks.
+// Share only the excess among trucks with losses, keeping overweight capped at plan.
+function priceOrderLoads(loads, basis, tolerance) {
+  const excess = Math.max(0, basis.lossKg - basis.plannedKg * tolerance / 100);
+  const fraction = basis.lossKg ? excess / basis.lossKg : 0;
+  return loads.map(load => ({
+    ...load, basis,
+    quantityKg: load.plannedKg - Math.max(0, load.plannedKg - load.actualKg) * fraction,
+  }));
 }
 
 function selectedOrderTripIds(invoice) {
@@ -326,7 +342,7 @@ router.get("/overview", async (_req, res) => {
           customer: true,
           invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { billableQuantity: true, deliveredQuantity: true, manualData: true } },
           trips: { where: { status: "COMPLETED" }, include: { truck: true } },
-          tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { truck: true } } } },
+          tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true } } } },
           materialInvoices: { include: { lines: true } },
         },
       });
@@ -485,7 +501,7 @@ router.get("/report", async (req, res) => {
       if (item.singleTripLines?.length) return item.singleTripLines.map(line => ({ date: line.trip?.completedAt, document: line.trip?.dispatchLetter?.number || line.trip?.tripNo, plate: line.trip?.truck?.plateNumber || line.trip?.plateNumberSnap, route: billingRoute(item, line.trip?.fromText, line.trip?.toText), cargo: line.trip?.cargoNameSnap, qty: line.billableWeightKg ?? line.actualWeightKg, unit: "KG", amount: line.amount }));
       if (item.order) {
         const entries = item.order.tripAllocations?.length
-          ? item.order.tripAllocations.map(allocation => ({ completedAt: allocation.destinationCompletedAt, trip: allocation.trip, qty: allocation.qtyActual ?? allocation.qtyPlanned, unit: allocation.unitSnap || item.order.unit }))
+          ? item.order.tripAllocations.map(allocation => ({ completedAt: allocation.destinationCompletedAt, trip: allocation.trip, qty: allocationActual(allocation, item.order.unit) ?? allocation.qtyPlanned, unit: allocation.unitSnap || item.order.unit }))
           : (item.order.trips || []).map(trip => ({ trip, qty: trip.qtyActual ?? trip.qtyPlanned, unit: trip.unitSnap || item.order.unit }));
         const selectedIds = new Set(selectedOrderTripIds(item));
         const billingFromKg = Number(item.manualData?.billingFromKg || 0);
@@ -778,7 +794,7 @@ router.post("/invoices", async (req, res) => {
           customer: { select: { cargoLossTolerancePercent: true } },
           invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { sourceType: true, status: true, billableQuantity: true, deliveredQuantity: true, manualData: true } },
           trips: { where: { status: "COMPLETED" }, include: { truck: true } },
-          tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { truck: true } } } },
+          tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true } } } },
         },
       });
       if (!order || !["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(order.status)) throw new Error("Pesanan belum siap ditagih");
@@ -792,10 +808,9 @@ router.post("/invoices", async (req, res) => {
       if (deliveredKg <= 0.000001) throw new Error("Belum ada muatan selesai yang belum ditagih");
       const plannedKg = selectedLoads.reduce((sum, load) => sum + load.plannedKg, 0);
       const tolerancePercent = requestedTolerance ?? Number(order.customer?.cargoLossTolerancePercent || 0);
-      const billing = selectedLoads.reduce((sum, load) => {
-        const weight = billingWeight(load.plannedKg, load.actualKg, tolerancePercent);
-        return { billable: sum.billable + weight.billable, claimableLoss: sum.claimableLoss + weight.claimableLoss };
-      }, { billable: 0, claimableLoss: 0 });
+      const orderLoads = priceOrderLoads(selectedLoads, selectedLoads[0].basis, tolerancePercent);
+      const billable = orderLoads.reduce((sum, row) => sum + row.quantityKg, 0);
+      const billing = { billable, claimableLoss: Math.max(0, plannedKg - billable) };
       const subtotal = 0;
       const cargoLossAmount = 0;
       const total = 0;
@@ -808,7 +823,7 @@ router.post("/invoices", async (req, res) => {
           deliveredQuantity: deliveredKg || null, billableQuantity: billing.billable || null, tolerancePercent,
           cargoLossQuantity: plannedKg > 0 ? billing.claimableLoss : null,
           cargoLossAmount, materialSubtotal: 0, tax: 0, discount: 0, total, notes: notes?.trim() || null,
-          manualData: { ...adjustmentMeta, partialBilling: true, billingFromKg: billedKg, billingToKg: billedKg + deliveredKg, orderTripIds: requestedIds, orderLoads: selectedLoads }, createdById: req.user.id,
+          manualData: { ...adjustmentMeta, partialBilling: true, billingFromKg: billedKg, billingToKg: billedKg + deliveredKg, orderTripIds: requestedIds, orderLoads }, createdById: req.user.id,
         },
         select: { id: true },
       });
@@ -840,6 +855,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
       let materialSubtotal = 0;
       let subtotal = 0;
       let cargoLossAmount = 0;
+      let repriced = null;
       const requestedTolerance = Number(req.body.tolerancePercent ?? invoice.tolerancePercent ?? invoice.customer?.cargoLossTolerancePercent ?? 0);
       if (!Number.isFinite(requestedTolerance) || requestedTolerance < 0 || requestedTolerance > 100) throw new Error("Toleransi susut harus antara 0 sampai 100 persen");
       if (invoice.sourceType === "MATERIAL") {
@@ -868,7 +884,11 @@ router.patch("/invoices/:id/draft", async (req, res) => {
         const plannedKg = Number(invoice.plannedQuantity || invoice.billableQuantity || invoice.deliveredQuantity || 0);
         const actualKg = Number(invoice.deliveredQuantity || invoice.billableQuantity || 0);
         const tolerancePercent = requestedTolerance;
-        const billing = { ...billingWeight(plannedKg, actualKg, tolerancePercent), billable: Number(invoice.billableQuantity || actualKg) };
+        const savedLoads = invoice.manualData?.orderLoads;
+        const basis = savedLoads?.[0]?.basis;
+        repriced = basis ? priceOrderLoads(savedLoads, basis, tolerancePercent) : null;
+        const billable = repriced ? repriced.reduce((sum, row) => sum + row.quantityKg, 0) : Number(invoice.billableQuantity || actualKg);
+        const billing = { billable, claimableLoss: Math.max(0, plannedKg - billable) };
         subtotal = Math.round(billing.billable * ratePerKg);
         contractSubtotal = Math.round(plannedKg * ratePerKg);
         cargoLossAmount = Math.max(0, contractSubtotal - subtotal);
@@ -879,7 +899,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
       const discount = Math.round(subtotal * pph23Rate / 100);
       const total = subtotal - tax;
       if (total <= 0) throw new Error("Total invoice harus lebih dari nol");
-      return tx.invoice.update({ where: { id: invoice.id }, data: { issuedAt: invoiceDate(req.body.issuedAt, invoice.issuedAt), dueAt, contractSubtotal, materialSubtotal, subtotal, cargoLossAmount, tax, discount, total, notes: req.body.notes?.trim() || null, manualData: { ...(invoice.manualData && typeof invoice.manualData === "object" ? invoice.manualData : {}), receipt: String(req.body.receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate, invoice.manualData?.receiptDate || null), taxRate, pph23Rate, claim } }, include: invoiceInclude });
+      return tx.invoice.update({ where: { id: invoice.id }, data: { issuedAt: invoiceDate(req.body.issuedAt, invoice.issuedAt), dueAt, contractSubtotal, materialSubtotal, subtotal, cargoLossAmount, tax, discount, total, notes: req.body.notes?.trim() || null, manualData: { ...(invoice.manualData && typeof invoice.manualData === "object" ? invoice.manualData : {}), ...(repriced && { orderLoads: repriced }), receipt: String(req.body.receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate, invoice.manualData?.receiptDate || null), taxRate, pph23Rate, claim } }, include: invoiceInclude });
     });
     res.json({ ok: true, invoice: summarize(saved) });
   } catch (error) { res.status(400).json({ error: error.message || "Gagal menyimpan harga invoice" }); }
@@ -927,7 +947,7 @@ router.get("/invoices/:id/print", async (req, res) => {
         initialKg: load?.plannedKg ?? (entry.qtyPlanned == null ? null : plannedKg),
         unloadedKg: load?.actualKg ?? (entry.qtyActual == null ? null : actualKg),
         sentPackages: entry.sackCount,
-        billableKg: billingWeight(load?.plannedKg ?? plannedKg, load?.actualKg ?? actualKg, invoice.tolerancePercent || 0).billable,
+        billableKg: load?.basis ? load.quantityKg : billingWeight(load?.plannedKg ?? plannedKg, load?.actualKg ?? actualKg, invoice.tolerancePercent || 0).billable,
         unit: "kg",
         rate: invoice.ratePerKg,
       }];
