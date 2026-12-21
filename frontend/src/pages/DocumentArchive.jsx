@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FiArchive, FiEdit2, FiFileText, FiFolder, FiFolderPlus, FiInbox, FiLink, FiMail, FiPaperclip, FiTrash2, FiUploadCloud, FiX } from "react-icons/fi";
-import { Button, EmptyState, LoadingSkeleton, Page, PageHeader, Pagination, PrimaryButton, SearchInput, SelectField, useToasts } from "../ui";
+import { Button, EmptyState, LoadingSkeleton, Page, PageHeader, Pagination, PrimaryButton, SearchInput, SelectField, StatCard, useToasts } from "../ui";
 import ArchiveThumb from "../archive/ArchiveThumb";
 import { useAuth } from "../AuthContext";
 import DocumentForm from "../archive/DocumentForm";
@@ -98,34 +98,41 @@ export default function DocumentArchive() {
   const nav = [
     { key: "", label: "Semua dokumen", icon: <FiArchive />, count: meta?.total, active: !folderId && !trash, onClick: () => go({ folder: "", trash: "" }) },
     { key: "none", label: "Tanpa folder", icon: <FiInbox />, count: meta?.unfiled, active: folderId === "none" && !trash, onClick: () => go({ folder: "none", trash: "" }) },
-    ...folders.map((f) => ({ key: f.id, label: f.name, icon: <FiFolder />, count: f.count, active: folderId === f.id && !trash, onClick: () => go({ folder: f.id, trash: "" }) })),
     ...(isOwner ? [{ key: "trash", label: "Sampah", icon: <FiTrash2 />, count: meta?.trash, active: trash, onClick: () => go({ folder: "", trash: "1" }) }] : []),
   ];
 
   return (
     <Page className="arc-page">
-      <PageHeader title="Arsip Dokumen" description="Simpan berita acara, surat jalan, kontrak, bukti bayar, dan surat penting lainnya di cloud. Cari kapan saja, unduh sebagai PDF, atau kirim ke email klien."
-        actions={!trash && <PrimaryButton icon={<FiUploadCloud />} onClick={() => setForm({ preset: invoiceId && list?.items?.[0]?.invoice ? { invoice: list.items[0].invoice } : {} })}>Unggah dokumen</PrimaryButton>} />
+      <PageHeader title="Arsip Dokumen" description="Kelola dokumen, unduh PDF, dan kirim salinan ke klien."
+        actions={<>
+          <Button icon={<FiFolderPlus />} onClick={newFolder}>Folder baru</Button>
+          {!trash && <PrimaryButton icon={<FiUploadCloud />} onClick={() => setForm({ preset: invoiceId && list?.items?.[0]?.invoice ? { invoice: list.items[0].invoice } : {} })}>Unggah dokumen</PrimaryButton>}
+        </>} />
       {node}
       {error && <p className="arc-error" role="alert">{error}</p>}
-      <div className="arc-layout">
-        <aside className="arc-nav" aria-label="Folder">
+      <nav className="arc-summary" aria-label="Ringkasan arsip">
+        {nav.map(n => (
+          <StatCard key={n.key} label={n.label} icon={n.icon} value={n.count ?? "—"}
+            tone={n.key === "trash" ? "danger" : n.key === "none" ? "info" : "success"}
+            aria-pressed={n.active} onClick={n.onClick} />
+        ))}
+      </nav>
+      <div className={folders.length ? "arc-layout" : "arc-full"}>
+        {folders.length > 0 && <aside className="arc-nav" aria-label="Folder">
+          <strong>Folder</strong>
           <ul>
-            {nav.map((n) => (
-              <li key={n.key}><button type="button" className={n.active ? "is-active" : undefined} onClick={n.onClick} aria-current={n.active ? "page" : undefined}>{n.icon}<span>{n.label}</span>{n.count != null && <small>{n.count}</small>}</button></li>
+            {folders.map(f => (
+              <li key={f.id}>
+                <button type="button" className={!trash && folderId === f.id ? "is-active" : undefined}
+                  aria-current={!trash && folderId === f.id ? "page" : undefined}
+                  onClick={() => go({ folder: f.id, trash: "" })}>
+                  <FiFolder aria-hidden="true" /><span>{f.name}</span><small>{f.count}</small>
+                </button>
+              </li>
             ))}
           </ul>
-          <button type="button" className="arc-new-folder" onClick={newFolder}><FiFolderPlus aria-hidden="true" />Folder baru</button>
-        </aside>
-
+        </aside>}
         <section className="arc-main">
-          <div className="arc-toolbar">
-            <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari judul, nomor, pelanggan, invoice, label…" label="Cari dokumen" />
-            <SelectField value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} aria-label="Jenis dokumen">
-              <option value="">Semua jenis</option>
-              {TYPE_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </SelectField>
-          </div>
           <div className="arc-heading">
             <h2>{current}</h2>
             {list && <small>{list.total} dokumen</small>}
@@ -133,10 +140,17 @@ export default function DocumentArchive() {
             {currentFolder && <span className="arc-folder-tools"><Button size="sm" variant="ghost" icon={<FiEdit2 />} onClick={() => renameFolder(currentFolder)}>Ganti nama</Button>{isOwner && <Button size="sm" variant="ghost" icon={<FiTrash2 />} onClick={() => deleteFolder(currentFolder)}>Hapus folder</Button>}</span>}
           </div>
 
+          <div className="arc-toolbar">
+            <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari judul, nomor, pelanggan, invoice, label…" label="Cari dokumen" />
+            <SelectField value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} aria-label="Jenis dokumen">
+              <option value="">Semua jenis</option>
+              {TYPE_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </SelectField>
+          </div>
           {!list ? <LoadingSkeleton rows={4} label="Memuat dokumen" /> : !list.items.length ? (
-            <EmptyState icon={<FiArchive />} title={q || type ? "Tidak ada dokumen yang cocok" : trash ? "Sampah kosong" : "Belum ada dokumen"}
-              description={q || type ? "Coba kata kunci lain atau hapus filter jenis." : trash ? "Dokumen yang dihapus akan muncul di sini dan bisa dipulihkan." : "Unggah foto atau PDF dokumen penting supaya selalu ada salinannya di cloud."}
-              action={!trash && !q && !type ? <PrimaryButton icon={<FiUploadCloud />} onClick={() => setForm({ preset: {} })}>Unggah dokumen</PrimaryButton> : null} />
+            <EmptyState icon={q || type ? <FiFileText /> : trash ? <FiTrash2 /> : <FiFolder />} title={q || type ? "Tidak ada dokumen yang cocok" : trash ? "Sampah kosong" : "Belum ada dokumen"}
+              description={q || type ? "Coba kata kunci lain atau hapus filter jenis." : trash ? "Dokumen yang dihapus akan muncul di sini dan bisa dipulihkan." : "Pilih “Unggah dokumen” untuk menyimpan foto atau PDF di sini."}
+              action={q || type ? <Button onClick={() => { setQ(""); setType(""); setPage(1); }}>Reset pencarian</Button> : null} />
           ) : (
             <>
               <div className="arc-cards">{list.items.map((d) => <DocCard key={d.id} doc={d} onOpen={setDetail} />)}</div>
