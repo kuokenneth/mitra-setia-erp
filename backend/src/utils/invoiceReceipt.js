@@ -23,6 +23,16 @@ const invoiceReceiptStyles = `
   .receipt-signature strong{display:block;margin-top:19mm;padding-top:1.5mm;border-top:1px solid #9eaea4}
   .invoice-detail > header{display:none}
   .detail-letter{font-size:12px;line-height:1.5;color:#18221d;overflow-wrap:anywhere}
+  .freight-detail{font-size:11px;line-height:1.3}
+  .freight-detail .detail-heading{padding-bottom:2mm;margin-bottom:3mm}
+  .freight-detail .detail-date{flex:0 0 44mm}
+  .freight-detail .detail-subject{font-size:18px}
+  .freight-detail .detail-address{margin-bottom:3mm}
+  .freight-detail .detail-grid :is(th,td){padding:3px 4px;font-size:10px;line-height:1.2}
+  .freight-detail .detail-summary{margin-top:3mm}
+  .freight-detail .detail-summary div{padding:.6mm 0;grid-template-columns:36mm 1fr}
+  .freight-detail .detail-closing{margin-top:3mm}
+  .freight-detail .detail-signature{margin-top:14mm}
   .detail-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:5mm;border-bottom:1.5px solid #28513b;padding-bottom:4mm;margin-bottom:5mm}
   .detail-subject{margin:0;font:700 22px/1.18 Georgia,serif}
   .detail-date{margin:0;text-align:right;font-variant-numeric:tabular-nums}
@@ -71,6 +81,7 @@ const invoiceReceiptStyles = `
   @media print{
     .invoice-receipt{margin-bottom:0}
     .invoice-detail{break-before:page}
+    .freight-detail{width:182mm;zoom:var(--detail-scale,1)}
   }
 `;
 
@@ -131,7 +142,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total }) {
   const summaryRow = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value || "-")}</dd></div>`;
   const origins = [...new Set(rows.map(row => row.from).filter(Boolean))];
   const destinations = [...new Set(rows.map(row => row.to).filter(Boolean))];
-  return `<section class="detail-letter" aria-labelledby="detail-subject">
+  return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
     <div class="detail-heading">
       <div><div class="detail-company">CV. Mitra Setia</div><h2 class="detail-subject" id="detail-subject">${esc(subject)}</h2></div>
       <p class="detail-date">Medan, ${esc(date(invoice.issuedAt))}<br>No. ${esc(invoice.number)}</p>
@@ -157,7 +168,23 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total }) {
       ${invoice.notes ? summaryRow("Catatan", invoice.notes) : ""}
     </dl>
     <div class="detail-closing">Hormat kami,<br><strong>CV. Mitra Setia</strong><div class="detail-signature"><strong>${esc(signerName)}</strong></div></div>
-  </section>`;
+  </section>
+  <script>
+    (() => {
+      const detail = document.currentScript.previousElementSibling;
+      // Measure at A4 content width, reserving 23 mm for the fixed footer.
+      function fitDetail() {
+        detail.style.setProperty("--detail-scale", "1");
+        const originalWidth = detail.style.width;
+        detail.style.width = "182mm";
+        const scale = Math.min(1, (246 * 96 / 25.4) / detail.scrollHeight);
+        detail.style.width = originalWidth;
+        detail.style.setProperty("--detail-scale", String(scale));
+      }
+      window.addEventListener("load", fitDetail);
+      window.addEventListener("beforeprint", fitDetail);
+    })();
+  </script>`;
 }
 
 function permataDetailHtml({ invoice, rows, subject, from, to, total }) {
