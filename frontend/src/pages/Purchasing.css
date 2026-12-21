@@ -689,3 +689,63 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
   border: none;
   font-weight: 700;
 }
+
+.boss-purchase-modal .boss-caption {
+  display: block;
+  margin-top: 4px;
+  color: #60728d;
+  font-size: 13px;
+}
+.boss-entry .direct-order-card {
+  min-width: 0;
+  background: white;
+  border: 1px solid #dce4ee;
+}
+.boss-entry .boss-purchase-line {
+  background: #f8fafc;
+  padding: 14px;
+  gap: 12px;
+}
+.boss-entry .boss-line-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.boss-line-heading small {
+  padding: 4px 9px;
+  border-radius: 20px;
+  color: #12633f;
+  background: #e1f4ea;
+  font-weight: 600;
+}
+.boss-entry .boss-purchase-line-foot {
+  border-top: 1px solid #dce4ee;
+  padding-top: 10px;
+}
+.boss-entry .boss-purchase-line-foot strong {
+  color: #107447;
+  font-variant-numeric: tabular-nums;
+}
+.purchasing .boss-entry .boss-add-lines button {
+  border: 1px dashed #22845a;
+  color: #107447;
+  font-weight: 600;
+  background: #f5fbf8;
+}
+.purchasing .boss-entry .boss-add-lines button:hover { background: #e1f4ea; }
+.boss-entry-footer > div {
+  margin-right: auto;
+  display: grid;
+  gap: 2px;
+  color: #60728d;
+}
+.boss-entry-footer strong { color: #107447; font-size: 17px; }
+@media (min-width: 761px) {
+  .purchasing .boss-entry .grid2.boss-prices { grid-template-columns: 1fr 1.5fr 1fr; }
+  .boss-entry .boss-purchase-proof { grid-template-columns: 1fr auto; align-items: center; }
+  .boss-entry .boss-purchase-proof small { grid-column: 1 / -1; }
+}
+@media (max-width: 540px) {
+  .boss-entry-footer > div { flex-basis: 100%; display: flex; justify-content: space-between; align-items: center; }
+  .boss-entry .direct-order-card { padding: 12px; }
+}

@@ -214,13 +214,18 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
     {open && <div className="ms-dialog-overlay overlay boss-purchase-overlay" onMouseDown={() => !busy && setOpen(false)}>
       <form className="ms-dialog modal purchase-request-modal transaction-modal boss-purchase-modal" onSubmit={editing ? submit : event => event.preventDefault()} role="dialog" aria-modal="true" aria-label="Pesanan Bos" onMouseDown={event => event.stopPropagation()}>
         <header className="ms-dialog-head modal-heading">
-          <h2>{editing ? "Catat Pesanan Bos" : "Pesanan Bos"}</h2>
+          {editing ? <div><h2>Catat Pesanan Bos</h2>
+            <small className="boss-caption">Lengkapi data penerimaan untuk diajukan ke Owner.</small>
+          </div> : <h2>Pesanan Bos</h2>}
           <button type="button" aria-label="Tutup" disabled={busy} onClick={() => setOpen(false)}><FiX /></button>
         </header>
         {editing ? <>
-          <div className="po-form-body">
-            <p>Pilih tujuan tiap baris. Barang untuk truk langsung dicatat sebagai pemakaian setelah disetujui. Jasa tidak menambah stok.</p>
+          <div className="po-form-body boss-entry">
             {error && <div className="form-error" role="alert">{error}</div>}
+            <section className="direct-order-card">
+              <div className="direct-order-section-title">
+                <b>01</b><span><strong>Data penerimaan</strong><small>Pilih supplier dan gudang sesuai surat jalan.</small></span>
+              </div>
             <div className="grid2">
               <label>Supplier<select required value={form.supplierId} onChange={event => setForm({ ...form, supplierId: event.target.value })}>
                 <option value="">Pilih supplier</option>{data.suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
@@ -240,6 +245,11 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
               </div>
               <small aria-live="polite">{form.photo ? `Foto dipilih: ${form.photo.name}` : "Lampirkan foto JPG, PNG, atau WEBP sebelum mengajukan ke owner."}</small>
             </section>
+            </section>
+            <section className="direct-order-card">
+              <div className="direct-order-section-title">
+                <b>02</b><span><strong>Barang dan jasa</strong><small>Barang untuk truk langsung dicatat sebagai pemakaian setelah disetujui. Jasa tidak menambah stok.</small></span>
+              </div>
             {form.items.map((line, index) => {
               const service = line.kind === "SERVICE";
               if (service) return <section key={line.key} className="boss-purchase-line boss-shared-service">
@@ -267,7 +277,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                 return terms.every(term => text.includes(term));
               });
               return <section key={line.key} className="boss-purchase-line" aria-label={title}>
-                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                <div className="boss-line-heading">
                   <strong>{title}</strong>
                   <small>{line.truckId ? "Pemakaian langsung" : "Masuk gudang"}</small>
                 </div>
@@ -301,7 +311,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                 {item && <div className="boss-item-choice" aria-live="polite">
                   <span><small>Barang dipilih</small><strong>{item.name}</strong><small>{item.sku} · {item.unit}</small></span>
                 </div>}
-                <div className="grid2">
+                <div className="grid2 boss-prices">
                   <label>Jumlah {item?.unit}<input required type="number" step={item?.isSerialized ? 1 : 0.01} min={item?.isSerialized ? 1 : 0.01} value={line.qty} onChange={event => changeLine(line.key, { qty: event.target.value })} /></label>
                   <label>Harga satuan<input required type="number" step="0.01" min="0.01" value={line.unitPrice} onChange={event => changeLine(line.key, { unitPrice: event.target.value })} /></label>
                   <label>Diskon (%)<input type="number" step="0.01" min="0" max="100" value={line.discount} onChange={event => changeLine(line.key, { discount: event.target.value })} /></label>
@@ -312,14 +322,17 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                 </div>
               </section>;
             })}
-            <div className="grid2">
+            <div className="grid2 boss-add-lines">
               <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine()] })}><FiPlus /> Tambah barang</button>
               <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine("SERVICE")] })}><FiPlus /> Tambah jasa</button>
             </div>
-            <strong style={{textAlign:"right"}}>Total setelah diskon {money(form.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)), 0))}</strong>
-            <label>Catatan<textarea value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
+
+            <label>Catatan (opsional)<textarea rows={2} placeholder="Tambahkan keterangan untuk Owner" value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
+            </section>
           </div>
-          <footer className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy}>{busy ? stage || "Mengirim…" : "Ajukan ke Owner"}</button></footer>
+          <footer className="ms-dialog-foot modal-actions boss-entry-footer">
+            <div aria-live="polite"><small>Total setelah diskon</small><strong>{money(form.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)), 0))}</strong></div>
+            <button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy}>{busy ? stage || "Mengirim…" : "Ajukan ke Owner"}</button></footer>
         </> : <>
           <div className="po-form-body">
             {error && <div className="form-error" role="alert">{error}</div>}
