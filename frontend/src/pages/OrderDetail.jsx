@@ -84,7 +84,7 @@ function fmtDateTime(d) {
 function fmtNum(n) {
   const x = Number(n);
   if (!Number.isFinite(x)) return "-";
-  return x % 1 === 0 ? String(x) : x.toFixed(2);
+  return x.toLocaleString("id-ID", { maximumFractionDigits: 2 });
 }
 
 function useIsNarrow(breakpoint = 980) {
@@ -601,13 +601,17 @@ export default function OrderDetail() {
   const customerName = order.customer?.name || order.customerName || "-";
   const cargo = `${order.cargoName || "-"}${hasPlannedQty ? ` • ${order.qty} ${order.unit || ""}` : ""}`;
   const route = `${order.pickupLocation?.name || order.fromText || "-"} → ${order.destinationLocation?.name || order.toText || "-"}`;
-  const completedQty = trips
-    .filter((t) => String(t.status || "").toUpperCase() === "COMPLETED")
-    .reduce((sum, t) => sum + Number(t.qtyActual ?? t.qtyPlanned ?? 0), 0);
+  const finished = trips.filter((t) => String(t.status || "").toUpperCase() === "COMPLETED");
+  const completedQty = finished.reduce((sum, t) => sum + Number(t.qtyPlanned ?? t.qtyActual ?? 0), 0);
+  const arrivedQty = finished.every(t => t.qtyActual != null)
+    ? finished.reduce((sum, t) => sum + Number(t.qtyActual), 0)
+    : null;
+  const lossQty = finished.reduce((sum, t) =>
+    sum + (t.qtyActual == null ? 0 : Math.max(0, Number(t.qtyPlanned ?? 0) - Number(t.qtyActual))), 0);
   const processingQty = trips
     .filter((t) => !["COMPLETED", "CANCELLED"].includes(String(t.status || "").toUpperCase()))
     .reduce((sum, t) => sum + Number(t.qtyPlanned || 0), 0);
-  const completedTrips = trips.filter((t) => String(t.status || "").toUpperCase() === "COMPLETED").length;
+  const completedTrips = finished.length;
   const materialLines = materialInvoices.flatMap((invoice) =>
     invoice.lines?.length
       ? invoice.lines
@@ -710,7 +714,11 @@ export default function OrderDetail() {
       </div>
 
       <div className="order-detail-v3-overview">
-        <article><span><FiPackage /></span><div><small>Progres muatan</small><strong>{hasPlannedQty ? `${fmtNum(completedQty)} / ${fmtNum(order.qty)} ${order.unit || ""} selesai` : `${trips.length} trip`}</strong><i className="order-load-progress"><b className="completed" style={{ width: `${completionPct}%` }} /><b className="processing" style={{ width: `${processingPct}%` }} /></i><em>{hasPlannedQty ? `${fmtNum(processingQty)} ${order.unit || ""} sedang diproses · ${fmtNum(remaining)} ${order.unit || ""} belum dialokasikan` : "Jumlah mengikuti faktur muatan"}</em></div></article>
+        <article><span><FiPackage /></span><div><small>Progres muatan</small><strong>{hasPlannedQty ? `${fmtNum(completedQty)} / ${fmtNum(order.qty)} ${order.unit || ""} selesai` : `${trips.length} trip`}</strong><i className="order-load-progress"><b className="completed" style={{ width: `${completionPct}%` }} /><b className="processing" style={{ width: `${processingPct}%` }} /></i><em>{hasPlannedQty ? `${fmtNum(processingQty)} ${order.unit || ""} sedang diproses · ${fmtNum(remaining)} ${order.unit || ""} belum dialokasikan` : "Jumlah mengikuti faktur muatan"}</em>
+          {hasPlannedQty && lossQty > 0 && <em>
+            {arrivedQty != null && `Berat tiba ${fmtNum(arrivedQty)} ${order.unit || ""} · `}
+            Susut {fmtNum(lossQty)} {order.unit}
+          </em>}</div></article>
         <article><span><FiMapPin /></span><div><small>Lokasi muat</small><strong>{order.pickupLocation?.name || order.fromText || "Belum dipilih"}</strong><em>{order.pickupLocation?.address || "Master Lokasi"}</em></div></article>
         <article><span><FiMapPin /></span><div><small>Tujuan bongkar</small><strong>{order.destinationLocation?.name || order.toText || "Belum dipilih"}</strong><em>{order.destinationLocation?.address || "Master Lokasi"}</em></div></article>
         <article><span><FiActivity /></span><div><small>Progres trip</small><strong>{completedTrips} / {trips.length} selesai</strong><em>{trips.filter((trip) => ["PLANNED", "DISPATCHED", "ARRIVED"].includes(trip.status)).length} masih aktif</em></div></article>

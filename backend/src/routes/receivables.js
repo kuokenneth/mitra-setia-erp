@@ -15,8 +15,20 @@ const router = express.Router();
 // Keep the running server aligned with the generated Prisma relations.
 router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF"));
 
+// A shared truck may still be delivering another DO after this allocation is confirmed.
+const completedAllocationWhere = {
+  OR: [
+    { trip: { status: "COMPLETED" } },
+    {
+      trip: { status: { not: "CANCELLED" } },
+      destinationCompletedAt: { not: null },
+      actualWeightKg: { not: null },
+    },
+  ],
+};
+
 const invoiceInclude = {
-  order: { select: { id: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: { trip: { status: "COMPLETED" } }, include: { trip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
+  order: { select: { id: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
   customer: true,
   singleTrip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } },
   singleTripLines: {
@@ -146,7 +158,7 @@ function orderCompletedLoads(order) {
         id: row.trip?.id,
         tripNo: row.trip?.tripNo,
         plateNumber: row.trip?.truck?.plateNumber || row.trip?.plateNumberSnap,
-        completedAt: row.trip?.completedAt,
+        completedAt: row.destinationCompletedAt ?? row.trip?.completedAt,
         plannedKg: quantityKg(row.qtyPlanned ?? row.qtyActual, row.unitSnap || order.unit),
         actualKg: quantityKg(row.qtyActual ?? row.qtyPlanned, row.unitSnap || order.unit),
       }))
@@ -283,7 +295,7 @@ router.get("/overview", async (_req, res) => {
       prisma.invoice.findMany({ include: invoiceInclude, orderBy: [{ dueAt: "asc" }, { createdAt: "desc" }] }),
       prisma.order.findMany({
         where: { status: { in: ["CONFIRMED", "IN_PROGRESS", "COMPLETED"] } },
-        include: { customer: true, invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { id: true, billableQuantity: true, deliveredQuantity: true, status: true } }, trips: { where: { status: "COMPLETED" }, select: { qtyPlanned: true, qtyActual: true, plateNumberSnap: true, truck: { select: { plateNumber: true } } } }, tripAllocations: { where: { trip: { status: "COMPLETED" } }, select: { qtyPlanned: true, qtyActual: true, unitSnap: true, trip: { select: { plateNumberSnap: true, truck: { select: { plateNumber: true } } } } } }, materialInvoices: { select: { id: true, billingCustomerName: true, billedInvoiceId: true, destinationCompletedAt: true, lines: { select: { id: true, itemName: true, qty: true, unit: true, totalAmount: true } } } } },
+        include: { customer: true, invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { id: true, billableQuantity: true, deliveredQuantity: true, status: true } }, trips: { where: { status: "COMPLETED" }, select: { qtyPlanned: true, qtyActual: true, plateNumberSnap: true, truck: { select: { plateNumber: true } } } }, tripAllocations: { where: completedAllocationWhere, select: { qtyPlanned: true, qtyActual: true, unitSnap: true, trip: { select: { plateNumberSnap: true, truck: { select: { plateNumber: true } } } } } }, materialInvoices: { select: { id: true, billingCustomerName: true, billedInvoiceId: true, destinationCompletedAt: true, lines: { select: { id: true, itemName: true, qty: true, unit: true, totalAmount: true } } } } },
         orderBy: { updatedAt: "desc" },
       }),
       prisma.materialInvoice.findMany({ where: { billedInvoiceId: null, destinationCompletedAt: { not: null } }, include: { lines: { include: { stockAllocations: { include: { receipt: { include: { customer: true, location: true } } } } } }, trip: { include: { truck: true } }, destinationLocation: true }, orderBy: { issuedAt: "asc" } }),
@@ -314,7 +326,7 @@ router.get("/overview", async (_req, res) => {
           customer: true,
           invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { billableQuantity: true, deliveredQuantity: true, manualData: true } },
           trips: { where: { status: "COMPLETED" }, include: { truck: true } },
-          tripAllocations: { where: { trip: { status: "COMPLETED" } }, include: { trip: { include: { truck: true } } } },
+          tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { truck: true } } } },
           materialInvoices: { include: { lines: true } },
         },
       });
@@ -324,7 +336,7 @@ router.get("/overview", async (_req, res) => {
       const billedKg = order.invoices.reduce((sum, invoice) => sum + Number(invoice.billableQuantity ?? invoice.deliveredQuantity ?? 0), 0);
       const availableLoads = availableOrderLoads(order);
       const selectableKg = availableLoads.reduce((sum, load) => sum + load.quantityKg, 0);
-      return { type: "ORDER", id: order.id, customerId: order.customerId || null, label: `${order.deliveryOrderNo || order.spkNo || order.orderNo} — ${order.customer?.name || order.customerName || "Tanpa nama"}`, customerName: order.customer?.name || order.customerName || "", customerPhone: order.customer?.phone || "", billingAddress: order.customer?.address || "", order: { ...order, availableLoads, shipment: { ...shipment, deliveredKg, orderedKg, billedKg, readyToBillKg: Math.min(Math.max(0, deliveredKg - billedKg), selectableKg), remainingOrderKg: Math.max(0, orderedKg - billedKg) }, materialSubtotal: materialSubtotal(order) } };
+      return { type: "ORDER", id: order.id, customerId: order.customerId || null, label: `${order.deliveryOrderNo || order.spkNo || order.orderNo} — ${order.customer?.name || order.customerName || "Tanpa nama"}`, customerName: order.customer?.name || order.customerName || "", customerPhone: order.customer?.phone || "", billingAddress: order.customer?.address || "", order: { ...order, availableLoads, shipment: { ...shipment, deliveredKg, orderedKg, billedKg, readyToBillKg: selectableKg, remainingOrderKg: Math.max(0, orderedKg - billedKg) }, materialSubtotal: materialSubtotal(order) } };
     }));
     const billableOrderSources = orderSources.filter(source => source.order.shipment.readyToBillKg > 0.000001);
     const materialSources = [...groups.values()].map(group => ({ type: "MATERIAL", id: group.key, customerId: group.customerId, label: `Faktur Muatan — ${group.customerName} (${group.invoiceIds.length} faktur)`, customerName: group.customerName, customerPhone: group.customerPhone, billingAddress: group.billingAddress, materialInvoiceIds: group.invoiceIds, materialSubtotal: group.total, invoices: group.invoices }));
@@ -473,7 +485,7 @@ router.get("/report", async (req, res) => {
       if (item.singleTripLines?.length) return item.singleTripLines.map(line => ({ date: line.trip?.completedAt, document: line.trip?.dispatchLetter?.number || line.trip?.tripNo, plate: line.trip?.truck?.plateNumber || line.trip?.plateNumberSnap, route: billingRoute(item, line.trip?.fromText, line.trip?.toText), cargo: line.trip?.cargoNameSnap, qty: line.billableWeightKg ?? line.actualWeightKg, unit: "KG", amount: line.amount }));
       if (item.order) {
         const entries = item.order.tripAllocations?.length
-          ? item.order.tripAllocations.map(allocation => ({ trip: allocation.trip, qty: allocation.qtyActual ?? allocation.qtyPlanned, unit: allocation.unitSnap || item.order.unit }))
+          ? item.order.tripAllocations.map(allocation => ({ completedAt: allocation.destinationCompletedAt, trip: allocation.trip, qty: allocation.qtyActual ?? allocation.qtyPlanned, unit: allocation.unitSnap || item.order.unit }))
           : (item.order.trips || []).map(trip => ({ trip, qty: trip.qtyActual ?? trip.qtyPlanned, unit: trip.unitSnap || item.order.unit }));
         const selectedIds = new Set(selectedOrderTripIds(item));
         const billingFromKg = Number(item.manualData?.billingFromKg || 0);
@@ -485,7 +497,7 @@ router.get("/report", async (req, res) => {
           const rowStart = cursorKg;
           cursorKg += rowKg;
           return cursorKg > billingFromKg + 0.000001 && rowStart < billingToKg - 0.000001;
-        }).map(entry => ({ date: entry.trip?.completedAt, document: entry.trip?.dispatchLetter?.number || entry.trip?.tripNo || item.order.deliveryOrderNo, plate: entry.trip?.truck?.plateNumber || entry.trip?.plateNumberSnap, route: billingRoute(item, entry.trip?.fromText || item.order.fromText, entry.trip?.toText || item.order.toText), cargo: entry.trip?.cargoNameSnap || item.order.cargoName, qty: entry.qty, unit: entry.unit }));
+        }).map(entry => ({ date: entry.completedAt ?? entry.trip?.completedAt, document: entry.trip?.dispatchLetter?.number || entry.trip?.tripNo || item.order.deliveryOrderNo, plate: entry.trip?.truck?.plateNumber || entry.trip?.plateNumberSnap, route: billingRoute(item, entry.trip?.fromText || item.order.fromText, entry.trip?.toText || item.order.toText), cargo: entry.trip?.cargoNameSnap || item.order.cargoName, qty: entry.qty, unit: entry.unit }));
       }
       if (item.singleTrip) return [{ date: item.singleTrip.completedAt, document: item.singleTrip.dispatchLetter?.number || item.singleTrip.tripNo, plate: item.singleTrip.truck?.plateNumber || item.singleTrip.plateNumberSnap, route: billingRoute(item, item.singleTrip.fromText, item.singleTrip.toText), cargo: item.singleTrip.cargoNameSnap, qty: item.billableQuantity || item.deliveredQuantity, unit: "KG", amount: item.contractSubtotal }];
       return (item.materialInvoices || []).flatMap(materialInvoice => (materialInvoice.lines || []).map(line => ({ date: materialInvoice.issuedAt, document: materialInvoice.number, plate: materialInvoice.trip?.truck?.plateNumber, route: billingRoute(item, item.manualData?.toText && materialInvoice.trip?.fromText, materialInvoice.destinationLocation?.name || materialInvoice.destinationText), cargo: line.itemName, qty: line.qty, unit: line.unit, amount: line.totalAmount })));
@@ -766,7 +778,7 @@ router.post("/invoices", async (req, res) => {
           customer: { select: { cargoLossTolerancePercent: true } },
           invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { sourceType: true, status: true, billableQuantity: true, deliveredQuantity: true, manualData: true } },
           trips: { where: { status: "COMPLETED" }, include: { truck: true } },
-          tripAllocations: { where: { trip: { status: "COMPLETED" } }, include: { trip: { include: { truck: true } } } },
+          tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { truck: true } } } },
         },
       });
       if (!order || !["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(order.status)) throw new Error("Pesanan belum siap ditagih");
@@ -822,7 +834,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
     const dueAt = new Date(req.body.dueAt);
     if (Number.isNaN(dueAt.getTime())) throw new Error("Tanggal jatuh tempo tidak valid");
     const saved = await prisma.$transaction(async tx => {
-      const invoice = await tx.invoice.findUnique({ where: { id: req.params.id }, include: { customer: true, order: { include: { customer: true, trips: { where: { status: "COMPLETED" } }, tripAllocations: { where: { trip: { status: "COMPLETED" } } } } }, singleTripLines: true, materialInvoices: { include: { lines: true } } } });
+      const invoice = await tx.invoice.findUnique({ where: { id: req.params.id }, include: { customer: true, order: { include: { customer: true, trips: { where: { status: "COMPLETED" } }, tripAllocations: { where: completedAllocationWhere } } }, singleTripLines: true, materialInvoices: { include: { lines: true } } } });
       if (!invoice || invoice.status !== "DRAFT") throw new Error("Hanya invoice Draft yang dapat diubah");
       let contractSubtotal = 0;
       let materialSubtotal = 0;
@@ -910,6 +922,7 @@ router.get("/invoices/:id/print", async (req, res) => {
       const load = orderLoads.find(row => String(row.id) === String(trip.id));
       return [{
         ...tripDetail(trip),
+        ...(entry.trip && entry.destinationCompletedAt ? { unloadingDate: entry.destinationCompletedAt } : {}),
         cargo: trip.cargoNameSnap || invoice.order.cargoName,
         initialKg: load?.plannedKg ?? (entry.qtyPlanned == null ? null : plannedKg),
         unloadedKg: load?.actualKg ?? (entry.qtyActual == null ? null : actualKg),

@@ -561,11 +561,12 @@ export default function Orders() {
             const total = order.qty != null ? Number(order.qty) : null;
             const remaining = order.qtyRemaining != null ? Number(order.qtyRemaining) : null;
             const allocated = total == null ? null : Math.max(0, total - (remaining ?? total));
-            const completed = Number(order.qtyDelivered || 0);
+            const delivered = Number(order.qtyDelivered || 0);
             const inProgress = Number(order.qtyInProgress || 0);
+            const completed = Math.max(0, Number(order.qtyTripped ?? allocated) - inProgress);
             const completedPercent = total > 0 ? Math.min(100, Math.max(0, (completed / total) * 100)) : 0;
-            const billed = Math.min(completed, Math.max(0, Number(order.qtyBilled || 0)));
-            const readyToBill = Math.max(0, completed - billed);
+            const billed = Math.min(delivered, Math.max(0, Number(order.qtyBilled || 0)));
+            const readyToBill = Math.max(0, delivered - billed);
             const billedPercent = total > 0 ? Math.min(completedPercent, billed / total * 100) : 0;
             const inProgressPercent = total > 0 ? Math.min(100 - completedPercent, Math.max(0, (inProgress / total) * 100)) : 0;
             const unit = order.unit || "";
@@ -573,7 +574,7 @@ export default function Orders() {
               <div className="orders-v3-identity"><StatusBadge status={order.status} /><div className="orders-v3-primary-do"><small>NO. DO</small><h3>{order.deliveryOrderNo || "DO belum tersedia"}</h3></div><p>{customerName}</p><div className="orders-v3-docrefs"><span><b>ID pesanan</b>{order.orderNo}</span><span><b>SPK</b>{order.spkNo || "—"}</span></div><small>Dibuat oleh {order.createdBy?.name || order.createdBy?.email || "Data lama"}</small></div>
               <div className="orders-v3-route"><span><FiMapPin /></span><div><small>Rute pengiriman</small><p><b>{order.fromText || "Asal belum diisi"}</b><FiArrowRight /><b>{order.toText || "Tujuan belum diisi"}</b></p></div></div>
               <div className="orders-v3-meta">
-                <div className="orders-v3-load"><FiPackage /><span><small>Progres muatan</small>{total == null ? <><strong>{order.cargoName || "Muatan material"}</strong><em>Jumlah mengikuti faktur muatan</em></> : <><strong>{completed} dari {total} {unit} selesai</strong><i><b className="billed" style={{ width: `${billedPercent}%` }} /><b className="completed" style={{ width: `${completedPercent - billedPercent}%` }} /><b className="processing" style={{ width: `${inProgressPercent}%` }} /></i><em>{order.qtyBilled == null ? <span className="orders-progress-completed">{completed} {unit} selesai</span> : <><span className="orders-progress-billed">{billed} {unit} masuk tagihan</span><span className="orders-progress-completed">{readyToBill} {unit} selesai · belum ditagih</span></>}{inProgress > 0 && <span className="orders-progress-processing">{inProgress} {unit} sedang diproses</span>}<span>{remaining ?? Math.max(0, total - allocated)} {unit} belum dibuatkan trip</span></em></>}</span></div>
+                <div className="orders-v3-load"><FiPackage /><span><small>Progres muatan</small>{total == null ? <><strong>{order.cargoName || "Muatan material"}</strong><em>Jumlah mengikuti faktur muatan</em></> : <><strong>{completed.toLocaleString("id-ID")} dari {total.toLocaleString("id-ID")} {unit} selesai</strong><i><b className="billed" style={{ width: `${billedPercent}%` }} /><b className="completed" style={{ width: `${completedPercent - billedPercent}%` }} /><b className="processing" style={{ width: `${inProgressPercent}%` }} /></i><em>{order.qtyBilled == null ? <span className="orders-progress-completed">{completed} {unit} selesai</span> : <><span className="orders-progress-billed">{billed} {unit} masuk tagihan</span><span className="orders-progress-completed">{readyToBill} {unit} selesai · belum ditagih</span></>}{order.qtyCargoLoss > 0 && <span>Susut {order.qtyCargoLoss.toLocaleString("id-ID")} {unit}</span>}{inProgress > 0 && <span className="orders-progress-processing">{inProgress} {unit} sedang diproses</span>}<span>{remaining ?? Math.max(0, total - allocated)} {unit} belum dibuatkan trip</span></em></>}</span></div>
                 <div><FiCalendar /><span><small>Rencana</small><strong>{fmtDate(order.plannedAt)}</strong></span></div>
               </div>
               <div className="orders-v3-counts"><span><b>{order._count?.trips ?? 0}</b> Trip</span><span><b>{order._count?.proofs ?? 0}</b> Bukti</span></div>
