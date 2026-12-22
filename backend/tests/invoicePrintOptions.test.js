@@ -56,7 +56,7 @@ test("letter keeps recipient, freight description, table, amount and signature i
 test("estate header includes letterhead, recipient and date and combines freight title and cargo", () => {
   const html = invoiceDetailHtml({ invoice, rows, profile, description: "Pupuk Urea", from: "Dumai", to: "Kebun", total: 0 });
   assert.match(html, /CV[.] MITRA SETIA.*Jln[.] Cemara No[.] 40.*Deli Serdang.*Kepada Yth[.]<br><strong>PT[.] PERMATA AGRO PERSADA.*<time>Medan, 21 Desember 2026/s);
-  assert.match(html, /Perincian Ongkos Angkut Pupuk Urea<\/h3>.*Dari Dumai<\/p>\s*<p class="permata-route">Ke Kebun.*DO NO.*SPK NO.*Partai.*<table/s);
+  assert.match(html, /Perincian Ongkos Angkut Pupuk Urea<\/h3>.*Dari<.*>Dumai<.*Ke<.*>Kebun<.*DO NO.*SPK NO.*Partai.*<table/s);
 });
 
 test("standard invoice derives the same header while retaining its own table", () => {
@@ -65,7 +65,7 @@ test("standard invoice derives the same header while retaining its own table", (
   const loads = [{ cargo: "CAKRA PANDAWA AC", from: "Gudang", to: "Medan", sentPackages: 600 }];
   for (const profile of [undefined, defaults(customer, loads)]) {
     const html = invoiceDetailHtml({ invoice: customer, rows: loads, profile, total: 0 });
-    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang<\/p>\s*<p class="permata-route">Ke Medan.*PO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tanggal<\/th>/s);
+    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari<.*>Gudang<.*Ke<.*>Medan<.*PO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tanggal<\/th>/s);
     assert.doesNotMatch(html, /Di tempat|permata-meta|Qty Terima Kebun|No. Slip Timbangan Kebun/);
   }
 });
@@ -136,4 +136,15 @@ test("recap title follows the edited receipt payment text in both layouts", () =
       assert.match(html, /<h3[^>]+>Perincian Ongkos angkut Pupuk &amp; Karung<\/h3>/);
     }
   }
+});
+
+
+test("recap places a long address below its location name and keeps block codes intact", () => {
+  const html = invoiceDetailHtml({
+    invoice, rows, total: 0,
+    from: "PT. FERTILIZER INTI TECHNOLOGY - JL. RAYA MANYAR BLOK E-10, KAB. GRESIK",
+    to: "PT. SAWIT SUKSES SEJATI - KEBUN MADINA SELATAN",
+  });
+  assert.match(html, /permata-route-name">PT[.] FERTILIZER INTI TECHNOLOGY<\/strong><span class="permata-route-address">JL[.] RAYA MANYAR BLOK <span class="permata-route-code">E-10<\/span>, KAB[.] GRESIK/);
+  assert.match(html, /permata-route-label">Ke<.*permata-route-name">PT[.] SAWIT SUKSES SEJATI<\/strong><span class="permata-route-address">KEBUN MADINA SELATAN/);
 });

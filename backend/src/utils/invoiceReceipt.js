@@ -25,8 +25,8 @@ const invoiceReceiptStyles = `
   .receipt-amount strong{font-size:21px;font-variant-numeric:tabular-nums}
   .receipt-bank{margin-top:2mm;font-variant-numeric:tabular-nums}
   .receipt-bank strong{display:block}
-  .receipt-signature{width:58mm;text-align:center}
-  .receipt-signature strong{display:block;margin-top:19mm;padding-top:1.5mm;border-top:1px solid #9eaea4}
+  .receipt-signature{flex:0 0 68mm;text-align:center}
+  .receipt-signature strong{display:block;margin-top:36mm;padding-top:1.5mm;border-top:1px solid #9eaea4}
   .invoice-detail > header{display:none}
   .detail-letter{font-size:12px;line-height:1.5;color:#18221d;overflow-wrap:anywhere}
   .freight-detail{font-size:11px;line-height:1.3}
@@ -57,7 +57,13 @@ const invoiceReceiptStyles = `
   .permata-recipient{display:flex;justify-content:space-between;align-items:flex-start;gap:5mm;margin-bottom:6mm}
   .permata-recipient p{margin:0}
   .permata-recipient time{white-space:nowrap}
-  .permata-heading,.permata-route{margin:0;font:inherit;text-transform:uppercase;white-space:pre-line}
+  .permata-heading{margin:0;font:inherit;text-transform:uppercase;white-space:pre-line}
+  .permata-routes{display:grid;gap:1mm;margin:1.5mm 0}
+  .permata-route{display:grid;grid-template-columns:11mm minmax(0,1fr);gap:2mm;margin:0}
+  .permata-route-label{color:#40584a;font-weight:700;text-transform:uppercase}
+  .permata-route-name{display:block;font-weight:700}
+  .permata-route-address{display:block;color:#40584a;font-size:.91em;line-height:1.35;white-space:pre-line}
+  .permata-route-code{white-space:nowrap}
   .permata-references{margin:0;text-transform:uppercase;font-variant-numeric:tabular-nums}
   .permata-references div{padding:0;grid-template-columns:31mm 1fr;gap:2mm}
   .permata-grid th,.permata-grid td{border-color:#aab8af;padding:5px 4px}
@@ -135,6 +141,16 @@ function detailHeading(invoice, rows, fallback) {
 
 const field = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value ?? "-")}</dd></div>`;
 
+function routeLine(label, value) {
+  const text = value?.trim();
+  if (!text) return "";
+  const separator = text.match(/\s+[-–—]\s+|\r?\n/);
+  const name = separator ? text.slice(0, separator.index).trim() : text;
+  const address = separator ? text.slice(separator.index + separator[0].length).trim() : "";
+  const addressHtml = esc(address).replace(/\b[A-Z]+-\d+[A-Z]?\b/gi, '<span class="permata-route-code">$&</span>');
+  return `<p class="permata-route"><span class="permata-route-label">${label}</span><span><strong class="permata-route-name">${esc(name)}</strong>${address ? `<span class="permata-route-address">${addressHtml}</span>` : ""}</span></p>`;
+}
+
 function freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile }) {
   const numbers = documentNumbers(
     invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo,
@@ -160,8 +176,7 @@ function freightHeader({ invoice, rows, subject, description, purpose, from, to,
         <time>Medan, ${esc(date(invoice.issuedAt))}</time>
       </div>
       <h3 class="permata-heading" id="detail-subject">${esc(heading)}</h3>
-      ${route[0] ? `<p class="permata-route">Dari ${esc(route[0])}</p>` : ""}
-      ${route[1] ? `<p class="permata-route">Ke ${esc(route[1])}</p>` : ""}
+      ${route.some(Boolean) ? `<div class="permata-routes">${routeLine("Dari", route[0])}${routeLine("Ke", route[1])}</div>` : ""}
       <dl class="detail-summary permata-references">
         ${field(`${profile?.orderNumberType || numbers.orderNumberType} NO`, numbers.orderNumber)}
         ${field(`${profile?.referenceNumberType || numbers.referenceNumberType} NO`, numbers.reference)}
