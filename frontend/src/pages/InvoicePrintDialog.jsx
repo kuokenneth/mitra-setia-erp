@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw } from "react-icons/fi";
 import { api, openPrintDocument } from "../api";
@@ -13,6 +14,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
   const [attempt, retry] = useState(0);
   const [recap, setRecap] = useState(false);
   const [data, setData] = useState(null);
+  const [format, setFormat] = useState("customer");
   const [profile, setProfile] = useState(null);
   const [values, setValues] = useState(null);
   const [remember, setRemember] = useState(false);
@@ -25,12 +27,25 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
     const abort = new AbortController();
     api(path + "?format=options", { signal: abort.signal }).then(result => {
       setProfile(result.profile);
+      const customInvoice = Object.keys(result.profile).some(key =>
+        JSON.stringify(result.profile[key]) !== JSON.stringify(result.customerProfile[key]));
+      setFormat(customInvoice ? "invoice" : "customer");
       setValues(result.values);
       setData(result);
     }).catch(err => { if (!abort.signal.aborted) setError(err.message); });
     return () => { abort.abort(); modal.close(); };
   }, [path, attempt]);
 
+  function chooseFormat(key) {
+    setFormat(key);
+    if (key === "customer") setProfile(data.customerProfile);
+    else if (key === "invoice") setProfile(data.profile);
+    else if (key === "standard" || key === "estate") {
+      setProfile({ ...profile, layout: key, columns: data[key] });
+    } else {
+      setProfile(data.templates.find(t => t.key === key).profile);
+    }
+  }
   function toggle(group, key) {
     const list = profile[group];
     const order = group === "receipt" ? data.receiptFields : data.fields;
@@ -53,9 +68,10 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
       value={values.rows[row.key]?.[key] ?? ""} placeholder="Isi di sini"
       onChange={e => setValues({ ...values, rows: { ...values.rows, [row.key]: { ...values.rows[row.key], [key]: e.target.value } } })}/>;
   }
+  const missingReferences = data ? ["deliveryOrderNo", "spkNo"].filter(key => !data.header[key]?.trim()) : [];
   function headerInput(key, multiline = false) {
     const Input = multiline ? "textarea" : "input";
-    return <label className={key === "purpose" ? "ic-wide" : ""}>{labels[key]}
+    return <label key={key} className={key === "purpose" ? "ic-wide" : ""}>{labels[key]}
       <Input rows={multiline ? (key === "purpose" ? 1 : 2) : undefined} maxLength={180} value={values.header[key] ?? data.header[key]}
         placeholder="Opsional" onChange={e => setValues({ ...values, header: { ...values.header, [key]: e.target.value } })}/>
     </label>;
@@ -76,22 +92,30 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className={`invoice-config${data ? "" : " ic-compact"}`} aria-labelledby="invoice-config-title"
+  return createPortal(<dialog ref={dialog} className={`invoice-config${data ? "" : " ic-compact"}`} aria-labelledby="invoice-config-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
     <form onSubmit={print}>
       <header><span className="ic-icon"><FiPrinter/></span><div><h2 id="invoice-config-title">Atur cetakan invoice</h2><small>{invoice.customerName} · {invoice.number}</small></div>
         <button type="button" aria-label="Tutup" disabled={busy} onClick={onClose}><FiX/></button></header>
       {data ? <>
         <div className="ic-tabs" role="group" aria-label="Halaman cetak">
-          <button type="button" aria-pressed={!recap} onClick={() => setRecap(false)}><FiFileText/>Kwitansi</button>
-          <button type="button" aria-pressed={recap} onClick={() => setRecap(true)}><FiGrid/>Rekap tagihan</button>
+          <button type="button" className="ic-tab" aria-pressed={!recap} onClick={() => setRecap(false)}><FiFileText/>Kwitansi</button>
+          <button type="button" className="ic-tab" aria-pressed={recap} onClick={() => setRecap(true)}><FiGrid/>Rekap tagihan</button>
         </div>
         <div className="ic-body" key={String(recap)}>
         <div className="ic-layout"><label>Format rekap
-          <select value={profile.layout} onChange={e => setProfile({ ...profile, layout: e.target.value, columns: data[e.target.value] })}>
-            <option value="standard">Angkutan umum</option><option value="estate">Kebun · Permata Agro Persada</option>
+          <select value={format} onChange={e => chooseFormat(e.target.value)}>
+            <option value="customer">{invoice.customerName}{data.hasCustomerProfile ? "" : " (bawaan)"}</option>
+            <option value="invoice">Format awal invoice ini</option>
+            <optgroup label="Format dasar">
+              <option value="standard">Angkutan umum</option>
+              <option value="estate">Kebun · Permata Agro Persada</option>
+            </optgroup>
+            {data.templates?.length > 0 && <optgroup label="Format pelanggan tersimpan">
+              {data.templates.map(t => <option key={t.key} value={t.key}>{t.name}</option>)}
+            </optgroup>}
           </select></label>
-          <button type="button" onClick={() => setProfile(data.customerProfile)}><FiRotateCcw/>Pakai format pelanggan</button>
+          <button type="button" onClick={() => chooseFormat("customer")}><FiRotateCcw/>Pakai format pelanggan</button>
         </div>
         {!recap ? <section><h3>Tampilkan di kwitansi</h3>
           <div className="ic-options">{Object.entries(data.receiptFields).map(([key,title]) =>
@@ -107,18 +131,18 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           <h3>Rute pengangkutan</h3>
           <div className="ic-fields">{headerInput("from", true)}{headerInput("to", true)}</div>
         </section> : <section>
-          <div className="ic-fields">{headerInput("deliveryOrderNo")}{headerInput("spkNo")}</div>
-          <label className="ic-description">Keterangan di atas tabel
+          {missingReferences.length > 0 && <div className="ic-fields">{missingReferences.map(key => headerInput(key))}</div>}
+          {!data.header.description?.trim() && <label className="ic-description">Keterangan di atas tabel
             <textarea rows={2} maxLength={180} value={values.header.description ?? data.header.description}
               placeholder="Otomatis mengikuti jenis barang" onChange={e => setValues({ ...values, header: { ...values.header, description: e.target.value } })}/>
-          </label>
+          </label>}
           <h3>Kolom tabel <small>{profile.columns.length} dipilih</small></h3>
           <div className="ic-options">{Object.keys(data.fields).map(key => <label key={key}>
             <input type="checkbox" disabled={key === "plate"} checked={profile.columns.includes(key)} onChange={() => toggle("columns",key)}/>{label(key)}</label>)}</div>
           {profile.columns.includes("extra") && <label>Judul kolom tambahan<input maxLength={40} placeholder="Mis. No. tiket" value={profile.extraLabel} onChange={e => setProfile({ ...profile, extraLabel: e.target.value })}/></label>}
           <h3>Rincian pengiriman <small>{data.rows.length} baris</small></h3>
           <p>Isian sel kosong hanya disimpan untuk cetakan invoice ini.</p>
-          <div className="ic-grid"><table><thead><tr>{profile.columns.map(key => <th key={key} className={columnClass(key)}>{key === "extra" && profile.extraLabel || label(key)}</th>)}</tr></thead>
+          <div className="ic-grid"><table><thead><tr>{profile.columns.map(key => <th scope="col" key={key} className={columnClass(key)}>{key === "extra" && profile.extraLabel || label(key)}</th>)}</tr></thead>
           <tbody>{data.rows.map((row,i) => <tr key={row.key}>{profile.columns.map(key => <td key={key} className={columnClass(key)}>{cell(row,key,i)}</td>)}</tr>)}</tbody></table></div>
         </section>}
         </div>
@@ -128,5 +152,5 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
       {data && <footer><label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>Simpan format untuk pelanggan ini</label>
         <button type="submit" disabled={!data || busy}><FiPrinter/>{busy ? "Menyiapkan PDF…" : "Buka PDF"}</button></footer>}
     </form>
-  </dialog>;
+  </dialog>, document.body);
 }

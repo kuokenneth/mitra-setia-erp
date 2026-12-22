@@ -23,15 +23,15 @@ dialog.invoice-config.ic-compact { width:min(490px,94vw) }
 @keyframes ic-spin { to { transform:rotate(360deg) } }
 @media(prefers-reduced-motion:reduce) { .ic-loading span { animation:none } }
 .invoice-config .ic-tabs { padding:0 22px; gap:20px; border-bottom:1px solid #dce5ee }
-.invoice-config .ic-tabs button { flex:0 1 auto; padding:11px 4px; border:0; border-bottom:3px solid transparent; border-radius:0; box-shadow:none }
-.invoice-config .ic-tabs button[aria-pressed=true] { color:#096d47; border-bottom-color:#118856 }
+.invoice-config .ic-tabs .ic-tab { flex:0 1 auto; padding:11px 8px; color:#53667d; border:0; border-bottom:3px solid transparent; border-radius:0; box-shadow:none }
+.invoice-config .ic-tabs .ic-tab[aria-pressed=true] { color:#096d47; background:#eff9f4; border-bottom-color:#118856; border-radius:8px 8px 0 0 }
 .invoice-config .ic-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; background:#f5f8fb; padding:16px 22px }
 .invoice-config .ic-layout { justify-content:space-between; flex-wrap:wrap; margin-bottom:14px }
 .invoice-config label { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:#384e64; min-width:0 }
 .invoice-config :is(input:not([type=checkbox]),textarea,select) { box-sizing:border-box; border:1px solid #cfdae6; border-radius:7px; background-color:white; padding:8px 10px; width:100%; min-width:0; font:inherit; font-weight:400; line-height:1.45; color:#16293c }
 .invoice-config textarea { resize:vertical; min-height:60px; field-sizing:content }
 .invoice-config .ic-layout label { white-space:nowrap }
-.invoice-config .ic-layout select { width:264px; height:38px; padding-right:28px; appearance:none; background-image:linear-gradient(45deg,transparent 50%,#496078 50%),linear-gradient(135deg,#496078 50%,transparent 50%); background-position:calc(100% - 16px) 16px,calc(100% - 11px) 16px; background-size:5px 5px; background-repeat:no-repeat }
+.invoice-config .ic-layout select { width:min(410px,48vw); text-overflow:ellipsis; height:38px; padding-right:28px; appearance:none; background-image:linear-gradient(45deg,transparent 50%,#496078 50%),linear-gradient(135deg,#496078 50%,transparent 50%); background-position:calc(100% - 16px) 16px,calc(100% - 11px) 16px; background-size:5px 5px; background-repeat:no-repeat }
 .invoice-config input[type=checkbox] { width:16px; height:16px; flex:none; margin:0; accent-color:#09754c }
 .invoice-config section { padding:18px; background:white; border:1px solid #dce5ee; border-radius:12px; min-width:0 }
 .invoice-config h3 { display:flex; align-items:center; gap:10px; margin:12px 0 8px; font-size:14px }
@@ -45,10 +45,12 @@ dialog.invoice-config.ic-compact { width:min(490px,94vw) }
 .invoice-config .ic-fields label,.invoice-config section > label { display:grid; gap:5px; grid-template-columns:minmax(0,1fr) }
 .invoice-config section > label { margin-top:12px }
 .invoice-config section p { margin:0 0 10px }
-.invoice-config .ic-grid { overflow:auto; max-height:36dvh; border:1px solid #dee6ef; border-radius:8px }
+.invoice-config .ic-grid { isolation:isolate; position:relative; overflow:auto; scroll-padding-top:48px; max-height:36dvh; border:1px solid #dee6ef; border-radius:8px }
 .invoice-config table { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums }
 .invoice-config table :is(th,td) { padding:8px; vertical-align:middle; white-space:nowrap; border-bottom:1px solid #e7edf4; background:white; text-align:left }
-.invoice-config table th { position:sticky; top:0; color:#425975; background:#f1f5f9; z-index:1 }
+.invoice-config .ic-grid thead { position:sticky; top:0; z-index:2; background:#f1f5f9 }
+.invoice-config .ic-grid th { position:static; height:auto; padding:10px 8px; line-height:1.4; white-space:normal; min-width:90px; color:#425975; background:#f1f5f9; vertical-align:middle }
+.invoice-config .ic-grid th.ic-num { min-width:72px }
 .invoice-config table .ic-num { text-align:right }
 .invoice-config table td input:not([type=checkbox]) { width:108px; background:#f5fcf8; padding:5px }
 .invoice-config table td input[type=date] { width:145px }

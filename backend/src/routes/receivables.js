@@ -1043,12 +1043,32 @@ async function printInvoice(req, res) {
     const customerKey = "customer:" + (invoice.customerId || invoice.order?.customerId || "name:" + invoice.customerName.trim().toLowerCase());
     const invoiceKey = "invoice:" + invoice.id;
     if (req.query?.format === "options") {
-      const store = await prisma.invoicePrintSetting.findMany({ where: { key: { in: [customerKey, invoiceKey] } } });
+      const store = await prisma.invoicePrintSetting.findMany({
+        where: { OR: [{ key: invoiceKey }, { key: { startsWith: "customer:" } }] },
+      });
       const defaults = printOptions.defaults(invoice, detailRows);
       const saved = store.find(x => x.key === invoiceKey)?.data;
-      const customerProfile = store.find(x => x.key === customerKey)?.data || defaults;
+      const nameKey = "customer:name:" + invoice.customerName.trim().toLowerCase();
+      const current = store.find(x => x.key === customerKey) || store.find(x => x.key === nameKey);
+      const others = store.filter(x => x.key.startsWith("customer:") && x.key !== current?.key && x.key !== nameKey);
+      const ids = others.filter(x => !x.key.startsWith("customer:name:")).map(x => x.key.slice("customer:".length));
+      const customers = ids.length ? await prisma.customer.findMany({
+        where: { id: { in: ids } }, select: { id: true, name: true },
+      }) : [];
+      const names = new Map(customers.map(c => ["customer:" + c.id, c.name]));
+      const namedProfiles = others.map(({ key, data }) => ({
+        key, profile: data,
+        name: names.get(key) || (key.startsWith("customer:name:") ? key.slice("customer:name:".length).toUpperCase() : null),
+      })).filter(t => t.name);
+      const matchesName = t => t.name.trim().toLowerCase() === invoice.customerName.trim().toLowerCase();
+      const matching = namedProfiles.filter(matchesName);
+      const fallback = customerKey === nameKey && matching.length === 1 ? matching[0].profile : null;
+      const templates = namedProfiles.filter(t => !fallback || !matchesName(t))
+        .sort((a, b) => a.name.localeCompare(b.name, "id"));
+      const customerProfile = current?.data || fallback || defaults;
       return res.json({
-        defaults, customerProfile, profile: saved?.profile || customerProfile,
+        defaults, customerProfile, templates, hasCustomerProfile: Boolean(current || fallback),
+        profile: saved?.profile || customerProfile,
         values: saved?.values || { rows: {}, header: {} },
         header, fields: printOptions.fields, receiptFields: printOptions.receiptFields,
         standard: printOptions.standard, estate: printOptions.estate, rows: detailRows,
