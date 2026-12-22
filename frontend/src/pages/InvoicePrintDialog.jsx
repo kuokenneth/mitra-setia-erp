@@ -136,6 +136,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
             <textarea rows={2} maxLength={180} value={values.header.description ?? data.header.description}
               placeholder="Otomatis mengikuti jenis barang" onChange={e => setValues({ ...values, header: { ...values.header, description: e.target.value } })}/>
           </label>}
+          <p>Rekap dicetak dua kali, masing-masing satu halaman A4. Halaman 2 untuk pelanggan dan halaman 3 untuk pertinggal.</p>
           <h3>Kolom tabel <small>{profile.columns.length} dipilih</small></h3>
           <div className="ic-options">{Object.keys(data.fields).map(key => <label key={key}>
             <input type="checkbox" disabled={key === "plate"} checked={profile.columns.includes(key)} onChange={() => toggle("columns",key)}/>{label(key)}</label>)}</div>

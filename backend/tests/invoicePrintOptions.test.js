@@ -75,3 +75,15 @@ test("receipt sheet repeats the same invoice and amount for customer and archive
   assert.match(html, /<small>Pelanggan<\/small>.*<small>Pertinggal<\/small>/s);
   for (const value of ["KW-001", "PT FIT", "1.250.000", "RISWANTO"]) assert.equal(html.split(value).length, 3);
 });
+
+test("rekap umum dan kebun dicetak pada dua halaman terpisah", () => {
+  const { invoiceDetailSheet } = require("../src/utils/invoiceReceipt");
+  for (const customerName of ["FIT", "PT Permata Agro Persada"]) {
+    const html = invoiceDetailSheet({ invoice: { customerName, issuedAt: new Date() }, rows: [], total: 0 });
+    assert.equal(html.match(/class="detail-page"/g)?.length, 2);
+    assert.doesNotMatch(html, /receipt-half/);
+    assert.equal(html.match(/RISWANTO/g)?.length, 2);
+    assert.match(html, /id="detail-customer"/);
+    assert.match(html, /id="detail-office"/);
+  }
+});

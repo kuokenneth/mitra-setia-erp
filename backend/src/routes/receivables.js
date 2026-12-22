@@ -12,7 +12,7 @@ const { SYSTEM_ACCOUNTS, cashCode, postJournal } = require("../services/accounti
 const { esc, num, money, date, documentHtml, sendPrintable } = require("../utils/printDocument");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const { cashVoucherHtml, cashVoucherBatchHtml } = require("../utils/cashVoucher");
-const { fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
+const { fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailSheet, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
 
 const router = express.Router();
 // Keep the running server aligned with the generated Prisma relations.
@@ -1086,7 +1086,7 @@ async function printInvoice(req, res) {
       route: [header.from, header.to].filter(Boolean).join(" → "),
       amount: totalTagihan, status: invoice.status === "SENT" ? "Belum dibayar" : status,
     });
-    const body = invoiceDetailHtml({
+    const body = invoiceDetailSheet({
       invoice: prepared ? { ...invoice, order: { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo } } : invoice,
       rows: prepared?.filled || detailRows, profile,
       description: prepared?.saved.header.description,
@@ -1100,11 +1100,6 @@ async function printInvoice(req, res) {
       preparePage: async page => {
         await page.emulateMediaType("print");
         await page.evaluate(fitReceiptCopies);
-        await page.evaluate(() => {
-          const detail = document.querySelector(".detail-letter");
-          if (detail) detail.classList.add("print-fit");
-          if (detail) detail.style.setProperty("--detail-scale", String(Math.min(1, (246 * 96 / 25.4) / detail.scrollHeight)));
-        });
       },
     });
     if (prepared) {

@@ -68,20 +68,24 @@ const invoiceReceiptStyles = `
   .permata-charges{border-top:1px solid #c8d3cb;padding-top:2mm}
   .permata-charges .permata-charge-total{font-weight:700;color:#174b32}
   .permata-signature{margin-top:20mm}
+  .detail-page{max-width:182mm;margin:auto}
+  .detail-page .detail-letter{transform-origin:top center;transform:scale(var(--receipt-scale,1))}
   .invoice-detail thead{display:table-header-group}
   .invoice-detail tfoot{display:table-row-group}
   .invoice-detail tr{break-inside:avoid}
   @media print{
-    .invoice-detail{break-before:page}
-    .freight-detail,.print-fit{width:182mm;zoom:var(--detail-scale,1)}
+    .invoice-detail,.detail-page + .detail-page{break-before:page}
+    .detail-page{height:266mm;overflow:hidden;break-inside:avoid}
+    .invoice-detail + footer{display:none}
+
   }
 `;
 
 // Runs in the print document and in the PDF renderer with page scripts disabled.
 function fitReceiptCopies() {
-  for (const half of document.querySelectorAll(".receipt-half")) {
-    const receipt = half.firstElementChild;
-    const scale = Math.min(1, (half.clientHeight - 2) / receipt.scrollHeight);
+  for (const slot of document.querySelectorAll(".receipt-half, .detail-page")) {
+    const receipt = slot.firstElementChild;
+    const scale = Math.min(1, (slot.clientHeight - 2) / receipt.scrollHeight);
     receipt.style.setProperty("--receipt-scale", String(scale));
   }
 }
@@ -207,23 +211,15 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
       ${invoice.notes ? summaryRow("Catatan", invoice.notes) : ""}
     </dl>
     <div class="detail-closing">Hormat kami,<br><strong>CV. Mitra Setia</strong><div class="detail-signature"><strong>${esc(signerName)}</strong></div></div>
-  </section>
-  <script>
-    (() => {
-      const detail = document.currentScript.previousElementSibling;
-      // Measure at A4 content width, reserving 23 mm for the fixed footer.
-      function fitDetail() {
-        detail.style.setProperty("--detail-scale", "1");
-        const originalWidth = detail.style.width;
-        detail.style.width = "182mm";
-        const scale = Math.min(1, (246 * 96 / 25.4) / detail.scrollHeight);
-        detail.style.width = originalWidth;
-        detail.style.setProperty("--detail-scale", String(scale));
-      }
-      window.addEventListener("load", fitDetail);
-      window.addEventListener("beforeprint", fitDetail);
-    })();
-  </script>`;
+  </section>`;
+}
+
+function invoiceDetailSheet(options) {
+  const detail = invoiceDetailHtml(options);
+  const copy = (label, id) => `<div class="detail-page" aria-label="${label}">
+    ${detail.replace('aria-labelledby="detail-subject"', `aria-labelledby="${id}"`).replace('id="detail-subject"', `id="${id}"`)}
+  </div>`;
+  return `<div class="detail-sheet">${copy("Pelanggan", "detail-customer")}${copy("Pertinggal", "detail-office")}</div>`;
 }
 
 function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description }) {
@@ -273,4 +269,4 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   </section>`;
 }
 
-module.exports = { fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles };
+module.exports = { invoiceDetailSheet, fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles };
