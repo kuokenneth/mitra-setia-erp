@@ -244,3 +244,8 @@
   .ar-sacks > header { flex-wrap: wrap; gap: 6px; }
   .ar-sacks table :is(th,td) { padding-inline: 9px; }
 }
+
+.ar-trip-weights { display:grid; gap:3px; text-align:right; font-variant-numeric:tabular-nums }
+.ar-trip-weights span:first-child { color:#526580; font-weight:500 }
+.ar-selected-weight { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:12px 14px; font-size:12px; background:#edf8f2; color:#18563c }
+@media(max-width:600px){ .ar-trip-weights { text-align:left } }
