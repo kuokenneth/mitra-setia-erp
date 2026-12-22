@@ -12,7 +12,7 @@ const { SYSTEM_ACCOUNTS, cashCode, postJournal } = require("../services/accounti
 const { esc, num, money, date, documentHtml, sendPrintable } = require("../utils/printDocument");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const { cashVoucherHtml, cashVoucherBatchHtml } = require("../utils/cashVoucher");
-const { detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
+const { fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
 
 const router = express.Router();
 // Keep the running server aligned with the generated Prisma relations.
@@ -1099,7 +1099,7 @@ async function printInvoice(req, res) {
     const pdf = await renderPdf(html, {
       preparePage: async page => {
         await page.emulateMediaType("print");
-        // Page scripts are disabled during PDF rendering. Fit the detail at A4 width.
+        await page.evaluate(fitReceiptCopies);
         await page.evaluate(() => {
           const detail = document.querySelector(".detail-letter");
           if (detail) detail.classList.add("print-fit");

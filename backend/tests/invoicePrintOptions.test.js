@@ -68,3 +68,10 @@ test("standard invoice derives the same header while retaining its own table", (
     assert.doesNotMatch(html, /Di tempat|permata-meta|Qty Terima Kebun|No. Slip Timbangan Kebun/);
   }
 });
+
+test("receipt sheet repeats the same invoice and amount for customer and archive", () => {
+  const html = invoiceReceiptHtml({ issuedAt: invoice.issuedAt, customer: "PT FIT", number: "KW-001", amount: 1250000 });
+  assert.equal(html.match(/class="receipt-half"/g).length, 2);
+  assert.match(html, /<small>Pelanggan<\/small>.*<small>Pertinggal<\/small>/s);
+  for (const value of ["KW-001", "PT FIT", "1.250.000", "RISWANTO"]) assert.equal(html.split(value).length, 3);
+});

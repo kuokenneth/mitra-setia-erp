@@ -5,20 +5,25 @@ const { terbilang } = require("./cashVoucher");
 const signerName = "RISWANTO";
 
 const invoiceReceiptStyles = `
-  .invoice-receipt{max-width:184mm;margin:0 auto 28px;font-size:12px;line-height:1.55;color:#18221d;overflow-wrap:anywhere}
-  .receipt-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:1.5px solid #28513b;padding-bottom:5mm}
+  /* A4 has 14 mm page margins. Keep the cut at 148.5 mm from the paper edge. */
+  .receipt-sheet{position:relative;max-width:182mm;margin:auto;break-inside:avoid}
+  .receipt-sheet::after{content:"";position:absolute;top:134.5mm;left:0;right:0;border-top:1px dashed #91a39a}
+  .receipt-half{height:118mm;overflow:hidden}
+  .receipt-half + .receipt-half{margin-top:30.5mm}
+  .invoice-receipt{transform-origin:top center;transform:scale(var(--receipt-scale,1));font-size:12px;line-height:1.4;color:#18221d;overflow-wrap:anywhere}
+  .receipt-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:1.5px solid #28513b;padding-bottom:2mm}
   .receipt-company,.detail-company{font-size:17px;font-weight:700;color:#174b32}
   .receipt-reference{text-align:right}
   .receipt-reference small,.receipt-amount small{display:block;color:#4e6356}
   .receipt-heading h1{font-family:Georgia,serif;font-size:26px;line-height:1.2;margin:0 0 1mm}
-  .receipt-fields{margin:4mm 0}
-  .receipt-field{display:grid;grid-template-columns:39mm minmax(0,1fr);gap:3mm;padding:2.4mm 0;border-bottom:1px solid #d0d9d3}
+  .receipt-fields{margin:2mm 0}
+  .receipt-field{display:grid;grid-template-columns:39mm minmax(0,1fr);gap:3mm;padding:1.3mm 0;border-bottom:1px solid #d0d9d3}
   .receipt-field dt{font-weight:700;color:#4e6356}
   .receipt-field dd{margin:0}
   .receipt-footer{display:flex;align-items:flex-start;justify-content:space-between;gap:5mm;break-inside:avoid}
   .receipt-amount{min-width:58mm;padding:2mm 0;border-bottom:1px solid #9eaea4}
   .receipt-amount strong{font-size:21px;font-variant-numeric:tabular-nums}
-  .receipt-bank{margin-top:4mm;font-variant-numeric:tabular-nums}
+  .receipt-bank{margin-top:2mm;font-variant-numeric:tabular-nums}
   .receipt-bank strong{display:block}
   .receipt-signature{width:58mm;text-align:center}
   .receipt-signature strong{display:block;margin-top:19mm;padding-top:1.5mm;border-top:1px solid #9eaea4}
@@ -67,19 +72,27 @@ const invoiceReceiptStyles = `
   .invoice-detail tfoot{display:table-row-group}
   .invoice-detail tr{break-inside:avoid}
   @media print{
-    .invoice-receipt{margin-bottom:0}
     .invoice-detail{break-before:page}
     .freight-detail,.print-fit{width:182mm;zoom:var(--detail-scale,1)}
   }
 `;
 
+// Runs in the print document and in the PDF renderer with page scripts disabled.
+function fitReceiptCopies() {
+  for (const half of document.querySelectorAll(".receipt-half")) {
+    const receipt = half.firstElementChild;
+    const scale = Math.min(1, (half.clientHeight - 2) / receipt.scrollHeight);
+    receipt.style.setProperty("--receipt-scale", String(scale));
+  }
+}
+
 function invoiceReceiptHtml({ number, invoiceNumber, deliveryOrderNo, issuedAt, customer, purpose, route, reference, amount, status, profile, extra }) {
   const show = key => !profile || profile.receipt.includes(key);
   const field = (label, value) => `<div class="receipt-field"><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
-  return `<section class="invoice-receipt" aria-labelledby="receipt-title">
+  const copy = label => `<div class="receipt-half"><section class="invoice-receipt" aria-label="${label}">
     <div class="receipt-heading">
-      <div class="receipt-company">CV. Mitra Setia</div>
-      <div class="receipt-reference"><h1 id="receipt-title">Kwitansi</h1><strong>No. ${esc(number || invoiceNumber)}</strong>${number && number !== invoiceNumber ? `<small>Invoice ${esc(invoiceNumber)}</small>` : ""}${show("status") ? `<small>${esc(status)}</small>` : ""}</div>
+      <div><div class="receipt-company">CV. Mitra Setia</div><small>${label}</small></div>
+      <div class="receipt-reference"><h1>Kwitansi</h1><strong>No. ${esc(number || invoiceNumber)}</strong>${number && number !== invoiceNumber ? `<small>Invoice ${esc(invoiceNumber)}</small>` : ""}${show("status") ? `<small>${esc(status)}</small>` : ""}</div>
     </div>
     <dl class="receipt-fields">
       ${show("deliveryOrderNo") ? field("No. DO", esc(deliveryOrderNo || "—")) : ""}
@@ -96,7 +109,12 @@ function invoiceReceiptHtml({ number, invoiceNumber, deliveryOrderNo, issuedAt, 
       </div>
       <div class="receipt-signature">Medan, ${esc(date(issuedAt))}<strong>${esc(signerName)}</strong></div>
     </div>
-  </section>`;
+  </section></div>`;
+  return `<div class="receipt-sheet">${copy("Pelanggan")}${copy("Pertinggal")}</div>
+  <script>
+    window.addEventListener("load", ${fitReceiptCopies});
+    window.addEventListener("beforeprint", ${fitReceiptCopies});
+  </script>`;
 }
 
 const shortDate = new Intl.DateTimeFormat("id-ID", {
@@ -255,4 +273,4 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   </section>`;
 }
 
-module.exports = { detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles };
+module.exports = { fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles };

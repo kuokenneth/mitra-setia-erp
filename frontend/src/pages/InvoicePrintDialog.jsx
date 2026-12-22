@@ -117,7 +117,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           </select></label>
           <button type="button" onClick={() => chooseFormat("customer")}><FiRotateCcw/>Pakai format pelanggan</button>
         </div>
-        {!recap ? <section><h3>Tampilkan di kwitansi</h3>
+        {!recap ? <section><h3>Tampilkan di kwitansi</h3><p>Satu lembar A4 berisi dua kwitansi, untuk pelanggan dan pertinggal.</p>
           <div className="ic-options">{Object.entries(data.receiptFields).map(([key,title]) =>
             <label key={key}><input type="checkbox" checked={profile.receipt.includes(key)} onChange={() => toggle("receipt",key)}/>{title}</label>)}</div>
           <h3>Rincian pembayaran</h3>
