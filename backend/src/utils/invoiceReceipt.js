@@ -98,16 +98,16 @@ function invoiceReceiptHtml({ number, invoiceNumber, deliveryOrderNo, issuedAt, 
   const referenceLabel = profile?.referenceNumberType || numbers.referenceNumberType;
   const copy = label => `<div class="receipt-half"><section class="invoice-receipt" aria-label="${label}">
     <div class="receipt-heading">
-      <div><div class="receipt-company">CV. Mitra Setia</div><small>${label}</small></div>
-      <div class="receipt-reference"><h1>Kwitansi</h1><strong>No. ${esc(number || invoiceNumber)}</strong>${number && number !== invoiceNumber ? `<small>Invoice ${esc(invoiceNumber)}</small>` : ""}${show("status") ? `<small>${esc(status)}</small>` : ""}</div>
+      <div class="receipt-company">CV. Mitra Setia</div>
+      <div class="receipt-reference"><h1>Kwitansi</h1><strong>No. ${esc(number || invoiceNumber)}</strong>${number && number !== invoiceNumber ? `<small>Invoice ${esc(invoiceNumber)}</small>` : ""}${show("status") && status && status.trim().toLowerCase() !== "draft" ? `<small>${esc(status)}</small>` : ""}</div>
     </div>
     <dl class="receipt-fields">
-      ${show("deliveryOrderNo") ? field(`No. ${orderLabel}`, esc(numbers.orderNumber || "—")) : ""}
-      ${show("reference") && numbers.reference ? field(`No. ${referenceLabel}`, esc(numbers.reference)) : ""}
       ${field("Telah Terima Dari", `<strong>${esc(customer)}</strong>`)}
       ${field("Uang Sejumlah", `<em>${esc(amount === 0 ? "Nol rupiah" : terbilang(amount))}</em>`)}
       ${field("Untuk Pembayaran", esc([purpose, show("route") && route].filter(Boolean).join(" · ")))}
       ${profile?.receiptLabel && extra ? field(profile.receiptLabel, esc(extra)) : ""}
+      ${show("deliveryOrderNo") ? field(`No. ${orderLabel}`, esc(numbers.orderNumber || "—")) : ""}
+      ${show("reference") && numbers.reference ? field(`No. ${referenceLabel}`, esc(numbers.reference)) : ""}
     </dl>
     <div class="receipt-footer">
       <div>

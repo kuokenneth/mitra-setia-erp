@@ -71,9 +71,13 @@ test("standard invoice derives the same header while retaining its own table", (
 });
 
 test("receipt sheet repeats the same invoice and amount for customer and archive", () => {
-  const html = invoiceReceiptHtml({ issuedAt: invoice.issuedAt, customer: "PT FIT", number: "KW-001", amount: 1250000 });
+  const html = invoiceReceiptHtml({ issuedAt: invoice.issuedAt, customer: "PT FIT", number: "KW-001", invoiceNumber: "INV-001", amount: 1250000, status: "Draft", deliveryOrderNo: "DO 123", reference: "STO 456" });
   assert.equal(html.match(/class="receipt-half"/g).length, 2);
-  assert.match(html, /<small>Pelanggan<\/small>.*<small>Pertinggal<\/small>/s);
+  assert.doesNotMatch(html, /<small>(?:Pelanggan|Pertinggal|Draft)<\/small>/);
+  for (const copy of html.matchAll(/<dl class="receipt-fields">(.*?)<\/dl>/gs)) {
+    assert.deepEqual([...copy[1].matchAll(/<dt>(.*?)<\/dt>/g)].map(match => match[1]),
+      ["Telah Terima Dari", "Uang Sejumlah", "Untuk Pembayaran", "No. DO", "No. STO"]);
+  }
   for (const value of ["KW-001", "PT FIT", "1.250.000", "RISWANTO"]) assert.equal(html.split(value).length, 3);
 });
 
