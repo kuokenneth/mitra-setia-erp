@@ -583,6 +583,49 @@ function Modal({ open, title, onClose, children, width = 900, className = "", sc
 // MAIN COMPONENT
 //////////////////////
 
+function DirectPurchases({ job, onLinked }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState([]);
+  const rows = job.directPurchases || [];
+  if (!rows.length) return null;
+  const chosen = rows.filter(row => selected.includes(row.id));
+  async function link() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/maintenance/${job.id}/direct-purchases`, {
+        method: "POST", body: JSON.stringify({ movementIds: chosen.map(row => row.id) }),
+      });
+      setSelected([]);
+      await onLinked();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <details className="service-receipts">
+    <summary>Pesanan Bos · {job.truck?.plateNumber} ({rows.length} barang)</summary>
+    <p>Pilih barang yang dipakai untuk servis ini. Stok sudah keluar saat penerimaan.</p>
+    <div>{rows.map(row => {
+      const receipt = row.batchAllocations[0]?.batch.goodsReceipt;
+      return <label key={row.id}>
+        <input type="checkbox" disabled={busy} checked={selected.includes(row.id)}
+          onChange={e => setSelected(e.target.checked ? [...selected, row.id] : selected.filter(id => id !== row.id))}/>
+        <span>{row.item.name} · {row.qty} {row.item.unit}
+          <small>{[receipt?.number, receipt?.deliveryNote, receipt?.receivedAt && fmtDateTime(receipt.receivedAt)].filter(Boolean).join(" · ")}</small>
+        </span>
+        <b>{fmtMoney(row.totalCost)}</b>
+      </label>;
+    })}</div>
+    {error && <p role="alert">{error}</p>}
+    <button type="button" disabled={busy || !chosen.length} onClick={link}>
+      {busy ? "Menyimpan…" : `Masukkan ke servis (${chosen.length}) · ${fmtMoney(chosen.reduce((sum, row) => sum + row.totalCost, 0))}`}
+    </button>
+  </details>;
+}
+
 export default function Maintenance() {
   const { user } = useAuth();
   const role = user?.role || "UNKNOWN";
@@ -2063,6 +2106,8 @@ export default function Maintenance() {
               <div style={{ padding: 16 }}>
                 {detailTab === "PARTS" ? <div className="maintenance-detail-section-heading"><span>01</span><div><strong>Penggunaan sparepart</strong><small>Pilih jenis sparepart yang akan dicatat pada servis ini.</small></div></div> : <div className="maintenance-detail-section-heading"><span>01</span><div><strong>Pesan sparepart untuk servis</strong><small>Barang yang diterima masuk Inventory dan dipasang manual dari servis ini.</small></div></div>}
 
+                {detailTab === "PARTS" && allowed && activeJob.status === "OPEN" &&
+                  <DirectPurchases key={activeJob.id} job={activeJob} onLinked={async () => { await refreshDetail(); await load(); }} />}
                 {detailTab === "PARTS" && <div className="maintenance-part-mode" role="tablist" aria-label="Jenis penggunaan sparepart">
                   <button type="button" role="tab" aria-selected={partMode === "SERIALIZED"} className={partMode === "SERIALIZED" ? "active" : ""} onClick={() => setPartMode("SERIALIZED")}>
                     <span>A</span><div><strong>Unit berserial</strong><small>Ban, aki, dan komponen bernomor seri</small></div>

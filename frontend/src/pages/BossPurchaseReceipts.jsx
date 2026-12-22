@@ -343,13 +343,21 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
               const selected = targets[entry.id] || [];
               const units = selected.reduce((sum, i) => sum + payload.items[i].qty, 0);
               const pendingReview = owner && !entry.receiptId && !entry.rejectedAt;
-              return <article className="boss-purchase-line" key={entry.id}>
-                <strong>{payload.supplierName} · {payload.deliveryNote}</strong>
-                <small>{payload.receivedDate} · {payload.locationName} · {entry.receipt?.number || (entry.rejectedAt ? "Ditolak" : "Menunggu owner")}</small>
+              const hasDiscount = payload.items.some(line => line.discountBps > 0);
+              const status = entry.receiptId ? "approved" : entry.rejectedAt ? "rejected" : "pending";
+              return <article className="boss-purchase-line boss-review" key={entry.id}>
+                <div className="boss-review-heading">
+                  <div>
+                    <strong>{payload.supplierName}</strong>
+                    <small>Surat jalan {payload.deliveryNote}</small>
+                    <small>{new Date(payload.receivedDate).toLocaleDateString("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" })} · {payload.locationName}</small>
+                  </div>
+                  <span className={status}>{entry.receipt?.number || (entry.receiptId ? "Disetujui" : entry.rejectedAt ? "Ditolak" : "Menunggu owner")}</span>
+                </div>
                 <div className="boss-review-scroll" tabIndex={0} role="region" aria-label="Rincian barang">
                   <table aria-label={`Rincian pesanan ${payload.deliveryNote}`}>
                     <thead><tr>
-                      {["Barang / jasa", "Tujuan", "Jumlah", "Harga satuan", "Diskon", "Subtotal"].map(label =>
+                      {["Barang / jasa", "Tujuan", "Jumlah", "Harga satuan", ...(hasDiscount ? ["Diskon"] : []), "Subtotal"].map(label =>
                         <th key={label} scope="col">{label}</th>)}
                     </tr></thead>
                     <tbody>{payload.items.map((line, i) => (
@@ -360,12 +368,12 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                         <td>{destination(line)}</td>
                         <td>{line.qty} {line.unit}</td>
                         <td>{money(line.unitPrice)}</td>
-                        <td>{(line.discountBps / 100).toLocaleString("id-ID")}%</td>
+                        {hasDiscount && <td>{(line.discountBps / 100).toLocaleString("id-ID")}%</td>}
                         <td>{money(lineTotal(line.qty, line.unitPrice, line.discountBps))}</td>
                       </tr>
                     ))}</tbody>
                     <tfoot><tr>
-                      <th scope="row" colSpan={5}>Total setelah diskon</th>
+                      <th scope="row" colSpan={hasDiscount ? 5 : 4}>{hasDiscount ? "Total setelah diskon" : "Total pesanan"}</th>
                       <td>{money(payload.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, line.discountBps), 0))}</td>
                     </tr></tfoot>
                   </table>

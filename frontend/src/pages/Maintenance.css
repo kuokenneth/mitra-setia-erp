@@ -263,3 +263,14 @@
 .maintenance-movements-table .maintenance-movement-source {
   min-width: 170px;
 }
+
+.service-receipts { margin: 12px 0; padding: 14px; border: 1px solid #c9e6d9; border-radius: 10px; background: #f6fcf9; }
+.service-receipts summary { cursor: pointer; color: #126646; font-weight: 650; }
+.service-receipts p, .service-receipts small { display: block; color: #52647d; font-size: 12px; }
+.service-receipts > div { max-height: 280px; overflow: auto; }
+.service-receipts > div label { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid #d9e7df; font-size: 13px; }
+.service-receipts label input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: #14734d; }
+.service-receipts label b { margin-left: auto; }
+.service-receipts button { margin-top: 10px; background: #12734b; color: white; border-radius: 7px; padding: 9px 14px; }
+.service-receipts button:disabled { opacity: .55; }
+.service-receipts [role=alert] { color: #ad2525; }

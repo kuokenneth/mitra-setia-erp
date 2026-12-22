@@ -358,6 +358,45 @@ router.get("/:id/part-history/:itemId", authRequired, async (req, res) => {
 // DETAIL
 // GET /maintenance/:id
 ////////////////////////////////////////////////////
+// Reuse the original OUT movement. Posting another issue would consume stock twice.
+function directPurchaseWhere(truckId) {
+  return {
+    type: "OUT", toTruckId: truckId, maintenanceId: null, stockUnitId: null,
+    note: { startsWith: "Pembelian langsung untuk " },
+    batchAllocations: { some: { batch: { goodsReceiptItem: {
+      priceSource: "BOSS_PURCHASE_TRUCK", returnedQty: 0,
+    } } } },
+  };
+}
+
+router.post("/:id/direct-purchases", authRequired, async (req, res) => {
+  if (!canWrite(req.user)) return res.status(403).json({ error: "Akses ditolak" });
+  const ids = req.body?.movementIds;
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) {
+    return res.status(400).json({ error: "Pilih barang yang valid." });
+  }
+  try {
+    const linked = await prisma.$transaction(async tx => {
+      const job = await tx.truckMaintenance.findUnique({ where: { id: req.params.id } });
+      if (!job || job.status !== "OPEN") return false;
+      const result = await tx.stockMovement.updateMany({
+        where: { ...directPurchaseWhere(job.truckId), id: { in: ids } },
+        data: { maintenanceId: job.id },
+      });
+      if (result.count !== ids.length) throw new Error("UNAVAILABLE_PURCHASE");
+      return true;
+    }, { isolationLevel: "Serializable" });
+    if (!linked) return res.status(409).json({ error: "Servis tidak terbuka." });
+    res.json({ linked: ids.length });
+  } catch (error) {
+    if (error.message === "UNAVAILABLE_PURCHASE" || error.code === "P2034") {
+      return res.status(409).json({ error: "Data barang berubah. Muat ulang detail servis." });
+    }
+    console.error(error);
+    res.status(500).json({ error: "Gagal menghubungkan pembelian." });
+  }
+});
+
 router.get("/:id", authRequired, async (req, res) => {
   try {
     const id = req.params.id;
@@ -387,6 +426,18 @@ router.get("/:id", authRequired, async (req, res) => {
     });
 
     if (!job) return res.status(404).json({ error: "Maintenance job not found" });
+    if (job.status === "OPEN" && canWrite(req.user)) {
+      job.directPurchases = await prisma.stockMovement.findMany({
+        where: directPurchaseWhere(job.truckId),
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true, qty: true, totalCost: true, item: { select: { name: true, unit: true } },
+          batchAllocations: { select: { batch: { select: {
+            goodsReceipt: { select: { number: true, deliveryNote: true, receivedAt: true } },
+          } } } },
+        },
+      });
+    }
     job.purchaseRequests = job.purchaseRequests.map(request => {
       const requestItemIds = new Set(request.items.map(item => item.id));
       const ordersById = new Map([

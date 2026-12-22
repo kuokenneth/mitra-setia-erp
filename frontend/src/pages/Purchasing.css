@@ -749,3 +749,33 @@ html.erp-app .purchasing .boss-purchase-modal.ms-dialog > .po-form-body {
   .boss-entry-footer > div { flex-basis: 100%; display: flex; justify-content: space-between; align-items: center; }
   .boss-entry .direct-order-card { padding: 12px; }
 }
+
+.boss-purchase-modal .boss-review { padding: 16px; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.boss-review-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.boss-review-heading > div { display: grid; gap: 4px; min-width: 0; }
+.boss-review-heading strong { font-size: 16px; color: #15263e; }
+.boss-review-heading small, .boss-review .boss-receipt-photo small { color: #526580; font-size: 12px; }
+.boss-review-heading > span { font-weight: 600; font-size: 12px; padding: 5px 10px; border-radius: 12px; background: #fff3d6; color: #895006; }
+.boss-review-heading > .approved { background: #e5f6ee; color: #106344; }
+.boss-review-heading > .rejected { background: #fdeaea; color: #a02c29; }
+.boss-review .boss-review-scroll table { margin: 0; font-variant-numeric: tabular-nums; }
+html.erp-app .ms-dialog .boss-review .boss-review-scroll table :is(th,td) {
+  vertical-align: middle !important;
+  height: auto !important;
+  padding: 10px 12px !important;
+  line-height: 1.45;
+}
+html.erp-app .ms-dialog .boss-review .boss-review-scroll tbody th {
+  position: static;
+  background: white !important;
+  color: #203349 !important;
+  font-weight: 600 !important;
+}
+html.erp-app .ms-dialog .boss-review .boss-review-scroll tfoot :is(th,td) {
+  position: static;
+  background: #edf8f2 !important;
+  color: #115f40 !important;
+  font-weight: 700 !important;
+  text-align: right;
+}
+.boss-review .boss-receipt-photo { padding-top: 12px; border-top: 1px solid #e3eaf2; }
