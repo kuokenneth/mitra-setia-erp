@@ -1,3 +1,4 @@
+import InvoicePrintDialog from "./InvoicePrintDialog";
 import ReceivedSacks from "../components/ReceivedSacks";
 import LinkedArchiveDocuments from "../archive/LinkedArchiveDocuments";
 import { printEmployeeReceivables } from "./printEmployeeReceivables";
@@ -252,11 +253,7 @@ export default function Receivables() {
     }
   }
 
-  async function printInvoice(invoice) {
-    setError("");
-    try { await openPrintDocument(`/receivables/invoices/${invoice.id}/print?format=pdf`); }
-    catch (err) { setError(err.message || "Gagal membuka invoice"); }
-  }
+  const [printTarget, printInvoice] = useState(null);
 
   async function printReport() {
     if (!reportMonth) return setError("Pilih periode laporan terlebih dahulu");
@@ -365,6 +362,7 @@ export default function Receivables() {
   const batchTotals = batchSelectedInvoices.reduce((totals, invoice) => { const input = batchPaymentForm.invoices[invoice.id] || {}; const gross = Number(input.amount || 0); const pph = batchPaymentPph(invoice); const claim = Number(input.claimAmount || 0); const admin = Number(input.adminFee || 0); return { gross: totals.gross + gross, pph: totals.pph + pph, claim: totals.claim + claim, admin: totals.admin + admin, cash: totals.cash + Math.max(0, gross - pph - claim - admin) }; }, { gross: 0, pph: 0, claim: 0, admin: 0, cash: 0 });
   const batchHasInvalidDeduction = batchSelectedInvoices.some(invoice => { const input = batchPaymentForm.invoices[invoice.id] || {}; const amount = Number(input.amount || 0); return amount <= 0 || amount > Number(invoice.balance || 0) || batchPaymentPph(invoice) + Number(input.claimAmount || 0) + Number(input.adminFee || 0) > amount; });
   return <div className="ar-page">
+    {printTarget && <InvoicePrintDialog invoice={printTarget} onClose={() => printInvoice(null)}/>}
     <header className="ar-head"><div className="ar-head-copy"><span className="ar-eyebrow">Keuangan · piutang</span><h1>{employeeView ? "Piutang Karyawan" : "Piutang Pelanggan"}</h1><p>{employeeView ? "Daftar karyawan yang masih memiliki utang beserta saldo dan pembayarannya." : "Pantau invoice pelanggan, pembayaran, dan sisa tagihan."}</p></div><div className="ar-head-side">{!employeeView && <><span><small>Sumber siap ditagih</small><strong>{data.eligibleSources?.length || 0}</strong></span><button className="ar-primary ar-create-invoice ar-manual-button" onClick={openManualInvoice}><FiPlus/> Tagihan Tunggal</button><button className="ar-primary ar-create-invoice" onClick={openInvoice}><FiPlus/> Buat Draft Invoice</button></>}<button className="ar-primary ar-create-invoice ar-manual-button ar-employee-switch" onClick={() => setEmployeeView(value => !value)}><FiCreditCard/> {employeeView ? "Piutang Pelanggan" : "Piutang Karyawan"}</button></div></header>
     {!employeeView ? <>
     <section className="ar-stats ar-customer-stats">

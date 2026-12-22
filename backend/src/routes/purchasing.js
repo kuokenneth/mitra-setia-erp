@@ -1523,6 +1523,7 @@ router.post("/bills", async (req, res) => {
     if (records.some(row => row.purchaseOrder.supplierId !== supplierId)) throw new Error("Semua penerimaan harus berasal dari supplier yang sama");
     const lines = records.flatMap(receipt => receipt.items.filter(item => selectedItemIds.has(item.id)).map(item => {
       if (item.condition === "RETURNED_TO_SUPPLIER") throw new Error(`${item.purchaseOrderItem.item.name} sudah diretur ke supplier dan tidak dapat ditagihkan`);
+      if (item.billingExclusionReason) throw new Error("Penerimaan ini dikecualikan dari tagihan supplier.");
       const billedQty = item.supplierBillItems.filter(line => line.bill.status !== "VOID").reduce((sum, line) => sum + Number(line.qty || 0) - Number(line.returnedQty || 0), 0);
       const availableQty = Math.max(0, Number(item.qty || 0) - Number(item.returnedQty || 0) - billedQty);
       const requestedQty = Number(itemQuantities[item.id] ?? availableQty);
@@ -1583,6 +1584,7 @@ router.post("/bills", async (req, res) => {
       // another supplier invoice may have changed them while this form was open.
       for (const line of lines) {
         const current = await tx.goodsReceiptItem.findUnique({ where: { id: line.item.id }, include: { supplierBillItems: { include: { bill: true } }, purchaseOrderItem: { select: { unitPrice: true } } } });
+        if (current.billingExclusionReason) throw new Error("Penerimaan ini dikecualikan dari tagihan supplier.");
         if (current.purchaseOrderItem.unitPrice !== line.item.purchaseOrderItem.unitPrice) throw new Error("Harga satuan sudah berubah. Muat ulang data.");
         const billed = current.supplierBillItems.filter(row => row.bill.status !== "VOID").reduce((sum, row) => sum + row.qty - row.returnedQty, 0);
         if (line.qty > current.qty - current.returnedQty - billed + 0.000001) throw new Error("Jumlah penerimaan sudah berubah karena tagihan atau retur. Muat ulang data.");

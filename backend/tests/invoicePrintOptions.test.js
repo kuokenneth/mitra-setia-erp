@@ -1,0 +1,59 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { defaults, prepare, estate } = require("../src/utils/invoicePrintOptions");
+const { invoiceDetailHtml, invoiceReceiptHtml } = require("../src/utils/invoiceReceipt");
+const invoice = { issuedAt: "2026-12-21", customerName: "PT. PERMATA AGRO PERSADA" };
+const rows = [{ key: "a", plate: "BK 101", initialKg: 500, receivedPackages: 0 }, { key: "b", plate: "BK 102", initialKg: 400 }];
+const profile = defaults(invoice, rows);
+const values = { rows: { a: { weighingSlipNo: "001-ABC", receivedPackages: "12", initialKg: 999 }, b: { receivedPackages: "10", unloadedKg: "397.5" } }, header: { extra: "A&B" } };
+
+test("Permata keeps grouped columns and fills gaps by row without replacing source values", () => {
+  assert.deepEqual(profile.columns, estate);
+  const { filled, settings } = prepare({ profile, values }, [...rows].reverse(), {});
+  assert.equal(filled[1].receivedPackages, 0);
+  assert.equal(filled[1].initialKg, 500);
+  assert.equal(filled[0].unloadedKg, 397.5);
+  assert.equal(rows[0].weighingSlipNo, undefined);
+  const html = invoiceDetailHtml({ invoice, rows: filled, profile: settings, total: 10000 });
+  assert.match(html, /Qty Terima Kebun/);
+  assert.match(html, /001-ABC/);
+});
+test("standard customers can hide fields and add escaped labels without changing totals", () => {
+  const standard = defaults({customerName:"Lain"}, rows);
+  assert.ok(!standard.columns.includes("weighingSlipNo"));
+  const { filled, settings } = prepare({ profile: { ...standard, receipt: [], columns:["plate","extra"], extraLabel:"<Tiket>", receiptLabel:"Kontrak" }, values }, rows, { extra:"" });
+  const html = invoiceDetailHtml({ invoice, rows:filled, profile:settings, total:10000 });
+  assert.doesNotMatch(html, /Tgl Bongkar|Slip Timbangan|Qty Terima Kebun/);
+  assert.match(html, /&lt;Tiket&gt;/);
+  const cover = invoiceReceiptHtml({profile:settings, issuedAt:invoice.issuedAt, amount:10000, extra:"A&B", route:"HIDDEN"});
+  assert.match(cover,/A&amp;B/);
+  assert.match(cover,/10\.000/);
+  assert.doesNotMatch(cover,/HIDDEN|CIMB|No\. DO/);
+});
+test("invalid print fields, fractional sacks and negative weights are rejected", () => {
+  assert.throws(() => prepare({ profile:{...profile,columns:["plate","total"]}, values },rows,{}));
+  for (const b of [{receivedPackages:"1.5"},{unloadedKg:-1},{dispatchDate:"2026-02-31"}]) {
+    assert.throws(() => prepare({ profile, values:{rows:{b}} }, rows,{}));
+  }
+});
+
+test("letter keeps recipient, freight description, table, amount and signature in order", () => {
+  for (const layout of ["estate", "standard"]) {
+    const html = invoiceDetailHtml({ invoice: { ...invoice, order: { deliveryOrderNo: "DO-123", spkNo: "SPK-456" }, billableQuantity: 2200 },
+      rows: rows.map(row => ({ ...row, rate: 550, unit: "kg" })), subject: "Tagihan", description: "Pupuk & muatan", total: 1210000,
+      profile: layout === "estate" ? profile : defaults({ customerName: "Other" }, rows) });
+    assert.match(html, layout === "estate" ? /class="permata-letterhead"/ : /class="detail-heading"/);
+    const sections = [ "Kepada Yth.", invoice.customerName, "Pupuk &amp; muatan", "DO-123", "SPK-456", "Partai", "<table", "</table>", "2.200 Kg ×", "1.210.000", "Terbilang", "Hormat kami", "RISWANTO"];
+    let pos = -1;
+    for (const text of sections) {
+      pos = html.indexOf(text, pos + 1);
+      assert.notEqual(pos, -1, text);
+    }
+  }
+});
+
+test("estate header includes letterhead, recipient and date and combines freight title and cargo", () => {
+  const html = invoiceDetailHtml({ invoice, rows, profile, description: "Pupuk Urea", from: "Dumai", to: "Kebun", total: 0 });
+  assert.match(html, /CV[.] MITRA SETIA.*Jln[.] Cemara No[.] 40.*Deli Serdang.*Kepada Yth[.]<br><strong>PT[.] PERMATA AGRO PERSADA.*<time>Medan, 21 Desember 2026/s);
+  assert.match(html, /Perincian Ongkos Angkut Pupuk Urea<\/h3>.*Dari Dumai ke Kebun.*DO NO.*SPK NO.*Partai.*<table/s);
+});

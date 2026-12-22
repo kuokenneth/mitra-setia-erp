@@ -77,7 +77,7 @@ export async function api(path, options = {}) {
   return data;
 }
 
-export async function openPrintDocument(path, existingPopup = null, { writeToPopup = false } = {}) {
+export async function openPrintDocument(path, existingPopup = null, { writeToPopup = false, printData } = {}) {
   const popup = existingPopup || window.open("", "_blank");
   try {
     if (!popup) throw new Error("Popup diblokir browser");
@@ -89,7 +89,8 @@ export async function openPrintDocument(path, existingPopup = null, { writeToPop
     const response = await fetch(url, {
       cache: "no-store",
       credentials: "include",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(printData ? { method: "POST", body: JSON.stringify(printData) } : {}),
+      headers: { ...(printData ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });
     if (response.ok && response.headers.get("content-type")?.includes("application/pdf")) {
       const pdfUrl = URL.createObjectURL(await response.blob());

@@ -585,6 +585,7 @@ model SupplierBillItem {
 }
 
 model GoodsReceiptItem {
+  billingExclusionReason String?
   id                  String            @id @default(cuid())
   receiptId           String
   receipt             GoodsReceipt      @relation(fields: [receiptId], references: [id], onDelete: Cascade)
@@ -2186,4 +2187,10 @@ model ArchiveDocumentEmail {
   createdAt  DateTime        @default(now())
 
   @@index([documentId, createdAt])
+}
+
+model InvoicePrintSetting {
+  key       String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
 }

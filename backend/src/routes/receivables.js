@@ -1,3 +1,4 @@
+const printOptions = require("../utils/invoicePrintOptions");
 const { renderPdf } = require("../utils/renderPdf");
 const { allocationActual } = require("../utils/orderProgress");
 const { summarizeEmployeeReceivables } = require("../utils/employeeReceivables");
@@ -11,7 +12,7 @@ const { SYSTEM_ACCOUNTS, cashCode, postJournal } = require("../services/accounti
 const { esc, num, money, date, documentHtml, sendPrintable } = require("../utils/printDocument");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const { cashVoucherHtml, cashVoucherBatchHtml } = require("../utils/cashVoucher");
-const { invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
+const { detailHeading, invoiceReceiptHtml, invoiceDetailHtml, invoiceReceiptStyles } = require("../utils/invoiceReceipt");
 
 const router = express.Router();
 // Keep the running server aligned with the generated Prisma relations.
@@ -30,7 +31,7 @@ const completedAllocationWhere = {
 };
 
 const invoiceInclude = {
-  order: { select: { id: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
+  order: { select: { id: true, customerId: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
   customer: true,
   singleTrip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } },
   singleTripLines: {
@@ -906,7 +907,9 @@ router.patch("/invoices/:id/draft", async (req, res) => {
   } catch (error) { res.status(400).json({ error: error.message || "Gagal menyimpan harga invoice" }); }
 });
 
-router.get("/invoices/:id/print", async (req, res) => {
+router.get("/invoices/:id/print", printInvoice);
+router.post("/invoices/:id/print", printInvoice);
+async function printInvoice(req, res) {
   try {
     const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id }, include: invoiceInclude });
     if (!invoice) return res.status(404).send("Invoice tidak ditemukan");
@@ -942,6 +945,7 @@ router.get("/invoices/:id/print", async (req, res) => {
       if (!included) return [];
       const load = orderLoads.find(row => String(row.id) === String(trip.id));
       return [{
+        key: "order:" + entry.id,
         ...tripDetail(trip),
         ...(entry.trip && entry.destinationCompletedAt ? { unloadingDate: entry.destinationCompletedAt } : {}),
         cargo: trip.cargoNameSnap || invoice.order.cargoName,
@@ -955,6 +959,7 @@ router.get("/invoices/:id/print", async (req, res) => {
       }];
     });
     const tripRows = (invoice.singleTripLines || []).map(line => ({
+      key: "trip:" + line.id,
       ...tripDetail(line.trip),
       initialKg: line.plannedWeightKg,
       unloadedKg: line.actualWeightKg,
@@ -967,6 +972,7 @@ router.get("/invoices/:id/print", async (req, res) => {
     const materialRows = (invoice.materialInvoices || []).flatMap(materialInvoice => {
       const lines = materialInvoice.lines?.length ? materialInvoice.lines : [{ itemName: materialInvoice.materialName, qty: materialInvoice.qty, unit: materialInvoice.unit }];
       return lines.map(line => ({
+        key: "material:" + (line.id || materialInvoice.id),
         date: materialInvoice.trip?.dispatchLetter?.issuedAt || materialInvoice.issuedAt,
         unloadingDate: materialInvoice.destinationCompletedAt || materialInvoice.destinationArrivedAt,
         plate: materialInvoice.trip?.plateNumberSnap || materialInvoice.trip?.truck?.plateNumber,
@@ -980,6 +986,7 @@ router.get("/invoices/:id/print", async (req, res) => {
     const manualRows = (invoice.manualLines || []).map(line => {
       const row = line.data || {};
       return {
+        key: "manual:" + line.id,
         date: row.date,
         dispatchDate: row.date,
         unloadingDate: row.unloadingDate,
@@ -1009,21 +1016,10 @@ router.get("/invoices/:id/print", async (req, res) => {
     const from = invoice.manualData?.fromText || invoice.order?.fromText || locations("from") || (invoice.singleTripLines?.length > 1 ? null : trip?.fromText) || material?.trip?.fromText;
     const to = invoice.manualData?.toText || invoice.order?.toText || locations("to") || (invoice.singleTripLines?.length > 1 ? null : trip?.toText) || material?.destinationLocation?.name || material?.destinationText;
     const cargo = invoice.order?.cargoName || (invoice.singleTripLines?.length > 1 ? null : trip?.cargoNameSnap) || (material?.lines?.length === 1 ? material.lines[0].itemName : null);
-    const cover = invoiceReceiptHtml({
-      number: invoice.manualData?.receipt,
-      invoiceNumber: invoice.number,
-      deliveryOrderNo: invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo,
-      issuedAt: invoice.manualData?.receiptDate || invoice.issuedAt,
-      customer: invoice.customerName,
-      purpose: invoice.manualData?.title || (cargo ? `Ongkos angkut ${cargo}` : "Ongkos angkut"),
-      route: from && to ? `${from} → ${to}` : from || to,
-      reference: [invoice.manualData?.reference, invoice.order?.spkNo].filter(Boolean).join(" · "),
-      amount: totalTagihan,
-      status: invoice.status === "SENT" ? "Belum dibayar" : status,
-    });
     const detailRows = [...manualRows, ...orderRows, ...tripRows, ...materialRows];
     if (!detailRows.length) {
       detailRows.push({
+        key: "fallback:" + invoice.id,
         ...tripDetail(trip),
         cargo: cargo || "Ongkos angkut",
         initialKg: invoice.plannedQuantity ?? trip?.plannedWeightKg,
@@ -1035,13 +1031,47 @@ router.get("/invoices/:id/print", async (req, res) => {
         rate: invoice.ratePerKg,
       });
     }
+    const header = {
+      description: detailHeading(invoice, detailRows, cargo),
+      deliveryOrderNo: invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo || "",
+      spkNo: invoice.order?.spkNo || invoice.manualData?.spkNo || "",
+      reference: [invoice.manualData?.reference, invoice.order?.spkNo].filter(Boolean).join(" · "),
+      purpose: invoice.manualData?.title || (cargo ? `Ongkos angkut ${cargo}` : "Ongkos angkut"),
+      from: from || "", to: to || "", extra: "",
+    };
+    let profile, prepared;
+    const customerKey = "customer:" + (invoice.customerId || invoice.order?.customerId || "name:" + invoice.customerName.trim().toLowerCase());
+    const invoiceKey = "invoice:" + invoice.id;
+    if (req.query?.format === "options") {
+      const store = await prisma.invoicePrintSetting.findMany({ where: { key: { in: [customerKey, invoiceKey] } } });
+      const defaults = printOptions.defaults(invoice, detailRows);
+      const saved = store.find(x => x.key === invoiceKey)?.data;
+      const customerProfile = store.find(x => x.key === customerKey)?.data || defaults;
+      return res.json({
+        defaults, customerProfile, profile: saved?.profile || customerProfile,
+        values: saved?.values || { rows: {}, header: {} },
+        header, fields: printOptions.fields, receiptFields: printOptions.receiptFields,
+        standard: printOptions.standard, estate: printOptions.estate, rows: detailRows,
+      });
+    }
+    if (req.method === "POST") {
+      prepared = printOptions.prepare(req.body, detailRows, header);
+      profile = prepared.settings;
+      Object.assign(header, prepared.saved.header);
+    }
+    const cover = invoiceReceiptHtml({
+      number: invoice.manualData?.receipt, invoiceNumber: invoice.number,
+      issuedAt: invoice.manualData?.receiptDate || invoice.issuedAt,
+      customer: invoice.customerName, ...header, profile,
+      route: [header.from, header.to].filter(Boolean).join(" → "),
+      amount: totalTagihan, status: invoice.status === "SENT" ? "Belum dibayar" : status,
+    });
     const body = invoiceDetailHtml({
-      invoice,
-      rows: detailRows,
+      invoice: prepared ? { ...invoice, order: { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo } } : invoice,
+      rows: prepared?.filled || detailRows, profile,
+      description: prepared?.saved.header.description,
       subject: invoice.manualData?.title || (cargo ? `Tagihan Ongkos Angkut ${cargo}` : "Tagihan Ongkos Angkut"),
-      from,
-      to,
-      total: totalTagihan,
+      from: header.from, to: header.to, total: totalTagihan,
     }) + evidenceHtml + deliveryEvidenceHtml;
     const title = "RINCIAN TAGIHAN ONGKOS ANGKUT";
     const html = documentHtml({ title, subtitle: invoice.number, cover, body, styles: invoiceReceiptStyles });
@@ -1051,17 +1081,24 @@ router.get("/invoices/:id/print", async (req, res) => {
         await page.emulateMediaType("print");
         // Page scripts are disabled during PDF rendering. Fit the detail at A4 width.
         await page.evaluate(() => {
-          const detail = document.querySelector(".freight-detail");
+          const detail = document.querySelector(".detail-letter");
+          if (detail) detail.classList.add("print-fit");
           if (detail) detail.style.setProperty("--detail-scale", String(Math.min(1, (246 * 96 / 25.4) / detail.scrollHeight)));
         });
       },
     });
+    if (prepared) {
+      const save = (key, data) => prisma.invoicePrintSetting.upsert({ where: { key }, create: { key, data }, update: { data } });
+      const writes = [save(invoiceKey, { profile, values: prepared.saved })];
+      if (req.body.remember === true) writes.push(save(customerKey, profile));
+      await prisma.$transaction(writes);
+    }
     res.locals.printDocument = { title, subtitle: invoice.number, entityId: invoice.id };
     res.type("application/pdf").send(pdf);
   } catch (error) {
     res.status(400).send(error.message || "Gagal membuat dokumen invoice");
   }
-});
+}
 
 function tripDetail(trip) {
   return {
