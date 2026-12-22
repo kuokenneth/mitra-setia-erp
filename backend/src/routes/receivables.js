@@ -975,7 +975,7 @@ async function printInvoice(req, res) {
       return lines.map(line => ({
         key: "material:" + (line.id || materialInvoice.id),
         date: materialInvoice.trip?.dispatchLetter?.issuedAt || materialInvoice.issuedAt,
-        loadingDate: materialInvoice.trip?.loadedAt,
+        loadingDate: materialInvoice.trip?.plannedDepartAt,
         unloadingDate: materialInvoice.destinationCompletedAt || materialInvoice.destinationArrivedAt,
         plate: materialInvoice.trip?.plateNumberSnap || materialInvoice.trip?.truck?.plateNumber,
         cargo: line.itemName,
@@ -1122,7 +1122,7 @@ function tripDetail(trip) {
   return {
     date: trip?.dispatchLetter?.issuedAt || trip?.dispatchedAt || trip?.completedAt,
     dispatchDate: trip?.dispatchLetter?.issuedAt,
-    loadingDate: trip?.loadedAt,
+    loadingDate: trip?.plannedDepartAt,
     plate: trip?.plateNumberSnap || trip?.truck?.plateNumber,
     unloadingDate: trip?.arrivedAt || trip?.completedAt,
     cargo: trip?.cargoNameSnap,

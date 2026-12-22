@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw, FiMove } from "react-icons/fi";
+import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw, FiMoreVertical, FiList, FiChevronDown } from "react-icons/fi";
 import { api, openPrintDocument } from "../api";
 import "./InvoicePrintDialog.css";
 
@@ -202,16 +202,17 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           {profile.columns.includes("extra") && <label>Judul kolom tambahan<input maxLength={40} placeholder="Mis. No. tiket" value={profile.extraLabel} onChange={e => setProfile({ ...profile, extraLabel: e.target.value })}/></label>}
           <div className="ic-recap-toolbar">
             <h3>Rincian pengiriman <small>{data.rows.length} baris</small></h3>
-            <label>Urutkan baris
+            <label className="ic-row-sort"><FiList aria-hidden="true" /><span>Urutkan baris</span>
               <select value={rowSort} onChange={e => setProfile({ ...profile, rowSort: e.target.value })}>
                 {Object.entries(data.rowSortOptions || { original: "Urutan awal" }).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select>
+              <FiChevronDown className="ic-sort-chevron" aria-hidden="true" />
             </label>
           </div>
-          <p>Seret judul tabel untuk menggeser kolom. Tanggal bisa diedit khusus untuk cetakan ini.</p>
+          <p>Seret judul kolom untuk mengubah urutannya. Tgl Muat mengikuti tanggal Direncanakan di trip dan bisa diedit untuk cetakan ini.</p>
           <div className="ic-grid"><table><thead><tr>{profile.columns.map((key, index) =>
             <th scope="col" key={key} data-print-column={key}
-              className={`${columnClass(key)} ${dropColumn === key ? "ic-drop-column" : ""}`}>
+              className={`${columnClass(key)} ${dropColumn === key ? (draggedColumn.current?.key === key ? "ic-drag-column" : "ic-drop-column") : ""}`}>
               <button type="button" className="ic-column-handle" aria-label={`Geser kolom ${label(key)}`}
                 title="Seret atau gunakan tombol panah kiri dan kanan"
                 onPointerDown={e => {
@@ -231,7 +232,8 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
                   e.preventDefault();
                   moveColumn(key, index + (e.key === "ArrowLeft" ? -1 : 1));
                 }}>
-                <FiMove aria-hidden="true" />{key === "extra" && profile.extraLabel || label(key)}
+                <span className="ic-grip" aria-hidden="true"><FiMoreVertical /><FiMoreVertical /></span>
+                <span>{key === "extra" && profile.extraLabel || label(key)}</span>
               </button>
             </th>)}</tr></thead>
           <tbody>{sortedRows.map((row,i) => <tr key={row.key}>{profile.columns.map(key => <td key={key} className={columnClass(key)}>{cell(row,key,i)}</td>)}</tr>)}</tbody></table></div>
