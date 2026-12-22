@@ -26,7 +26,7 @@ const invoiceReceiptStyles = `
   .receipt-bank{margin-top:2mm;font-variant-numeric:tabular-nums}
   .receipt-bank strong{display:block}
   .receipt-signature{flex:0 0 68mm;text-align:center}
-  .receipt-signature strong{display:block;margin-top:36mm;padding-top:1.5mm;border-top:1px solid #9eaea4}
+  .receipt-signature strong{display:block;margin-top:25mm;padding-top:1.5mm;border-top:1px solid #9eaea4}
   .invoice-detail > header{display:none}
   .detail-letter{font-size:12px;line-height:1.5;color:#18221d;overflow-wrap:anywhere}
   .freight-detail{font-size:11px;line-height:1.3}
