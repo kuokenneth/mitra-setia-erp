@@ -39,10 +39,11 @@ test("invalid print fields, fractional sacks and negative weights are rejected",
 
 test("letter keeps recipient, freight description, table, amount and signature in order", () => {
   for (const layout of ["estate", "standard"]) {
-    const html = invoiceDetailHtml({ invoice: { ...invoice, order: { deliveryOrderNo: "DO-123", spkNo: "SPK-456" }, billableQuantity: 2200 },
+    const html = invoiceDetailHtml({ invoice: { ...invoice, order: { deliveryOrderNo: "DO-123", spkNo: "SPK-456" }, billableQuantity: 2200, discount: 24200 },
       rows: rows.map(row => ({ ...row, rate: 550, unit: "kg" })), subject: "Tagihan", description: "Pupuk & muatan", total: 1210000,
       profile: layout === "estate" ? profile : defaults({ customerName: "Other" }, rows) });
     assert.match(html, /class="permata-letterhead"/);
+    assert.doesNotMatch(html, /PPh 23|24\.200/);
     const sections = [ "Kepada Yth.", invoice.customerName, "Pupuk &amp; muatan", "DO-123", "SPK-456", "Partai", "<table", "</table>", "2.200 Kg ×", "1.210.000", "Terbilang", "Hormat kami", "RISWANTO"];
     let pos = -1;
     for (const text of sections) {
@@ -55,7 +56,7 @@ test("letter keeps recipient, freight description, table, amount and signature i
 test("estate header includes letterhead, recipient and date and combines freight title and cargo", () => {
   const html = invoiceDetailHtml({ invoice, rows, profile, description: "Pupuk Urea", from: "Dumai", to: "Kebun", total: 0 });
   assert.match(html, /CV[.] MITRA SETIA.*Jln[.] Cemara No[.] 40.*Deli Serdang.*Kepada Yth[.]<br><strong>PT[.] PERMATA AGRO PERSADA.*<time>Medan, 21 Desember 2026/s);
-  assert.match(html, /Perincian Ongkos Angkut Pupuk Urea<\/h3>.*Dari Dumai ke Kebun.*DO NO.*SPK NO.*Partai.*<table/s);
+  assert.match(html, /Perincian Ongkos Angkut Pupuk Urea<\/h3>.*Dari Dumai<\/p>\s*<p class="permata-route">Ke Kebun.*DO NO.*SPK NO.*Partai.*<table/s);
 });
 
 test("standard invoice derives the same header while retaining its own table", () => {
@@ -64,7 +65,7 @@ test("standard invoice derives the same header while retaining its own table", (
   const loads = [{ cargo: "CAKRA PANDAWA AC", from: "Gudang", to: "Medan", sentPackages: 600 }];
   for (const profile of [undefined, defaults(customer, loads)]) {
     const html = invoiceDetailHtml({ invoice: customer, rows: loads, profile, total: 0 });
-    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang ke Medan.*DO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tanggal<\/th>/s);
+    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang<\/p>\s*<p class="permata-route">Ke Medan.*DO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tanggal<\/th>/s);
     assert.doesNotMatch(html, /Di tempat|permata-meta|Qty Terima Kebun|No. Slip Timbangan Kebun/);
   }
 });

@@ -149,7 +149,8 @@ function freightHeader({ invoice, rows, subject, description, from, to, billedKg
         <time>Medan, ${esc(date(invoice.issuedAt))}</time>
       </div>
       <h3 class="permata-heading" id="detail-subject">${esc(heading)}</h3>
-      ${route.some(Boolean) ? `<p class="permata-route">Dari ${esc(route[0] || "-")} ke ${esc(route[1] || "-")}</p>` : ""}
+      ${route[0] ? `<p class="permata-route">Dari ${esc(route[0])}</p>` : ""}
+      ${route[1] ? `<p class="permata-route">Ke ${esc(route[1])}</p>` : ""}
       <dl class="detail-summary permata-references">
         ${field("DO NO", invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo)}
         ${field("SPK NO", invoice.order?.spkNo || invoice.manualData?.spkNo)}
@@ -205,7 +206,6 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
       ${showCalculation ? summaryRow("Ongkos", `${num(billedKg)} Kg × ${money(rate)} = ${money(subtotal)}`) : ""}
       ${invoice.tax ? summaryRow("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? summaryRow("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${invoice.discount ? summaryRow("PPh 23 saat pembayaran", money(invoice.discount)) : ""}
       ${summaryRow("Total ongkos", money(total), "detail-total")}
       ${summaryRow("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? summaryRow("Catatan", invoice.notes) : ""}
@@ -260,7 +260,6 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
       ${field("Ongkos", calculation, subtotal === total ? "permata-charge-total" : "")}
       ${invoice.tax ? field("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? field("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${invoice.discount ? field("PPh 23 saat pembayaran", money(invoice.discount)) : ""}
       ${subtotal !== total ? field("Total Tagihan", money(total), "permata-charge-total") : ""}
       ${field("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? field("Catatan", invoice.notes) : ""}
