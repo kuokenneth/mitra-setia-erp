@@ -62,6 +62,11 @@ function prepare(input, rows, header) {
 function customTable(rows, profile) {
   if (!profile || (profile.layout === "estate" && same(profile.columns, estate))) return null;
   const keys = profile.columns;
+  const weights = { index: 5, plate: 11, dispatchDate: 12, unloadingDate: 12, cargo: 26,
+    sentPackages: 7, initialKg: 12, receivedPackages: 7, unloadedKg: 15, delta: 10,
+    receivedLetterPackages: 9, receivedLetterKg: 11, weighingSlipNo: 18, extra: 14 };
+  const width = keys.reduce((sum, key) => sum + weights[key], 0);
+  const columns = keys.map(key => `<col style="width:${100 * weights[key] / width}%">`).join("");
   const labels = profile.layout === "estate" ? { sentPackages:"Kirim Surat (sak)", initialKg:"Kirim Surat (kg)", receivedPackages:"Terima Kebun (sak)", unloadedKg:"Terima Kebun (kg)" } : {};
   const label = k => k === "extra" ? profile.extraLabel : labels[k] || fields[k][0];
   const numeric = k => ["count","kg"].includes(fields[k][1]) || k === "delta";
@@ -79,7 +84,7 @@ function customTable(rows, profile) {
     if (!numeric(k)) return "<td></td>";
     return cell(k, lines.every(r => !blank(r[k])) ? lines.reduce((sum,r) => sum+Number(r[k]),0) : null);
   });
-  return '<table class="detail-grid"><thead><tr>' + keys.map(k => '<th>'+esc(label(k))+'</th>').join("") +
+  return '<table class="detail-grid"><colgroup>' + columns + '</colgroup><thead><tr>' + keys.map(k => '<th>'+esc(label(k))+'</th>').join("") +
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }

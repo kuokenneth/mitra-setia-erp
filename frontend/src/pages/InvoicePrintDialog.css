@@ -1,29 +1,69 @@
-dialog.invoice-config { width:min(1120px,95vw); max-width:95vw; max-height:94dvh; margin:auto; padding:0; border:0; border-radius:16px; color:#18283e; background:white; box-shadow:0 16px 60px #0a1c3033; font-size:14px }
-.invoice-config::backdrop { background:#101d3266 }
-.invoice-config form { display:flex; flex-direction:column; max-height:94dvh; margin:0 }
-.invoice-config :is(header,footer,.ic-layout) { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap }
-.invoice-config :is(header,footer) { padding:16px 22px; border-block:1px solid #dfe6ef }
-.invoice-config main { background:#f4f7fa; padding:18px; overflow:auto; min-height:0 }
-.invoice-config section { background:white; padding:16px; border-radius:12px; border:1px solid #dfe6ef; margin-top:14px }
-.invoice-config h2 { font-size:18px; margin:0 0 4px }
-.invoice-config h3 { font-size:15px; margin:0 0 14px }
-.invoice-config :is(small,p) { color:#516681; font-size:13px }
-.invoice-config [role=alert] { margin:10px 20px; color:#a42323 }
-.invoice-config label { display:flex; align-items:center; gap:7px; font-size:13px }
-.invoice-config :is(input:not([type=checkbox]),select,button) { border:1px solid #cad6e3; border-radius:7px; background:white; color:inherit; padding:8px 10px; font:inherit; min-width:0 }
-.invoice-config input[type=checkbox] { width:16px; height:16px; accent-color:#12704a; margin:0 }
-.invoice-config button { display:inline-flex; align-items:center; gap:8px; cursor:pointer }
-.invoice-config footer button { background:#107249; color:white; padding:10px 18px }
-.invoice-config button:disabled { opacity:.55 }
-.invoice-config .ic-options { display:flex; flex-wrap:wrap; gap:12px 20px; margin:10px 0 16px }
-.invoice-config .ic-fields { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)) }
-.invoice-config .ic-fields label { display:grid; color:#455976 }
-.invoice-config .ic-grid { max-height:36dvh; overflow:auto; border:1px solid #dee6ef; border-radius:8px }
-.invoice-config table { width:100%; border-collapse:separate; border-spacing:0; font-size:12px }
-.invoice-config table :is(th,td) { padding:9px; vertical-align:middle; white-space:nowrap; border-bottom:1px solid #e7edf4; background:white; text-align:left }
+dialog.invoice-config {
+  width:min(1060px,95vw); max-width:95vw; max-height:92dvh; overflow:hidden;
+  margin:auto; padding:0; border:0; border-radius:16px; color:#19293d;
+  background:white; box-shadow:0 20px 70px #081e3540; font:inherit; font-size:13px;
+}
+.invoice-config::backdrop { background:#10203869 }
+.invoice-config form { display:flex; flex-direction:column; height:min(760px,92dvh); margin:0; padding:0; gap:0 }
+dialog.invoice-config.ic-compact { width:min(490px,94vw) }
+.ic-compact form { height:auto; max-height:92dvh }
+.invoice-config :is(header,footer,.ic-layout,.ic-tabs,.ic-loading) { display:flex; align-items:center; gap:12px; flex:none }
+.invoice-config :is(header,footer) { padding:16px 22px; background:#fff }
+.invoice-config header > div { flex:1; min-width:0; overflow-wrap:anywhere }
+.invoice-config h2 { margin:0 0 4px; font-size:17px; line-height:1.35 }
+.invoice-config :is(small,p) { font-size:12px; color:#576d84 }
+.invoice-config .ic-icon { display:grid; place-items:center; background:#e8f6ef; color:#08724b; border-radius:11px; font-size:21px; width:42px; height:42px; flex:none }
+.invoice-config button { display:inline-flex; gap:8px; justify-content:center; align-items:center; padding:8px 12px; font:inherit; font-weight:600; background:white; border:1px solid #d5dee7; border-radius:8px; color:#31455a; cursor:pointer }
+.invoice-config button svg { font-size:16px }
+.invoice-config header button { padding:8px; border:none; box-shadow:none }
+.invoice-config button:hover { background:#eff6f3 }
+.invoice-config button:disabled { opacity:.6 }
+.invoice-config .ic-loading { padding:22px; justify-content:center; background:#f6f9fb; color:#526781; border-top:1px solid #dae3eb }
+.ic-loading span { width:17px; height:17px; border:2px solid #cde7dc; border-top-color:#08774e; border-radius:50%; animation:ic-spin .8s linear infinite }
+@keyframes ic-spin { to { transform:rotate(360deg) } }
+@media(prefers-reduced-motion:reduce) { .ic-loading span { animation:none } }
+.invoice-config .ic-tabs { padding:0 22px; gap:20px; border-bottom:1px solid #dce5ee }
+.invoice-config .ic-tabs button { flex:0 1 auto; padding:11px 4px; border:0; border-bottom:3px solid transparent; border-radius:0; box-shadow:none }
+.invoice-config .ic-tabs button[aria-pressed=true] { color:#096d47; border-bottom-color:#118856 }
+.invoice-config .ic-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; background:#f5f8fb; padding:16px 22px }
+.invoice-config .ic-layout { justify-content:space-between; flex-wrap:wrap; margin-bottom:14px }
+.invoice-config label { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:#384e64; min-width:0 }
+.invoice-config :is(input:not([type=checkbox]),textarea,select) { box-sizing:border-box; border:1px solid #cfdae6; border-radius:7px; background-color:white; padding:8px 10px; width:100%; min-width:0; font:inherit; font-weight:400; line-height:1.45; color:#16293c }
+.invoice-config textarea { resize:vertical; min-height:60px; field-sizing:content }
+.invoice-config .ic-layout label { white-space:nowrap }
+.invoice-config .ic-layout select { width:264px; height:38px; padding-right:28px; appearance:none; background-image:linear-gradient(45deg,transparent 50%,#496078 50%),linear-gradient(135deg,#496078 50%,transparent 50%); background-position:calc(100% - 16px) 16px,calc(100% - 11px) 16px; background-size:5px 5px; background-repeat:no-repeat }
+.invoice-config input[type=checkbox] { width:16px; height:16px; flex:none; margin:0; accent-color:#09754c }
+.invoice-config section { padding:18px; background:white; border:1px solid #dce5ee; border-radius:12px; min-width:0 }
+.invoice-config h3 { display:flex; align-items:center; gap:10px; margin:12px 0 8px; font-size:14px }
+.invoice-config h3:first-child { margin-top:0 }
+.invoice-config h3 small { color:#146846; font-weight:500; background:#e9f6ef; padding:3px 8px; border-radius:20px }
+.invoice-config .ic-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,176px),1fr)); gap:7px }
+.invoice-config .ic-options label { padding:8px; border-radius:7px; border:1px solid #e0e6ed; font-size:12px; cursor:pointer }
+.invoice-config .ic-options label:has(:checked) { background:#f0f9f5; border-color:#c4e4d5; color:#125b40 }
+.invoice-config .ic-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.invoice-config .ic-wide { grid-column:1/-1 }
+.invoice-config .ic-fields label,.invoice-config section > label { display:grid; gap:5px; grid-template-columns:minmax(0,1fr) }
+.invoice-config section > label { margin-top:12px }
+.invoice-config section p { margin:0 0 10px }
+.invoice-config .ic-grid { overflow:auto; max-height:36dvh; border:1px solid #dee6ef; border-radius:8px }
+.invoice-config table { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums }
+.invoice-config table :is(th,td) { padding:8px; vertical-align:middle; white-space:nowrap; border-bottom:1px solid #e7edf4; background:white; text-align:left }
 .invoice-config table th { position:sticky; top:0; color:#425975; background:#f1f5f9; z-index:1 }
-.invoice-config table td input:not([type=checkbox]) { width:115px; background:#f5fcf8 }
+.invoice-config table .ic-num { text-align:right }
+.invoice-config table td input:not([type=checkbox]) { width:108px; background:#f5fcf8; padding:5px }
 .invoice-config table td input[type=date] { width:145px }
-@media(max-width:640px) { .invoice-config .ic-layout label { display:grid; width:100% } .invoice-config main { padding:8px } .invoice-config section { padding:10px } }
-.invoice-config .ic-description { display:grid; margin-bottom:16px; color:#455976 }
-.invoice-config .ic-description textarea { width:100%; box-sizing:border-box; resize:vertical; border:1px solid #cad6e3; padding:8px 10px; border-radius:7px; font:inherit; color:inherit }
+.invoice-config [role=alert] { margin:0; padding:12px 22px; color:#a42323; background:#fff4f2; overflow:auto }
+.invoice-config .ic-retry { align-self:center; margin:12px }
+.invoice-config footer { border-top:1px solid #dce5ee; justify-content:space-between }
+html dialog.invoice-config footer button[type=submit] { background:#08764d !important; border-color:#08764d !important; color:white !important; padding:10px 18px }
+@media(max-width:680px) {
+  .invoice-config :is(header,footer,.ic-body,section) { padding:12px }
+  .invoice-config .ic-icon { display:none }
+  .invoice-config .ic-tabs { padding:0 12px; gap:12px }
+  .invoice-config .ic-fields { grid-template-columns:minmax(0,1fr) }
+  .invoice-config .ic-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .invoice-config .ic-layout label,.invoice-config .ic-layout select,.invoice-config .ic-layout button { width:100% }
+  .invoice-config footer { flex-direction:column; align-items:stretch }
+  .invoice-config footer label { font-size:12px }
+}
+.invoice-config .ic-wide textarea { min-height:38px }

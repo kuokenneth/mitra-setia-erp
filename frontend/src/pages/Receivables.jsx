@@ -104,7 +104,7 @@ function TruckSearch({ trucks, value, onChange }) {
 
 export default function Receivables() {
   const { user } = useAuth();
-  const canVoid = ["OWNER", "ADMIN"].includes(user?.role);
+  const canVoid = ["OWNER", "ADMIN", "STAFF"].includes(user?.role);
   const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

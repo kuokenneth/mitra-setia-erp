@@ -1228,12 +1228,14 @@ router.post("/invoices/:id/payments", async (req, res) => {
   } catch (error) { res.status(400).json({ error: error.message || "Gagal mencatat pembayaran" }); }
 });
 
-router.patch("/invoices/:id/void", requireRole("OWNER", "ADMIN"), async (req, res) => {
+router.patch("/invoices/:id/void", requireRole("OWNER", "ADMIN", "STAFF"), async (req, res) => {
   try {
     const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id }, include: { payments: true } });
-    if (!invoice || invoice.payments.length) return res.status(400).json({ error: "Invoice dengan pembayaran tidak dapat dibatalkan" });
+    if (!invoice) return res.status(404).json({ error: "Invoice tidak ditemukan" });
+    if (invoice.status === "VOID") return res.status(400).json({ error: "Invoice sudah dibatalkan" });
+    if (invoice.payments.length || !["DRAFT", "SENT"].includes(invoice.status)) return res.status(400).json({ error: "Invoice dengan pembayaran tidak dapat dibatalkan" });
     const updated = await prisma.$transaction(async tx => {
-      const result = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "VOID", billingKey: `VOID:${invoice.id}:${invoice.billingKey}`, singleTripId: null } });
+      const result = await tx.invoice.update({ where: { id: invoice.id, status: invoice.status, payments: { none: {} } }, data: { status: "VOID", billingKey: `VOID:${invoice.id}:${invoice.billingKey}`, singleTripId: null } });
       await tx.materialInvoice.updateMany({ where: { billedInvoiceId: invoice.id }, data: { billedInvoiceId: null } });
       if (invoice.status !== "DRAFT") await postJournal(tx, { date: new Date(), description: `Pembatalan invoice ${invoice.number}`, sourceType: "CUSTOMER_INVOICE_VOID", sourceId: invoice.id, createdById: req.user.id, lines: [{ code: SYSTEM_ACCOUNTS.REVENUE, debit: invoice.total }, { code: SYSTEM_ACCOUNTS.AR, credit: invoice.total }] });
       return result;
