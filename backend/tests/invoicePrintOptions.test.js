@@ -39,7 +39,7 @@ test("invalid print fields, fractional sacks and negative weights are rejected",
 
 test("letter keeps recipient, freight description, table, amount and signature in order", () => {
   for (const layout of ["estate", "standard"]) {
-    const html = invoiceDetailHtml({ invoice: { ...invoice, order: { deliveryOrderNo: "DO-123", spkNo: "SPK-456" }, billableQuantity: 2200, discount: 24200 },
+    const html = invoiceDetailHtml({ invoice: { ...invoice, order: { deliveryOrderNo: "DO-123", spkNo: "SPK-456" }, plannedQuantity: 2200, billableQuantity: 2200, discount: 24200 },
       rows: rows.map(row => ({ ...row, rate: 550, unit: "kg" })), subject: "Tagihan", description: "Pupuk & muatan", total: 1210000,
       profile: layout === "estate" ? profile : defaults({ customerName: "Other" }, rows) });
     assert.match(html, /class="permata-letterhead"/);
@@ -147,4 +147,19 @@ test("recap places a long address below its location name and keeps block codes 
   });
   assert.match(html, /permata-route-name">PT[.] FERTILIZER INTI TECHNOLOGY<\/strong><span class="permata-route-address">JL[.] RAYA MANYAR BLOK <span class="permata-route-code">E-10<\/span>, KAB[.] GRESIK/);
   assert.match(html, /permata-route-label">Ke<.*permata-route-name">PT[.] SAWIT SUKSES SEJATI<\/strong><span class="permata-route-address">KEBUN MADINA SELATAN/);
+});
+
+test("recap prints original weight and gross freight without a shrinkage deduction row", () => {
+  for (const layout of ["standard", "estate"]) {
+    const html = invoiceDetailHtml({
+      invoice: { ...invoice, plannedQuantity: 200000, billableQuantity: 199750, subtotal: 127041000, cargoLossAmount: 159000 },
+      rows: [{ unit: "kg", rate: 636, initialKg: 200000, unloadedKg: 199170 }],
+      profile: { ...profile, layout },
+      total: 127041000,
+    });
+    assert.match(html, /<dt>Partai<\/dt><dd>200[.]000 KG/);
+    assert.match(html, /<dt>Ongkos<\/dt><dd>200[.]000 Kg × Rp\s636 = Rp\s127[.]200[.]000/);
+    assert.doesNotMatch(html, /Potongan susut|250 Kg · -Rp/);
+    assert.match(html, /<dt>Total (?:ongkos|Tagihan)<\/dt><dd>Rp\s127[.]041[.]000/);
+  }
 });

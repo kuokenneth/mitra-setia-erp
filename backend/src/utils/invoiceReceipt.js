@@ -151,7 +151,31 @@ function routeLine(label, value) {
   return `<p class="permata-route"><span class="permata-route-label">${label}</span><span><strong class="permata-route-name">${esc(name)}</strong>${address ? `<span class="permata-route-address">${addressHtml}</span>` : ""}</span></p>`;
 }
 
-function freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile }) {
+function freightAmounts(invoice, rows, total) {
+  const billedKg = invoice.billableQuantity ?? (rows.length && rows.every(row => row.billableKg != null)
+    ? rows.reduce((sum, row) => sum + Number(row.billableKg), 0) : null);
+  const allKg = rows.length > 0 && rows.every(row => row.unit?.toLowerCase() === "kg");
+  const initialKg = allKg && rows.every(row => row.initialKg != null && row.initialKg !== "" && Number.isFinite(Number(row.initialKg)))
+    ? rows.reduce((sum, row) => sum + Number(row.initialKg), 0) : null;
+  const partaiKg = invoice.plannedQuantity > 0 ? Number(invoice.plannedQuantity) : initialKg ?? billedKg;
+  const subtotal = invoice.subtotal ?? total;
+  const rate = Number(rows[0]?.rate);
+  const uniformRate = allKg && rate > 0 && rows.every(row => Number(row.rate) === rate);
+  const gross = uniformRate && partaiKg != null ? Math.round(partaiKg * rate) : null;
+  const recordedLoss = Number(invoice.cargoLossAmount || 0);
+  const loss = gross != null && gross > subtotal &&
+    (gross - subtotal === recordedLoss || (billedKg != null && Math.round(billedKg * rate) === subtotal))
+    ? gross - subtotal : 0;
+  return {
+    partaiKg,
+    subtotal,
+    calculation: gross != null && (gross === subtotal || loss)
+      ? `${num(partaiKg)} Kg × ${money(rate)} = ${money(gross)}` : money(subtotal),
+    hasFreightAdjustment: loss > 0,
+  };
+}
+
+function freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile }) {
   const numbers = documentNumbers(
     invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo,
     invoice.order?.spkNo || invoice.manualData?.spkNo || invoice.manualData?.reference,
@@ -180,7 +204,7 @@ function freightHeader({ invoice, rows, subject, description, purpose, from, to,
       <dl class="detail-summary permata-references">
         ${field(`${profile?.orderNumberType || numbers.orderNumberType} NO`, numbers.orderNumber)}
         ${field(`${profile?.referenceNumberType || numbers.referenceNumberType} NO`, numbers.reference)}
-        ${field("Partai", billedKg == null ? null : `${num(billedKg)} KG`)}
+        ${field("Partai", partaiKg == null ? null : `${num(partaiKg)} KG`)}
       </dl>
     </div>`;
 }
@@ -212,12 +236,9 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     return value < 0 && absolute !== "0" ? `(${absolute})` : absolute;
   };
   const summaryRow = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value || "-")}</dd></div>`;
-  const billedKg = invoice.billableQuantity ?? sum("billableKg");
-  const subtotal = invoice.subtotal ?? total;
-  const rate = Number(rows[0]?.rate);
-  const showCalculation = billedKg != null && rate > 0 && rows.every(row => row.unit?.toLowerCase() === "kg" && Number(row.rate) === rate) && Math.round(billedKg * rate) === subtotal;
+  const { partaiKg, calculation } = freightAmounts(invoice, rows, total);
   return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile })}
+    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid">
       <colgroup>${(showSacks ? [11,12,26,7,12,7,15,10] : [13,14,30,15,16,12]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
       <thead><tr><th>No. Polisi</th><th>Tanggal</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
@@ -229,7 +250,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     </table>`}
     <dl class="detail-summary">
       ${rates.length ? summaryRow(rateLabel, rates.join(", ")) : ""}
-      ${showCalculation ? summaryRow("Ongkos", `${num(billedKg)} Kg × ${money(rate)} = ${money(subtotal)}`) : ""}
+      ${summaryRow("Ongkos", calculation)}
       ${invoice.tax ? summaryRow("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? summaryRow("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
       ${summaryRow("Total ongkos", money(total), "detail-total")}
@@ -257,18 +278,14 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   }, null);
   const quantity = value => numeric(value) === null ? "-" : num(value);
   const cells = values => values.map(value => `<td class="right">${quantity(value)}</td>`).join("");
-  const billedKg = invoice.billableQuantity ?? sum("billableKg");
   const rates = [...new Set(rows.filter(row => row.unit?.toLowerCase() === "kg" && Number(row.rate) > 0).map(row => Number(row.rate)))];
-  const subtotal = invoice.subtotal ?? total;
-  const calculation = rates.length === 1 && billedKg != null && Math.round(billedKg * rates[0]) === subtotal
-    ? `${num(billedKg)} Kg × ${money(rates[0])} = ${money(subtotal)}`
-    : money(subtotal);
+  const { partaiKg, subtotal, calculation, hasFreightAdjustment } = freightAmounts(invoice, rows, total);
   const dispatchDate = value => {
     if (!value || !Number.isFinite(new Date(value).getTime())) return "-";
     return shortDate.format(new Date(value)).replace(/ (\d{2})(\d{2})$/, "-$2").replace(" ", "-");
   };
   return `<section class="detail-letter" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile })}
+    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid permata-grid">
       <colgroup><col style="width:5%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:6%"><col style="width:8%"><col style="width:28%"><col style="width:6%"><col style="width:8%"></colgroup>
       <thead>
@@ -283,10 +300,10 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     </table>`}
     <dl class="detail-summary permata-charges">
       ${field("Ongkos/Kg", rates.length ? rates.map(rate => `${money(rate)}/Kg`).join(", ") : null)}
-      ${field("Ongkos", calculation, subtotal === total ? "permata-charge-total" : "")}
+      ${field("Ongkos", calculation, subtotal === total && !hasFreightAdjustment ? "permata-charge-total" : "")}
       ${invoice.tax ? field("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? field("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${subtotal !== total ? field("Total Tagihan", money(total), "permata-charge-total") : ""}
+      ${subtotal !== total || hasFreightAdjustment ? field("Total Tagihan", money(total), "permata-charge-total") : ""}
       ${field("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? field("Catatan", invoice.notes) : ""}
     </dl>

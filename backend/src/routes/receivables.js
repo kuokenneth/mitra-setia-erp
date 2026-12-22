@@ -888,8 +888,14 @@ router.patch("/invoices/:id/draft", async (req, res) => {
         const tolerancePercent = requestedTolerance;
         const savedLoads = invoice.manualData?.orderLoads;
         const basis = savedLoads?.[0]?.basis;
-        repriced = basis ? priceOrderLoads(savedLoads, basis, tolerancePercent) : null;
-        const billable = repriced ? repriced.reduce((sum, row) => sum + row.quantityKg, 0) : Number(invoice.billableQuantity || actualKg);
+        const billAtInitialWeight = invoice.sourceType === "ORDER" && invoice.manualData?.billAtInitialWeight === true;
+        if (basis) {
+          repriced = billAtInitialWeight
+            ? savedLoads.map(load => ({ ...load, quantityKg: load.plannedKg }))
+            : priceOrderLoads(savedLoads, basis, tolerancePercent);
+        }
+        const billable = billAtInitialWeight ? plannedKg
+          : repriced ? repriced.reduce((sum, row) => sum + row.quantityKg, 0) : Number(invoice.billableQuantity || actualKg);
         const billing = { billable, claimableLoss: Math.max(0, plannedKg - billable) };
         subtotal = Math.round(billing.billable * ratePerKg);
         contractSubtotal = Math.round(plannedKg * ratePerKg);
