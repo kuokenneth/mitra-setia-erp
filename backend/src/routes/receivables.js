@@ -1057,7 +1057,7 @@ async function printInvoice(req, res) {
       }) : [];
       const names = new Map(customers.map(c => ["customer:" + c.id, c.name]));
       const namedProfiles = others.map(({ key, data }) => ({
-        key, profile: data,
+        key, profile: printOptions.normalizeProfile(data),
         name: names.get(key) || (key.startsWith("customer:name:") ? key.slice("customer:name:".length).toUpperCase() : null),
       })).filter(t => t.name);
       const matchesName = t => t.name.trim().toLowerCase() === invoice.customerName.trim().toLowerCase();
@@ -1065,10 +1065,10 @@ async function printInvoice(req, res) {
       const fallback = customerKey === nameKey && matching.length === 1 ? matching[0].profile : null;
       const templates = namedProfiles.filter(t => !fallback || !matchesName(t))
         .sort((a, b) => a.name.localeCompare(b.name, "id"));
-      const customerProfile = current?.data || fallback || defaults;
+      const customerProfile = printOptions.normalizeProfile(current?.data || fallback || defaults);
       return res.json({
         defaults, customerProfile, templates, hasCustomerProfile: Boolean(current || fallback),
-        profile: saved?.profile || customerProfile,
+        profile: saved?.profile ? printOptions.normalizeProfile(saved.profile) : customerProfile,
         values: saved?.values || { rows: {}, header: {} },
         header, fields: printOptions.fields, receiptFields: printOptions.receiptFields,
         standard: printOptions.standard, estate: printOptions.estate, rows: detailRows,

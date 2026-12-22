@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw } from "react-icons/fi";
+import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw, FiMove, FiArrowLeft, FiArrowRight } from "react-icons/fi";
 import { api, openPrintDocument } from "../api";
 import "./InvoicePrintDialog.css";
 
@@ -9,8 +9,13 @@ const estateLabels = { sentPackages: "Qty kirim surat (sak)", initialKg: "Qty ki
 const blank = v => v == null || v === "";
 const dateText = v => new Date(v).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium" });
 
+const dateInputFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
 export default function InvoicePrintDialog({ invoice, onClose }) {
   const dialog = useRef(null);
+  const draggedColumn = useRef(null);
   const [attempt, retry] = useState(0);
   const [recap, setRecap] = useState(false);
   const [data, setData] = useState(null);
@@ -49,8 +54,19 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
   function toggle(group, key) {
     const list = profile[group];
     const order = group === "receipt" ? data.receiptFields : data.fields;
-    const next = list.includes(key) ? list.filter(k => k !== key) : Object.keys(order).filter(k => k === key || list.includes(k));
+    const next = list.includes(key) ? list.filter(k => k !== key)
+      : group === "columns" ? [...list, key] : Object.keys(order).filter(k => k === key || list.includes(k));
     setProfile({ ...profile, [group]: next });
+  }
+  function moveColumn(key, targetIndex) {
+    setProfile(current => {
+      const columns = [...current.columns];
+      const from = columns.indexOf(key);
+      if (from < 0 || targetIndex < 0 || targetIndex >= columns.length || from === targetIndex) return current;
+      columns.splice(from, 1);
+      columns.splice(targetIndex, 0, key);
+      return { ...current, columns };
+    });
   }
   function label(key) {
     return profile.layout === "estate" && estateLabels[key] || data.fields[key][0];
@@ -59,6 +75,16 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
   function cell(row, key, index) {
     const type = data.fields[key][1];
     if (key === "index") return index + 1;
+    if (key === "date") {
+      const saved = values.rows[row.key];
+      const estate = profile.layout === "estate";
+      const legacy = estate ? saved?.dispatchDate ?? saved?.unloadingDate : saved?.unloadingDate ?? saved?.dispatchDate;
+      const source = (estate ? row.dispatchDate || row.unloadingDate : row.unloadingDate || row.dispatchDate) || row.date;
+      const original = source && Number.isFinite(Date.parse(source)) ? dateInputFormat.format(new Date(source)) : "";
+      return <input type="date" aria-label={`Tgl baris ${index + 1}`} value={saved?.date ?? legacy ?? original}
+        onChange={e => updateCell(row.key, key, e.target.value)}
+        onBlur={e => { if (!e.target.value && original) updateCell(row.key, key, original); }} />;
+    }
     const value = k => blank(row[k]) ? values.rows[row.key]?.[k] : row[k];
     if (key === "delta") return blank(value("initialKg")) || blank(value("unloadedKg")) ? "—" : Number((value("unloadedKg") - value("initialKg")).toFixed(3));
     if (!blank(row[key])) return type === "date" ? dateText(row[key]) : ["kg","count"].includes(type) ? Number(row[key]).toLocaleString("id-ID") : row[key];
@@ -66,7 +92,17 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
     return <input type={numeric ? "number" : type} aria-label={`${label(key)} baris ${index+1}`}
       min={numeric ? 0 : undefined} step={type === "kg" ? "0.001" : undefined} maxLength={100}
       value={values.rows[row.key]?.[key] ?? ""} placeholder="Isi di sini"
-      onChange={e => setValues({ ...values, rows: { ...values.rows, [row.key]: { ...values.rows[row.key], [key]: e.target.value } } })}/>;
+      onChange={e => updateCell(row.key, key, e.target.value)}/>;
+  }
+  function updateCell(rowKey, key, value) {
+    setValues(current => {
+      const row = { ...current.rows[rowKey], [key]: value };
+      if (key === "date") {
+        delete row.dispatchDate;
+        delete row.unloadingDate;
+      }
+      return { ...current, rows: { ...current.rows, [rowKey]: row } };
+    });
   }
   const missingReferences = data ? ["deliveryOrderNo", "spkNo"].filter(key => !data.header[key]?.trim()) : [];
   function headerInput(key, multiline = false) {
@@ -141,8 +177,31 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           <div className="ic-options">{Object.keys(data.fields).map(key => <label key={key}>
             <input type="checkbox" disabled={key === "plate"} checked={profile.columns.includes(key)} onChange={() => toggle("columns",key)}/>{label(key)}</label>)}</div>
           {profile.columns.includes("extra") && <label>Judul kolom tambahan<input maxLength={40} placeholder="Mis. No. tiket" value={profile.extraLabel} onChange={e => setProfile({ ...profile, extraLabel: e.target.value })}/></label>}
+          <h3>Urutan kolom</h3>
+          <p>Seret kolom atau gunakan panah untuk mengubah urutannya.</p>
+          <ol className="ic-column-order">
+            {profile.columns.map((key, index) => <li key={key} onDragOver={e => {
+              if (draggedColumn.current) e.preventDefault();
+            }} onDrop={e => {
+              e.preventDefault();
+              moveColumn(draggedColumn.current, index);
+              draggedColumn.current = null;
+            }}>
+              <span draggable onDragStart={e => {
+                draggedColumn.current = key;
+                e.dataTransfer.setData("text/plain", key);
+                e.dataTransfer.effectAllowed = "move";
+              }} onDragEnd={() => { draggedColumn.current = null; }}>
+                <FiMove aria-hidden="true" />{key === "extra" && profile.extraLabel || label(key)}
+              </span>
+              <button type="button" aria-label={`Geser ${label(key)} ke kiri`} disabled={index === 0}
+                onClick={() => moveColumn(key, index - 1)}><FiArrowLeft /></button>
+              <button type="button" aria-label={`Geser ${label(key)} ke kanan`} disabled={index === profile.columns.length - 1}
+                onClick={() => moveColumn(key, index + 1)}><FiArrowRight /></button>
+            </li>)}
+          </ol>
           <h3>Rincian pengiriman <small>{data.rows.length} baris</small></h3>
-          <p>Isian sel kosong hanya disimpan untuk cetakan invoice ini.</p>
+          <p>Tanggal dan isian sel kosong bisa diedit. Perubahannya hanya disimpan untuk cetakan invoice ini.</p>
           <div className="ic-grid"><table><thead><tr>{profile.columns.map(key => <th scope="col" key={key} className={columnClass(key)}>{key === "extra" && profile.extraLabel || label(key)}</th>)}</tr></thead>
           <tbody>{data.rows.map((row,i) => <tr key={row.key}>{profile.columns.map(key => <td key={key} className={columnClass(key)}>{cell(row,key,i)}</td>)}</tr>)}</tbody></table></div>
         </section>}

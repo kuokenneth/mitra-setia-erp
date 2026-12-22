@@ -77,7 +77,9 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
 
     const where = {};
 
-    if (status) where.status = status;
+    const billedOnly = req.query.billing === "billed";
+    if (billedOnly) where.status = "COMPLETED";
+    else if (status) where.status = status;
     else if (statuses.length) where.status = { in: statuses };
     if (type) where.orderType = type;
 
@@ -184,7 +186,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
         { header: "Jumlah Tiba", width: 16 }, { header: "Belum Dibuat Trip", width: 20 }, { header: "Jumlah Trip", width: 14 },
       ];
       const statuses = { DRAFT: "Draft", CONFIRMED: "Dikonfirmasi", IN_PROGRESS: "Dalam proses", COMPLETED: "Selesai", CANCELLED: "Dibatalkan" };
-      const visibleItems = items.filter(order => !order.fullyBilled)
+      const visibleItems = items.filter(order => billedOnly ? order.fullyBilled : !order.fullyBilled)
         .sort((a, b) => Number(b.status === "IN_PROGRESS") - Number(a.status === "IN_PROGRESS"));
       for (const order of visibleItems) {
         const plannedDate = order.plannedAt ? new Date(order.plannedAt.getTime() + 7 * 60 * 60 * 1000) : null;
@@ -204,7 +206,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
       return res.attachment("pesanan-angkut.xlsx").send(Buffer.from(await workbook.xlsx.writeBuffer()));
     }
 
-    res.json({ items });
+    res.json({ items: billedOnly ? items.filter(order => order.fullyBilled) : items });
 
   } catch (e) {
     console.error(e);

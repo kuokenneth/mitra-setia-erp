@@ -64,7 +64,7 @@ test("standard invoice derives the same header while retaining its own table", (
   const loads = [{ cargo: "CAKRA PANDAWA AC", from: "Gudang", to: "Medan", sentPackages: 600 }];
   for (const profile of [undefined, defaults(customer, loads)]) {
     const html = invoiceDetailHtml({ invoice: customer, rows: loads, profile, total: 0 });
-    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang ke Medan.*DO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*Tgl Bongkar/s);
+    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang ke Medan.*DO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tgl<\/th>/s);
     assert.doesNotMatch(html, /Di tempat|permata-meta|Qty Terima Kebun|No. Slip Timbangan Kebun/);
   }
 });
@@ -85,5 +85,21 @@ test("rekap umum dan kebun dicetak pada dua halaman terpisah", () => {
     assert.equal(html.match(/RISWANTO/g)?.length, 2);
     assert.match(html, /id="detail-customer"/);
     assert.match(html, /id="detail-office"/);
+  }
+});
+
+test("editable recap date and custom column order carry through to PDF markup", () => {
+  for (const layout of ["standard", "estate"]) {
+    const source = [{ key: "trip", date: "2026-12-01", dispatchDate: "2026-12-03", unloadingDate: "2026-12-07", plate: "BK 101" }];
+    const { settings, saved, filled } = prepare({
+      profile: { ...profile, layout, columns: ["index", "unloadingDate", "plate", "dispatchDate"] },
+      values: { rows: { trip: { date: "2026-12-09" } } },
+    }, source, {});
+    assert.deepEqual(settings.columns, ["index", "date", "plate"]);
+    assert.equal(saved.rows.trip.date, "2026-12-09");
+    assert.equal(source[0].unloadingDate, "2026-12-07");
+    const html = invoiceDetailHtml({ invoice, rows: filled, profile: settings, total: 0 });
+    assert.match(html, /<th>No[.]<\/th><th>Tgl<\/th><th>No[.] Polisi<\/th>/);
+    assert.match(html, /09 Des 2026<\/td><td class="">BK 101/);
   }
 });

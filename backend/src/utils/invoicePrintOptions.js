@@ -1,8 +1,8 @@
 const { esc, num } = require("./printDocument");
 
 const fields = {
-  index: ["No.", "auto"], plate: ["No. Polisi", "text"], dispatchDate: ["Tgl Surat Jalan", "date"],
-  unloadingDate: ["Tgl Bongkar", "date"], cargo: ["Jenis Barang", "text"],
+  index: ["No.", "auto"], plate: ["No. Polisi", "text"], date: ["Tgl", "date"],
+  cargo: ["Jenis Barang", "text"],
   sentPackages: ["Sak Awal", "count"], initialKg: ["Timbangan Awal (kg)", "kg"],
   receivedLetterPackages: ["Terima Surat (sak)", "count"], receivedLetterKg: ["Terima Surat (kg)", "kg"],
   weighingSlipNo: ["No. Slip Timbangan Kebun", "text"],
@@ -10,8 +10,8 @@ const fields = {
   delta: ["Selisih (kg)", "auto"], extra: ["Kolom tambahan", "text"],
 };
 const receiptFields = { deliveryOrderNo: "No. DO", reference: "Referensi", route: "Rute", bank: "Rekening bank", status: "Status pembayaran" };
-const standard = ["plate", "unloadingDate", "cargo", "sentPackages", "initialKg", "receivedPackages", "unloadedKg", "delta"];
-const estate = ["index", "dispatchDate", "plate", "sentPackages", "initialKg", "receivedLetterPackages", "receivedLetterKg", "weighingSlipNo", "receivedPackages", "unloadedKg"];
+const standard = ["plate", "date", "cargo", "sentPackages", "initialKg", "receivedPackages", "unloadedKg", "delta"];
+const estate = ["index", "date", "plate", "sentPackages", "initialKg", "receivedLetterPackages", "receivedLetterKg", "weighingSlipNo", "receivedPackages", "unloadedKg"];
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const blank = value => value == null || value === "";
 function defaults(invoice, rows) {
@@ -21,13 +21,27 @@ function defaults(invoice, rows) {
   const regular = standard.filter(k => sacks || !k.endsWith("Packages"));
   return { layout: permata ? "estate" : "standard", columns: permata ? estate : regular, receipt: Object.keys(receiptFields), extraLabel: "", receiptLabel: "" };
 }
+function normalizeProfile(profile) {
+  if (!Array.isArray(profile?.columns)) throw new Error("Kolom cetak tidak valid.");
+  const hasDate = profile.columns.includes("date");
+  const legacyDate = profile.columns.find(key => key === "dispatchDate" || key === "unloadingDate");
+  const columns = profile.columns.flatMap(key => {
+    if (key !== "dispatchDate" && key !== "unloadingDate") return [key];
+    return !hasDate && key === legacyDate ? ["date"] : [];
+  });
+  return { ...profile, columns };
+}
+function recapDate(row, layout) {
+  return (layout === "estate" ? row.dispatchDate || row.unloadingDate : row.unloadingDate || row.dispatchDate) || row.date;
+}
 function clean(value, max = 100) {
   if (blank(value)) return "";
   if (typeof value !== "string" || value.length > max) throw new Error("Isian cetak tidak valid.");
   return value.trim();
 }
 function prepare(input, rows, header) {
-  const { profile, values } = input;
+  const { values } = input;
+  const profile = normalizeProfile(input.profile);
   const list = (keys, allowed) => {
     if (!Array.isArray(keys) || !keys.every(k => typeof k === "string" && Object.hasOwn(allowed,k)) || new Set(keys).size !== keys.length) throw new Error("Kolom cetak tidak valid.");
     return keys;
@@ -46,8 +60,10 @@ function prepare(input, rows, header) {
   const filled = rows.map(row => {
     const data = {};
     for (const [key, [,type]] of Object.entries(fields)) {
-      const raw = values.rows?.[row.key]?.[key];
-      if (type === "auto" || !blank(row[key]) || blank(raw)) continue;
+      const overrides = values.rows?.[row.key];
+      const legacyDate = settings.layout === "estate" ? overrides?.dispatchDate ?? overrides?.unloadingDate : overrides?.unloadingDate ?? overrides?.dispatchDate;
+      const raw = key === "date" ? overrides?.date ?? legacyDate : overrides?.[key];
+      if (type === "auto" || (key !== "date" && !blank(row[key])) || blank(raw)) continue;
       const text = clean(String(raw));
       if (!text) continue;
       if (type === "date" && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(Date.parse(text)) || new Date(text).toISOString().slice(0,10) !== text)) throw new Error("Tanggal tidak valid.");
@@ -55,14 +71,14 @@ function prepare(input, rows, header) {
       data[key] = ["kg","count"].includes(type) ? Number(text) : text;
     }
     if (Object.keys(data).length) saved.rows[row.key] = data;
-    return { ...row, ...data };
+    return { ...row, date: recapDate(row, settings.layout), ...data };
   });
   return { settings, saved, filled };
 }
 function customTable(rows, profile) {
   if (!profile || (profile.layout === "estate" && same(profile.columns, estate))) return null;
   const keys = profile.columns;
-  const weights = { index: 5, plate: 11, dispatchDate: 12, unloadingDate: 12, cargo: 26,
+  const weights = { index: 5, plate: 11, date: 13, cargo: 26,
     sentPackages: 7, initialKg: 12, receivedPackages: 7, unloadedKg: 15, delta: 10,
     receivedLetterPackages: 9, receivedLetterKg: 11, weighingSlipNo: 18, extra: 14 };
   const width = keys.reduce((sum, key) => sum + weights[key], 0);
@@ -77,7 +93,7 @@ function customTable(rows, profile) {
     if (!numeric(k)) return esc(v);
     return v < 0 ? "(" + num(-v) + ")" : num(v);
   };
-  const lines = rows.map((r,i) => ({ ...r, index:i+1, delta:blank(r.initialKg)||blank(r.unloadedKg) ? null : r.unloadedKg-r.initialKg }));
+  const lines = rows.map((r,i) => ({ ...r, date:r.date || recapDate(r, profile.layout), index:i+1, delta:blank(r.initialKg)||blank(r.unloadedKg) ? null : r.unloadedKg-r.initialKg }));
   const cell = (k,v) => '<td class="' + (numeric(k) ? "right" : "") + '">' + display(k,v) + '</td>';
   const totals = keys.map(k => {
     if (k === "plate") return "<th>Total</th>";
@@ -88,4 +104,4 @@ function customTable(rows, profile) {
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }
-module.exports = { fields, receiptFields, standard, estate, defaults, prepare, customTable };
+module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable };

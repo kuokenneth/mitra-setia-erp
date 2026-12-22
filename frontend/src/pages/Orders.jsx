@@ -339,13 +339,14 @@ export default function Orders() {
 
   const [proofs, setProofs] = useState([]);
 
-  const statusOptions = useMemo(() => ["VISIBLE", "", "DRAFT", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"], []);
+  const statusOptions = useMemo(() => ["VISIBLE", "", "DRAFT", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "BILLED", "CANCELLED"], []);
 
   function buildQuery() {
     const params = new URLSearchParams();
     if (q.trim()) params.set("q", q.trim());
     if (customer.trim()) params.set("customer", customer.trim());
     if (status === "VISIBLE") params.set("statuses", "CONFIRMED,IN_PROGRESS,COMPLETED");
+    else if (status === "BILLED") params.set("billing", "billed");
     else if (status) params.set("status", status);
     if (dateFrom) params.set("dateFrom", new Date(dateFrom).toISOString());
     if (dateTo) {
@@ -417,8 +418,8 @@ export default function Orders() {
   useLiveRefresh(load);
 
   const visibleItems = useMemo(() => items
-    .filter((order) => !order.fullyBilled)
-    .sort((a, b) => Number(b.status === "IN_PROGRESS") - Number(a.status === "IN_PROGRESS")), [items]);
+    .filter((order) => status === "BILLED" ? order.fullyBilled : !order.fullyBilled)
+    .sort((a, b) => Number(b.status === "IN_PROGRESS") - Number(a.status === "IN_PROGRESS")), [items, status]);
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageItems = visibleItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -543,7 +544,7 @@ export default function Orders() {
 
       <section className="orders-v3-tools" onChange={() => setPage(1)}>
         <label className="orders-v3-search"><FiSearch /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari pesanan, DO, SPK, tujuan, atau muatan…" data-testid="search-input" />{loading && <LoadingMini />}</label>
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} data-testid="status-filter">{statusOptions.map((value) => <option key={value || "ALL"} value={value}>{value === "VISIBLE" ? "Aktif & selesai" : value ? value.replaceAll("_", " ") : "Semua status"}</option>)}</Select>
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} data-testid="status-filter">{statusOptions.map((value) => <option key={value || "ALL"} value={value}>{value === "VISIBLE" ? "Aktif & selesai" : value === "BILLED" ? "Sudah ditagih" : value ? value.replaceAll("_", " ") : "Semua status"}</option>)}</Select>
         <Input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nama customer" />
         <span className={`date-placeholder-wrap ${dateFrom ? "has-value" : ""}`} data-placeholder="Dari tanggal"><Input className="tablet-date-input" aria-label="Tanggal mulai" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></span>
         <span className={`date-placeholder-wrap ${dateTo ? "has-value" : ""}`} data-placeholder="Sampai tanggal"><Input className="tablet-date-input" aria-label="Tanggal selesai" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></span>

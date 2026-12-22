@@ -193,7 +193,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     ${freightHeader({ invoice, rows, subject, description, from, to, billedKg })}
     ${customTable(rows, profile) || `<table class="detail-grid">
       <colgroup>${(showSacks ? [11,12,26,7,12,7,15,10] : [13,14,30,15,16,12]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
-      <thead><tr><th>No. Polisi</th><th>Tgl Bongkar</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
+      <thead><tr><th>No. Polisi</th><th>Tgl</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
       <tbody>${loads.map(row => `<tr>
         <td>${esc(row.plate || "-")}</td><td>${formatDate(row.unloadingDate)}</td><td>${esc(row.cargo || "-")}</td>
         ${showSacks ? `<td class="right">${number(row.sentPackages)}</td>` : ""}<td class="right">${number(row.initial)}</td>${showSacks ? `<td class="right">${number(row.receivedPackages)}</td>` : ""}<td class="right">${number(row.unloaded)}</td><td class="right">${difference(row.delta)}</td>
@@ -246,10 +246,10 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     ${customTable(rows, profile) || `<table class="detail-grid permata-grid">
       <colgroup><col style="width:5%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:6%"><col style="width:8%"><col style="width:28%"><col style="width:6%"><col style="width:8%"></colgroup>
       <thead>
-        <tr><th rowspan="2">No.</th><th rowspan="2">Tanggal Surat Jalan</th><th rowspan="2">No. Polisi</th><th colspan="2">Qty Kirim Surat</th><th colspan="2">Qty Terima Surat</th><th rowspan="2">No. Slip Timbangan Kebun</th><th colspan="2">Qty Terima Kebun</th></tr>
+        <tr><th rowspan="2">No.</th><th rowspan="2">Tgl</th><th rowspan="2">No. Polisi</th><th colspan="2">Qty Kirim Surat</th><th colspan="2">Qty Terima Surat</th><th rowspan="2">No. Slip Timbangan Kebun</th><th colspan="2">Qty Terima Kebun</th></tr>
         <tr><th>Zak</th><th>Kg</th><th>Zak</th><th>Kg</th><th>Zak</th><th>Kg</th></tr>
       </thead>
-      <tbody>${rows.map((row, index) => `<tr><td class="center">${index + 1}</td><td>${esc(dispatchDate(row.dispatchDate))}</td><td>${esc(row.plate || "-")}</td>${cells(quantities.slice(0, 4).map(key => row[key]))}<td class="center">${esc(row.weighingSlipNo || "-")}</td>${cells(quantities.slice(4).map(key => row[key]))}</tr>`).join("")}</tbody>
+      <tbody>${rows.map((row, index) => `<tr><td class="center">${index + 1}</td><td>${esc(dispatchDate(profile ? row.date || row.dispatchDate || row.unloadingDate : row.dispatchDate))}</td><td>${esc(row.plate || "-")}</td>${cells(quantities.slice(0, 4).map(key => row[key]))}<td class="center">${esc(row.weighingSlipNo || "-")}</td>${cells(quantities.slice(4).map(key => row[key]))}</tr>`).join("")}</tbody>
       <tfoot>
         <tr class="permata-spacer" aria-hidden="true">${"<td></td>".repeat(10)}</tr>
         <tr><th scope="row" colspan="3">Total</th>${cells(quantities.slice(0, 4).map(sum))}<td></td>${cells(quantities.slice(4).map(sum))}</tr>
