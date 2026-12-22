@@ -1034,12 +1034,12 @@ async function printInvoice(req, res) {
         rate: invoice.ratePerKg,
       });
     }
+    const cargoDescription = detailHeading(invoice, detailRows, cargo);
     const header = {
-      description: detailHeading(invoice, detailRows, cargo),
       deliveryOrderNo: invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo || "",
       spkNo: invoice.order?.spkNo || invoice.manualData?.spkNo || "",
       reference: [invoice.manualData?.reference, invoice.order?.spkNo].filter(Boolean).join(" · "),
-      purpose: invoice.manualData?.title || (cargo ? `Ongkos angkut ${cargo}` : "Ongkos angkut"),
+      purpose: invoice.manualData?.title || (cargoDescription ? `Ongkos angkut ${cargoDescription}` : "Ongkos angkut"),
       from: from || "", to: to || "", extra: "",
     };
     const numberFields = printOptions.documentNumbers(header.deliveryOrderNo, header.spkNo || header.reference);
@@ -1093,8 +1093,7 @@ async function printInvoice(req, res) {
     const body = invoiceDetailSheet({
       invoice: prepared ? { ...invoice, order: { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo || header.reference } } : invoice,
       rows: prepared?.filled || detailRows, profile,
-      description: prepared?.saved.header.description,
-      subject: invoice.manualData?.title || (cargo ? `Tagihan Ongkos Angkut ${cargo}` : "Tagihan Ongkos Angkut"),
+      purpose: header.purpose,
       from: header.from, to: header.to, total: totalTagihan,
     }) + evidenceHtml + deliveryEvidenceHtml;
     const title = "RINCIAN TAGIHAN ONGKOS ANGKUT";

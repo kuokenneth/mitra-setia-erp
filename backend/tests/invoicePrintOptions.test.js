@@ -120,3 +120,16 @@ test("document numbers are split and use the selected labels on receipt and reca
   assert.match(recap, /PO NO<\/dt><dd>8111310993<\/dd>.*STO NO<\/dt><dd>8116059367<\/dd>/s);
   assert.equal(recap.match(/8116059367/g).length, 1);
 });
+
+test("recap title follows the edited receipt payment text in both layouts", () => {
+  const header = { purpose: "Ongkos angkut muatan awal" };
+  for (const layout of ["standard", "estate"]) {
+    for (const purpose of ["Ongkos angkut Pupuk & Karung", "Perincian Ongkos angkut Pupuk & Karung"]) {
+      const { saved, settings, filled } = prepare({
+        profile: { ...profile, layout }, values: { header: { purpose } },
+      }, rows, header);
+      const html = invoiceDetailHtml({ invoice, rows: filled, profile: settings, total: 0, purpose: saved.header.purpose });
+      assert.match(html, /<h3[^>]+>Perincian Ongkos angkut Pupuk &amp; Karung<\/h3>/);
+    }
+  }
+});

@@ -135,7 +135,7 @@ function detailHeading(invoice, rows, fallback) {
 
 const field = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value ?? "-")}</dd></div>`;
 
-function freightHeader({ invoice, rows, subject, description, from, to, billedKg, profile }) {
+function freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile }) {
   const numbers = documentNumbers(
     invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo,
     invoice.order?.spkNo || invoice.manualData?.spkNo || invoice.manualData?.reference,
@@ -143,9 +143,13 @@ function freightHeader({ invoice, rows, subject, description, from, to, billedKg
   const route = [from || [...new Set(rows.map(row => row.from).filter(Boolean))].join(", "), to || [...new Set(rows.map(row => row.to).filter(Boolean))].join(", ")];
   const cargo = [...new Set(rows.map(row => row.cargo).filter(Boolean))];
   const goods = description || cargo.join(", ");
-  const heading = goods && !/^perincian ongkos angkut\b/i.test(goods)
-    ? `Perincian Ongkos Angkut ${goods}`
-    : goods || subject || "Perincian Ongkos Angkut";
+  const payment = purpose?.trim();
+  let heading = goods || subject || "Perincian Ongkos Angkut";
+  if (payment) {
+    heading = /^perincian\b/i.test(payment) ? payment : `Perincian ${payment}`;
+  } else if (goods && !/^perincian ongkos angkut\b/i.test(goods)) {
+    heading = `Perincian Ongkos Angkut ${goods}`;
+  }
   return `<div class="permata-letterhead">
       <div class="permata-brand">
         <h2 class="permata-company">CV. MITRA SETIA</h2>
@@ -166,10 +170,10 @@ function freightHeader({ invoice, rows, subject, description, from, to, billedKg
     </div>`;
 }
 
-function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, description }) {
+function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose }) {
   const customer = (invoice.customer?.name || invoice.customerName || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
   if (profile ? profile.layout === "estate" : customer === "ptpermataagropersada" || customer === "permataagropersada") {
-    return permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description });
+    return permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose });
   }
   const weight = value => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
   const loads = rows.map(row => {
@@ -198,7 +202,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   const rate = Number(rows[0]?.rate);
   const showCalculation = billedKg != null && rate > 0 && rows.every(row => row.unit?.toLowerCase() === "kg" && Number(row.rate) === rate) && Math.round(billedKg * rate) === subtotal;
   return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, from, to, billedKg, profile })}
+    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid">
       <colgroup>${(showSacks ? [11,12,26,7,12,7,15,10] : [13,14,30,15,16,12]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
       <thead><tr><th>No. Polisi</th><th>Tanggal</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
@@ -229,7 +233,7 @@ function invoiceDetailSheet(options) {
   return `<div class="detail-sheet">${copy("Pelanggan", "detail-customer")}${copy("Pertinggal", "detail-office")}</div>`;
 }
 
-function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description }) {
+function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose }) {
   const quantities = ["sentPackages", "initialKg", "receivedLetterPackages", "receivedLetterKg", "receivedPackages", "unloadedKg"];
   const numeric = value => value == null || String(value).trim() === "" || !Number.isFinite(Number(value)) ? null : Number(value);
   const sum = key => rows.reduce((total, row) => {
@@ -249,7 +253,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     return shortDate.format(new Date(value)).replace(/ (\d{2})(\d{2})$/, "-$2").replace(" ", "-");
   };
   return `<section class="detail-letter" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, from, to, billedKg, profile })}
+    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, billedKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid permata-grid">
       <colgroup><col style="width:5%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:6%"><col style="width:8%"><col style="width:28%"><col style="width:6%"><col style="width:8%"></colgroup>
       <thead>
