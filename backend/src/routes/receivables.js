@@ -947,7 +947,8 @@ async function printInvoice(req, res) {
       return [{
         key: "order:" + entry.id,
         ...tripDetail(trip),
-        ...(entry.trip && entry.destinationCompletedAt ? { unloadingDate: entry.destinationCompletedAt } : {}),
+        ...(entry.trip && (entry.destinationCompletedAt || entry.destinationArrivedAt)
+          ? { unloadingDate: entry.destinationCompletedAt || entry.destinationArrivedAt } : {}),
         cargo: trip.cargoNameSnap || invoice.order.cargoName,
         initialKg: load?.plannedKg ?? (entry.qtyPlanned == null ? null : plannedKg),
         unloadedKg: load?.actualKg ?? (entry.qtyActual == null ? null : actualKg),
@@ -974,6 +975,7 @@ async function printInvoice(req, res) {
       return lines.map(line => ({
         key: "material:" + (line.id || materialInvoice.id),
         date: materialInvoice.trip?.dispatchLetter?.issuedAt || materialInvoice.issuedAt,
+        loadingDate: materialInvoice.trip?.loadedAt,
         unloadingDate: materialInvoice.destinationCompletedAt || materialInvoice.destinationArrivedAt,
         plate: materialInvoice.trip?.plateNumberSnap || materialInvoice.trip?.truck?.plateNumber,
         cargo: line.itemName,
@@ -988,6 +990,7 @@ async function printInvoice(req, res) {
       return {
         key: "manual:" + line.id,
         date: row.date,
+        loadingDate: row.date,
         dispatchDate: row.date,
         unloadingDate: row.unloadingDate,
         plate: row.plateNumber || line.truck?.plateNumber,
@@ -1071,7 +1074,7 @@ async function printInvoice(req, res) {
         profile: saved?.profile ? printOptions.normalizeProfile(saved.profile) : customerProfile,
         values: saved?.values || { rows: {}, header: {} },
         header, fields: printOptions.fields, receiptFields: printOptions.receiptFields,
-        standard: printOptions.standard, estate: printOptions.estate, rows: detailRows,
+        standard: printOptions.standard, estate: printOptions.estate, rowSortOptions: printOptions.rowSortOptions, rows: detailRows,
       });
     }
     if (req.method === "POST") {
@@ -1119,6 +1122,7 @@ function tripDetail(trip) {
   return {
     date: trip?.dispatchLetter?.issuedAt || trip?.dispatchedAt || trip?.completedAt,
     dispatchDate: trip?.dispatchLetter?.issuedAt,
+    loadingDate: trip?.loadedAt,
     plate: trip?.plateNumberSnap || trip?.truck?.plateNumber,
     unloadingDate: trip?.arrivedAt || trip?.completedAt,
     cargo: trip?.cargoNameSnap,

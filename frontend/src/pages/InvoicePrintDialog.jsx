@@ -1,13 +1,12 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw, FiMove, FiArrowLeft, FiArrowRight } from "react-icons/fi";
+import { FiPrinter, FiX, FiFileText, FiGrid, FiRotateCcw, FiMove } from "react-icons/fi";
 import { api, openPrintDocument } from "../api";
 import "./InvoicePrintDialog.css";
 
 const labels = { spkNo: "No. SPK rekap", purpose: "Untuk pembayaran", deliveryOrderNo: "No. DO", reference: "Referensi", from: "Angkut dari", to: "Tujuan" };
 const estateLabels = { sentPackages: "Qty kirim surat (sak)", initialKg: "Qty kirim surat (kg)", receivedPackages: "Qty terima kebun (sak)", unloadedKg: "Qty terima kebun (kg)" };
 const blank = v => v == null || v === "";
-const dateText = v => new Date(v).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium" });
 
 const dateInputFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
@@ -16,6 +15,7 @@ const dateInputFormat = new Intl.DateTimeFormat("en-CA", {
 export default function InvoicePrintDialog({ invoice, onClose }) {
   const dialog = useRef(null);
   const draggedColumn = useRef(null);
+  const [dropColumn, setDropColumn] = useState(null);
   const [attempt, retry] = useState(0);
   const [recap, setRecap] = useState(false);
   const [data, setData] = useState(null);
@@ -75,19 +75,14 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
   function cell(row, key, index) {
     const type = data.fields[key][1];
     if (key === "index") return index + 1;
-    if (key === "date") {
-      const saved = values.rows[row.key];
-      const estate = profile.layout === "estate";
-      const legacy = estate ? saved?.dispatchDate ?? saved?.unloadingDate : saved?.unloadingDate ?? saved?.dispatchDate;
-      const source = (estate ? row.dispatchDate || row.unloadingDate : row.unloadingDate || row.dispatchDate) || row.date;
-      const original = source && Number.isFinite(Date.parse(source)) ? dateInputFormat.format(new Date(source)) : "";
-      return <input type="date" aria-label={`Tgl baris ${index + 1}`} value={saved?.date ?? legacy ?? original}
+    if (type === "date") {
+      return <input type="date" aria-label={`${label(key)} baris ${index + 1}`} value={dateValue(row, key)}
         onChange={e => updateCell(row.key, key, e.target.value)}
-        onBlur={e => { if (!e.target.value && original) updateCell(row.key, key, original); }} />;
+        onBlur={e => { if (!e.target.value) updateCell(row.key, key, baseDate(row, key)); }} />;
     }
     const value = k => blank(row[k]) ? values.rows[row.key]?.[k] : row[k];
     if (key === "delta") return blank(value("initialKg")) || blank(value("unloadedKg")) ? "—" : Number((value("unloadedKg") - value("initialKg")).toFixed(3));
-    if (!blank(row[key])) return type === "date" ? dateText(row[key]) : ["kg","count"].includes(type) ? Number(row[key]).toLocaleString("id-ID") : row[key];
+    if (!blank(row[key])) return ["kg","count"].includes(type) ? Number(row[key]).toLocaleString("id-ID") : row[key];
     const numeric = type === "count" || type === "kg";
     return <input type={numeric ? "number" : type} aria-label={`${label(key)} baris ${index+1}`}
       min={numeric ? 0 : undefined} step={type === "kg" ? "0.001" : undefined} maxLength={100}
@@ -99,10 +94,38 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
       const row = { ...current.rows[rowKey], [key]: value };
       if (key === "date") {
         delete row.dispatchDate;
-        delete row.unloadingDate;
       }
       return { ...current, rows: { ...current.rows, [rowKey]: row } };
     });
+  }
+  function baseDate(row, key) {
+    const source = key === "date" ? row.loadingDate : row.unloadingDate;
+    return Number.isFinite(Date.parse(source)) ? dateInputFormat.format(new Date(source)) : "";
+  }
+  function dateValue(row, key) {
+    const saved = values.rows[row.key];
+    return saved?.[key] ?? (key === "date" ? saved?.dispatchDate : undefined) ?? baseDate(row, key);
+  }
+  const rowSort = profile?.rowSort ?? "original";
+  const sortedRows = data && rowSort !== "original" ? [...data.rows].sort((first, second) => {
+    const [key, direction] = rowSort.split(":");
+    const value = row => key === "plate"
+      ? (row.plate || values.rows[row.key]?.plate)?.trim()
+      : dateValue(row, key) || baseDate(row, key);
+    const a = value(first), b = value(second);
+    if (!a || !b) return Number(!a) - Number(!b);
+    return a.localeCompare(b, "id", { numeric: true }) * (direction === "desc" ? -1 : 1);
+  }) : data?.rows;
+  function columnAt(event) {
+    const header = document.elementFromPoint(event.clientX, event.clientY)?.closest("th[data-print-column]");
+    return dialog.current?.contains(header) ? header.dataset.printColumn : null;
+  }
+  function finishColumnDrag(event, cancelled = false) {
+    if (draggedColumn.current?.pointerId !== event.pointerId) return;
+    const targetIndex = profile.columns.indexOf(columnAt(event));
+    if (!cancelled) moveColumn(draggedColumn.current.key, targetIndex);
+    draggedColumn.current = null;
+    setDropColumn(null);
   }
   const missingReferences = data ? ["deliveryOrderNo", "spkNo"].filter(key => !data.header[key]?.trim()) : [];
   function headerInput(key, multiline = false) {
@@ -177,33 +200,41 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           <div className="ic-options">{Object.keys(data.fields).map(key => <label key={key}>
             <input type="checkbox" disabled={key === "plate"} checked={profile.columns.includes(key)} onChange={() => toggle("columns",key)}/>{label(key)}</label>)}</div>
           {profile.columns.includes("extra") && <label>Judul kolom tambahan<input maxLength={40} placeholder="Mis. No. tiket" value={profile.extraLabel} onChange={e => setProfile({ ...profile, extraLabel: e.target.value })}/></label>}
-          <h3>Urutan kolom</h3>
-          <p>Seret kolom atau gunakan panah untuk mengubah urutannya.</p>
-          <ol className="ic-column-order">
-            {profile.columns.map((key, index) => <li key={key} onDragOver={e => {
-              if (draggedColumn.current) e.preventDefault();
-            }} onDrop={e => {
-              e.preventDefault();
-              moveColumn(draggedColumn.current, index);
-              draggedColumn.current = null;
-            }}>
-              <span draggable onDragStart={e => {
-                draggedColumn.current = key;
-                e.dataTransfer.setData("text/plain", key);
-                e.dataTransfer.effectAllowed = "move";
-              }} onDragEnd={() => { draggedColumn.current = null; }}>
+          <div className="ic-recap-toolbar">
+            <h3>Rincian pengiriman <small>{data.rows.length} baris</small></h3>
+            <label>Urutkan baris
+              <select value={rowSort} onChange={e => setProfile({ ...profile, rowSort: e.target.value })}>
+                {Object.entries(data.rowSortOptions || { original: "Urutan awal" }).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+          <p>Seret judul tabel untuk menggeser kolom. Tanggal bisa diedit khusus untuk cetakan ini.</p>
+          <div className="ic-grid"><table><thead><tr>{profile.columns.map((key, index) =>
+            <th scope="col" key={key} data-print-column={key}
+              className={`${columnClass(key)} ${dropColumn === key ? "ic-drop-column" : ""}`}>
+              <button type="button" className="ic-column-handle" aria-label={`Geser kolom ${label(key)}`}
+                title="Seret atau gunakan tombol panah kiri dan kanan"
+                onPointerDown={e => {
+                  if (e.button !== 0 || draggedColumn.current) return;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  draggedColumn.current = { key, pointerId: e.pointerId };
+                  setDropColumn(key);
+                }}
+                onPointerMove={e => {
+                  if (draggedColumn.current?.pointerId === e.pointerId) setDropColumn(columnAt(e));
+                }}
+                onPointerUp={finishColumnDrag}
+                onPointerCancel={e => finishColumnDrag(e, true)}
+                onLostPointerCapture={e => finishColumnDrag(e, true)}
+                onKeyDown={e => {
+                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                  e.preventDefault();
+                  moveColumn(key, index + (e.key === "ArrowLeft" ? -1 : 1));
+                }}>
                 <FiMove aria-hidden="true" />{key === "extra" && profile.extraLabel || label(key)}
-              </span>
-              <button type="button" aria-label={`Geser ${label(key)} ke kiri`} disabled={index === 0}
-                onClick={() => moveColumn(key, index - 1)}><FiArrowLeft /></button>
-              <button type="button" aria-label={`Geser ${label(key)} ke kanan`} disabled={index === profile.columns.length - 1}
-                onClick={() => moveColumn(key, index + 1)}><FiArrowRight /></button>
-            </li>)}
-          </ol>
-          <h3>Rincian pengiriman <small>{data.rows.length} baris</small></h3>
-          <p>Tanggal dan isian sel kosong bisa diedit. Perubahannya hanya disimpan untuk cetakan invoice ini.</p>
-          <div className="ic-grid"><table><thead><tr>{profile.columns.map(key => <th scope="col" key={key} className={columnClass(key)}>{key === "extra" && profile.extraLabel || label(key)}</th>)}</tr></thead>
-          <tbody>{data.rows.map((row,i) => <tr key={row.key}>{profile.columns.map(key => <td key={key} className={columnClass(key)}>{cell(row,key,i)}</td>)}</tr>)}</tbody></table></div>
+              </button>
+            </th>)}</tr></thead>
+          <tbody>{sortedRows.map((row,i) => <tr key={row.key}>{profile.columns.map(key => <td key={key} className={columnClass(key)}>{cell(row,key,i)}</td>)}</tr>)}</tbody></table></div>
         </section>}
         </div>
       </> : error ? <button className="ic-retry" type="button" onClick={() => { setError(""); retry(n => n + 1); }}>Coba lagi</button> :

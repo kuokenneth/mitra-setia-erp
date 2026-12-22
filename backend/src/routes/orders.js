@@ -1,6 +1,6 @@
 // backend/src/routes/orders.js
 const express = require("express");
-const { computeOrderProgress, allocationStatus, allocationActual } = require("../utils/orderProgress");
+const { computeOrderProgress, allocationStatus, allocationActual, shipmentRows } = require("../utils/orderProgress");
 const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
 const { authRequired } = require("../middleware/authRequired");
@@ -125,7 +125,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
       where,
       orderBy: [{ plannedAt: "desc" }, { createdAt: "desc" }],
       include: {
-        invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { billableQuantity: true, deliveredQuantity: true } },
+        invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { billableQuantity: true, deliveredQuantity: true, manualData: true } },
         materialInvoices: { select: { billedInvoice: { select: { status: true } } } },
         customer: true,
         pickupLocation: true,
@@ -134,6 +134,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
         _count: { select: { trips: true, proofs: true } },
         trips: {
           select: {
+            id: true,
             status: true,
             qtyPlanned: true,
             qtyActual: true,
@@ -153,10 +154,18 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
       const unitFactor = String(o.unit || "").toUpperCase() === "TON" ? 1000 : String(o.unit || "").toUpperCase() === "KG" ? 1 : null;
       const billed = unitFactor ? Math.min(delivered, invoices.reduce((sum, invoice) => sum + Number(invoice.billableQuantity ?? invoice.deliveredQuantity ?? 0), 0) / unitFactor) : null;
       const invoicedDelivery = invoices.reduce((sum, invoice) => sum + Number(invoice.deliveredQuantity ?? invoice.billableQuantity ?? 0), 0);
+      const billedTripIds = new Set(invoices.flatMap(invoice =>
+        Array.isArray(invoice.manualData?.orderTripIds) ? invoice.manualData.orderTripIds : []));
+      const completedLoads = shipmentRows(o).filter(row => row.status === "COMPLETED" && (row.qtyPlanned ?? row.qtyActual) > 0);
+      const allTripsBilled = completedLoads.length > 0 && completedLoads.every(row => billedTripIds.has(row.id));
+      const hasLegacyInvoice = invoices.some(invoice =>
+        !Array.isArray(invoice.manualData?.orderTripIds) || invoice.manualData.orderTripIds.length === 0);
+      const legacyCoverage = hasLegacyInvoice && unitFactor != null && delivered > 0 &&
+        invoicedDelivery >= delivered * unitFactor - 0.000001;
       const fullyBilled = o.status === "COMPLETED" && (
         o.cargoCategory === "MATERIAL"
           ? materialInvoices.length > 0 && materialInvoices.every(({ billedInvoice }) => billedInvoice && billedInvoice.status !== "VOID")
-          : unitFactor != null && delivered > 0 && invoicedDelivery >= delivered * unitFactor - 0.000001
+          : allTripsBilled || legacyCoverage
       );
 
       return {
@@ -168,7 +177,7 @@ router.get(["/", "/export"], authRequired, async (req, res) => {
         qtyRemaining: remaining,
         qtyDelivered: delivered,
         qtyBilled: billed,
-        qtyReadyToBill: billed == null ? null : Math.max(0, delivered - billed),
+        qtyReadyToBill: fullyBilled ? 0 : billed == null ? null : Math.max(0, delivered - billed),
         qtyInProgress: inProgress,
         qtyCargoLoss: cargoLoss,
         fullyBilled,

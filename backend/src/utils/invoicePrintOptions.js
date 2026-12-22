@@ -1,7 +1,7 @@
 const { esc, num } = require("./printDocument");
 
 const fields = {
-  index: ["No.", "auto"], plate: ["No. Polisi", "text"], date: ["Tgl", "date"],
+  index: ["No.", "auto"], plate: ["No. Polisi", "text"], date: ["Tgl Muat", "date"], unloadingDate: ["Tgl Bongkar", "date"],
   cargo: ["Jenis Barang", "text"],
   sentPackages: ["Sak Awal", "count"], initialKg: ["Timbangan Awal (kg)", "kg"],
   receivedLetterPackages: ["Terima Surat (sak)", "count"], receivedLetterKg: ["Terima Surat (kg)", "kg"],
@@ -23,16 +23,34 @@ function defaults(invoice, rows) {
 }
 function normalizeProfile(profile) {
   if (!Array.isArray(profile?.columns)) throw new Error("Kolom cetak tidak valid.");
-  const hasDate = profile.columns.includes("date");
-  const legacyDate = profile.columns.find(key => key === "dispatchDate" || key === "unloadingDate");
   const columns = profile.columns.flatMap(key => {
-    if (key !== "dispatchDate" && key !== "unloadingDate") return [key];
-    return !hasDate && key === legacyDate ? ["date"] : [];
+    if (key !== "dispatchDate") return [key];
+    return profile.columns.includes("date") ? [] : ["date"];
   });
   return { ...profile, columns };
 }
-function recapDate(row, layout) {
-  return (layout === "estate" ? row.dispatchDate || row.unloadingDate : row.unloadingDate || row.dispatchDate) || row.date;
+const rowSortOptions = {
+  original: "Urutan awal",
+  "date:asc": "Tgl muat · terlama dulu",
+  "date:desc": "Tgl muat · terbaru dulu",
+  "unloadingDate:asc": "Tgl bongkar · terlama dulu",
+  "unloadingDate:desc": "Tgl bongkar · terbaru dulu",
+  "plate:asc": "No. polisi · A–Z",
+  "plate:desc": "No. polisi · Z–A",
+};
+const jakartaDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+});
+function sortRows(rows, order) {
+  if (order === "original") return rows;
+  const [key, direction] = order.split(":");
+  const value = row => key === "plate" ? row.plate?.trim()
+    : Number.isFinite(Date.parse(row[key])) ? jakartaDate.format(new Date(row[key])) : "";
+  return [...rows].sort((first, second) => {
+    const a = value(first), b = value(second);
+    if (!a || !b) return Number(!a) - Number(!b);
+    return a.localeCompare(b, "id", { numeric: true }) * (direction === "desc" ? -1 : 1);
+  });
 }
 function clean(value, max = 100) {
   if (blank(value)) return "";
@@ -50,7 +68,8 @@ function prepare(input, rows, header) {
   if (!columns.includes("plate")) throw new Error("No. polisi diperlukan.");
   const extraLabel = clean(profile.extraLabel, 40);
   if (columns.includes("extra") && !extraLabel) throw new Error("Isi judul kolom tambahan.");
-  const settings = { layout: profile.layout === "estate" ? "estate" : "standard", columns, receipt: list(profile.receipt, receiptFields), extraLabel, receiptLabel: clean(profile.receiptLabel, 40) };
+  const settings = { layout: profile.layout === "estate" ? "estate" : "standard", columns, receipt: list(profile.receipt, receiptFields), extraLabel, receiptLabel: clean(profile.receiptLabel, 40),
+    rowSort: Object.hasOwn(rowSortOptions, profile.rowSort) ? profile.rowSort : "original" };
   const saved = { rows: {}, header: {} };
   for (const key of Object.keys(header)) {
     if (values.header?.[key] === header[key]) continue;
@@ -61,9 +80,8 @@ function prepare(input, rows, header) {
     const data = {};
     for (const [key, [,type]] of Object.entries(fields)) {
       const overrides = values.rows?.[row.key];
-      const legacyDate = settings.layout === "estate" ? overrides?.dispatchDate ?? overrides?.unloadingDate : overrides?.unloadingDate ?? overrides?.dispatchDate;
-      const raw = key === "date" ? overrides?.date ?? legacyDate : overrides?.[key];
-      if (type === "auto" || (key !== "date" && !blank(row[key])) || blank(raw)) continue;
+      const raw = key === "date" ? overrides?.date ?? overrides?.dispatchDate : overrides?.[key];
+      if (type === "auto" || (type !== "date" && !blank(row[key])) || blank(raw)) continue;
       const text = clean(String(raw));
       if (!text) continue;
       if (type === "date" && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(Date.parse(text)) || new Date(text).toISOString().slice(0,10) !== text)) throw new Error("Tanggal tidak valid.");
@@ -71,20 +89,20 @@ function prepare(input, rows, header) {
       data[key] = ["kg","count"].includes(type) ? Number(text) : text;
     }
     if (Object.keys(data).length) saved.rows[row.key] = data;
-    return { ...row, date: recapDate(row, settings.layout), ...data };
+    return { ...row, date: row.loadingDate, ...data };
   });
-  return { settings, saved, filled };
+  return { settings, saved, filled: sortRows(filled, settings.rowSort) };
 }
 function customTable(rows, profile) {
   if (!profile || (profile.layout === "estate" && same(profile.columns, estate))) return null;
   const keys = profile.columns;
-  const weights = { index: 5, plate: 11, date: 13, cargo: 26,
+  const weights = { index: 5, plate: 11, date: 13, unloadingDate: 13, cargo: 26,
     sentPackages: 7, initialKg: 12, receivedPackages: 7, unloadedKg: 15, delta: 10,
     receivedLetterPackages: 9, receivedLetterKg: 11, weighingSlipNo: 18, extra: 14 };
   const width = keys.reduce((sum, key) => sum + weights[key], 0);
   const columns = keys.map(key => `<col style="width:${100 * weights[key] / width}%">`).join("");
   const labels = profile.layout === "estate" ? { sentPackages:"Kirim Surat (sak)", initialKg:"Kirim Surat (kg)", receivedPackages:"Terima Kebun (sak)", unloadedKg:"Terima Kebun (kg)" } : {};
-  const label = k => k === "extra" ? profile.extraLabel : labels[k] || fields[k][0];
+  const label = k => k === "extra" ? profile.extraLabel : fields[k][1] === "date" ? "Tanggal" : labels[k] || fields[k][0];
   const numeric = k => ["count","kg"].includes(fields[k][1]) || k === "delta";
   const date = new Intl.DateTimeFormat("id-ID", { day:"2-digit",month:"short",year:"numeric",timeZone:"Asia/Jakarta" });
   const display = (k,v) => {
@@ -93,7 +111,7 @@ function customTable(rows, profile) {
     if (!numeric(k)) return esc(v);
     return v < 0 ? "(" + num(-v) + ")" : num(v);
   };
-  const lines = rows.map((r,i) => ({ ...r, date:r.date || recapDate(r, profile.layout), index:i+1, delta:blank(r.initialKg)||blank(r.unloadedKg) ? null : r.unloadedKg-r.initialKg }));
+  const lines = rows.map((r,i) => ({ ...r, index:i+1, delta:blank(r.initialKg)||blank(r.unloadedKg) ? null : r.unloadedKg-r.initialKg }));
   const cell = (k,v) => '<td class="' + (numeric(k) ? "right" : "") + '">' + display(k,v) + '</td>';
   const totals = keys.map(k => {
     if (k === "plate") return "<th>Total</th>";
@@ -104,4 +122,4 @@ function customTable(rows, profile) {
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }
-module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable };
+module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions };

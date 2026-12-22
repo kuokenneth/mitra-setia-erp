@@ -567,7 +567,7 @@ export default function Orders() {
             const completed = Math.max(0, Number(order.qtyTripped ?? allocated) - inProgress);
             const completedPercent = total > 0 ? Math.min(100, Math.max(0, (completed / total) * 100)) : 0;
             const billed = Math.min(delivered, Math.max(0, Number(order.qtyBilled || 0)));
-            const readyToBill = Math.max(0, delivered - billed);
+            const readyToBill = order.fullyBilled ? 0 : (order.qtyReadyToBill ?? Math.max(0, delivered - billed));
             const billedPercent = total > 0 ? Math.min(completedPercent, billed / total * 100) : 0;
             const inProgressPercent = total > 0 ? Math.min(100 - completedPercent, Math.max(0, (inProgress / total) * 100)) : 0;
             const unit = order.unit || "";
