@@ -1,5 +1,5 @@
 import { LuSparkles } from "react-icons/lu";
-import { FiArchive, FiBarChart2, FiBookOpen, FiBox, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiImage, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
+import { FiArchive, FiBarChart2, FiBookOpen, FiBox, FiPackage, FiClipboard, FiCreditCard, FiDollarSign, FiFileText, FiImage, FiMap, FiMapPin, FiNavigation, FiPieChart, FiShield, FiShoppingCart, FiTool, FiTrendingUp, FiTruck, FiUser, FiUserPlus, FiLayers, FiGrid } from "react-icons/fi";
 
 /**
  * Role-aware navigation. The visibility rules are identical to the previous
@@ -29,6 +29,7 @@ export function buildNavigation(role, access, mitra) {
       { to: "/material-stock", label: "Ambang / Material", icon: FiLayers },
       { to: "/orders", label: "Pesanan", icon: FiFileText },
       { to: "/trips", label: "Perjalanan", icon: FiNavigation },
+      { to: "/trips-cangkang", label: "Perjalanan Cangkang", icon: FiPackage, permissionPath: "/trips" },
     ] },
     { label: "Bengkel & Pembelian", icon: FiTool, items: workshop },
     { label: "Keuangan", icon: FiDollarSign, items: [
@@ -46,7 +47,7 @@ export function buildNavigation(role, access, mitra) {
       ...(role === "OWNER" && mitra?.canManage ? [{ to: "/mitra-ai/settings", label: "Pengaturan Mitra AI", icon: LuSparkles }] : []),
     ] },
   ];
-  const visible = (item) => !access?.allowedPages || access.allowedPages.includes(item.to);
+  const visible = (item) => !access?.allowedPages || access.allowedPages.includes(item.permissionPath || item.to);
   return groups.map((group) => group.items ? { ...group, items: group.items.filter(visible) } : group)
     .filter((group) => group.items ? group.items.length : visible(group));
 }

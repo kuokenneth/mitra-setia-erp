@@ -302,6 +302,14 @@ function normalizeTrip(t) {
  * - ALSO supports from/to=... (aliases)
  * - ALSO supports today=1
  */
+const shellTripFilter = {
+  OR: [
+    { cargoCategorySnap: "CANGKANG" },
+    { order: { is: { cargoCategory: "CANGKANG" } } },
+    { orderAllocations: { some: { order: { is: { cargoCategory: "CANGKANG" } } } } },
+  ],
+};
+
 router.get("/", authRequired, async (req, res) => {
   try {
     if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
@@ -325,6 +333,7 @@ router.get("/", authRequired, async (req, res) => {
 
     const where = {};
     if (status) where.status = status;
+    if (req.query.cargoCategory === "CANGKANG") where.AND = [shellTripFilter];
 
     if (dateFrom || dateTo) {
       where.OR = [
@@ -683,7 +692,7 @@ router.get("/control-center", authRequired, async (req, res) => {
   try {
     if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
     const trips = await prisma.trip.findMany({
-      where: { status: { in: ACTIVE_TRIP_STATUSES } },
+      where: { status: { in: ACTIVE_TRIP_STATUSES }, ...(req.query.cargoCategory === "CANGKANG" && shellTripFilter) },
       orderBy: [{ plannedDepartAt: "asc" }, { createdAt: "asc" }],
       include: {
         truck: true,

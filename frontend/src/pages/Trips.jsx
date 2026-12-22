@@ -155,7 +155,7 @@ function dateTime(value) {
     timeStyle: "short"
   });
 }
-export default function Trips() {
+export default function Trips({ shellOnly = false }) {
   const nav = useNavigate();
   const [items, setItems] = useState([]);
   const [controlTrips, setControlTrips] = useState([]);
@@ -338,6 +338,7 @@ export default function Trips() {
         limit: "20",
         sort: "planned-first"
       });
+      if (shellOnly) params.set("cargoCategory", "CANGKANG");
       if (active.q.trim()) params.set("q", active.q.trim());
       if (active.status) params.set("status", active.status);
       if (active.dateFrom) params.set("dateFrom", new Date(`${active.dateFrom}T00:00:00`).toISOString());
@@ -369,7 +370,7 @@ export default function Trips() {
   async function loadControl() {
     setControlLoading(true);
     try {
-      const data = await api("/trips/control-center");
+      const data = await api(shellOnly ? "/trips/control-center?cargoCategory=CANGKANG" : "/trips/control-center");
       setControlTrips(Array.isArray(data?.items) ? data.items : []);
     } catch (e) {
       setError(e.message || "Gagal memuat pusat kontrol trip");
@@ -500,8 +501,8 @@ export default function Trips() {
     <header className="trips-v3-head">
       <div>
         <span>Trip control</span>
-        <h1>Perjalanan Armada</h1>
-        <p>Pantau penugasan, posisi workflow, muatan tiba, dan penyelesaian perjalanan.</p>
+        <h1>{shellOnly ? "Perjalanan Cangkang" : "Perjalanan Armada"}</h1>
+        <p>{shellOnly ? "Pantau trip cangkang, dari penugasan sampai riwayat perjalanan." : "Pantau penugasan, posisi workflow, muatan tiba, dan penyelesaian perjalanan."}</p>
       </div>
       <div className="trip-create-actions">
         <b>{pagination.total} total trip</b>
@@ -530,11 +531,11 @@ export default function Trips() {
               <span><strong>Trip Tunggal</strong><small>Muatan tanpa pesanan</small></span>
               <FiChevronRight className="trip-create-option-arrow" aria-hidden="true" />
             </button>
-            <button type="button" className="trip-create-option" onClick={() => { setCreateMenuOpen(false); openEmptyReturn(); }}>
+            {!shellOnly && <button type="button" className="trip-create-option" onClick={() => { setCreateMenuOpen(false); openEmptyReturn(); }}>
               <span className="trip-create-icon" aria-hidden="true"><FiTruck /></span>
               <span><strong>Kembali Kosong</strong><small>Armada pulang tanpa muatan</small></span>
               <FiChevronRight className="trip-create-option-arrow" aria-hidden="true" />
-            </button>
+            </button>}
           </div>}
         </div>
       </div>
@@ -591,7 +592,7 @@ export default function Trips() {
                   {singleTripDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name || driver.email}</option>)}
                 </select>
               </label>
-              <div><span className="single-trip-field-label">Kategori muatan</span><div className="single-trip-categories">{[{ value: "FERTILIZER", label: "Pupuk", note: "Hitung dari jumlah sak" }, { value: "CANGKANG", label: "Cangkang", note: "Isi berat langsung dalam kg" }, { value: "MATERIAL", label: "Ambang / Material", note: "Mengikuti faktur muatan" }].map(option => <button key={option.value} type="button" className={singleTripForm.cargoCategory === option.value ? "active" : ""} onClick={() => setSingleTripForm(form => ({ ...form, cargoCategory: option.value }))}><FiPackage/><span><strong>{option.label}</strong><small>{option.note}</small></span></button>)}</div></div>
+              <div><span className="single-trip-field-label">Kategori muatan</span><div className="single-trip-categories">{[{ value: "FERTILIZER", label: "Pupuk", note: "Hitung dari jumlah sak" }, { value: "CANGKANG", label: "Cangkang", note: "Isi berat langsung dalam kg" }, { value: "MATERIAL", label: "Ambang / Material", note: "Mengikuti faktur muatan" }].filter(option => !shellOnly || option.value === "CANGKANG").map(option => <button key={option.value} type="button" className={singleTripForm.cargoCategory === option.value ? "active" : ""} onClick={() => setSingleTripForm(form => ({ ...form, cargoCategory: option.value }))}><FiPackage/><span><strong>{option.label}</strong><small>{option.note}</small></span></button>)}</div></div>
               <label><span>Nama barang / muatan</span><input required value={singleTripForm.cargoName} onChange={event => setSingleTripForm(form => ({ ...form, cargoName: event.target.value }))} placeholder="Contoh: Pupuk NPK, cangkang, pasir"/></label>
               {singleTripIsShell && <label><span>Berat muatan (kg)</span><input required type="number" min="0.01" step="any" value={singleTripForm.plannedWeightKg} onChange={event => setSingleTripForm(form => ({ ...form, plannedWeightKg: event.target.value }))} placeholder="Contoh: 30000"/></label>}
               {singleTripForm.cargoCategory === "FERTILIZER" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><label><span>Jumlah sak</span><input required type="number" min="1" step="1" value={singleTripForm.sackCount} onChange={event => setSingleTripForm(form => ({ ...form, sackCount: event.target.value }))} placeholder="Contoh: 600"/></label><label><span>Berat per sak (kg)</span><input required type="number" min="0.01" step="any" value={singleTripForm.kgPerSack} onChange={event => setSingleTripForm(form => ({ ...form, kgPerSack: event.target.value }))}/></label><div style={{ gridColumn: "1 / -1", padding: "9px 11px", borderRadius: 8, background: "#eef1f6", color: "#107244", fontWeight: 700 }}>Total: {(Number(singleTripForm.sackCount || 0) * Number(singleTripForm.kgPerSack || 0)).toLocaleString("id-ID")} kg</div></div>}

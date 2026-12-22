@@ -423,6 +423,9 @@ export default function TripDetail() {
   const openDOs = perDO && !["COMPLETED", "CANCELLED"].includes(currentStatus)
     ? trip.orderAllocations.filter(a => a.actualWeightKg == null) : [];
   const entryDO = arrivalEntry?.allocation;
+  const usesSacks = allocation => !["CANGKANG", "MATERIAL"].includes(
+    allocation?.order?.cargoCategory || trip?.cargoCategorySnap || order?.cargoCategory,
+  );
   const entryPlan = entryDO ? entryDO.plannedWeightKg : trip?.qtyPlanned;
   const entryUnit = entryDO ? "KG" : trip?.unitSnap || order?.unit || "TON";
 
@@ -552,7 +555,7 @@ export default function TripDetail() {
     }
     const saved = await updateStatus(nextStatus, {
       allocationId: entryDO?.id,
-      receivedSackCount: arrivalEntry.receivedSackCount ? Number(arrivalEntry.receivedSackCount) : undefined,
+      receivedSackCount: usesSacks(entryDO) && arrivalEntry.receivedSackCount ? Number(arrivalEntry.receivedSackCount) : undefined,
       qtyActual,
       completedAt: completedAt ? new Date(`${completedAt}+07:00`).toISOString() : undefined,
       forceComplete,
@@ -921,7 +924,7 @@ export default function TripDetail() {
                   ) : "Belum tiba"
                 ) : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /></> : <>
                 <InfoRow label="Muatan rencana" icon={FiPackage} value={plannedWeight == null ? "Belum diisi" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
-                {trip.receivedSackCount != null && <InfoRow label="Jumlah sak tiba" icon={FiPackage} value={`${trip.receivedSackCount.toLocaleString("id-ID")} sak`} />}
+                {usesSacks() && trip.receivedSackCount != null && <InfoRow label="Jumlah sak tiba" icon={FiPackage} value={`${trip.receivedSackCount.toLocaleString("id-ID")} sak`} />}
                 <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? "Belum dicatat" : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 <InfoRow label="Selisih muatan" icon={FiActivity} value={cargoDifference == null ? "Menunggu berat tiba" : <span style={{ color: cargoDifference > 0 ? "#B45309" : "#107948", fontWeight: 700 }}>{cargoDifference.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{cargoDifference > 0 ? " · kehilangan tercatat" : " · sesuai"}</span>} />
               </>}
@@ -967,7 +970,7 @@ export default function TripDetail() {
             </form>
           </section>}
 
-          {canWrite && currentStatus === "COMPLETED" && !trip.orderAllocations?.length && trip.receivedSackCount == null && trip.cargoCategorySnap !== "MATERIAL" &&
+          {canWrite && currentStatus === "COMPLETED" && !trip.orderAllocations?.length && trip.receivedSackCount == null && usesSacks() &&
             <section className="trip-allocation-card" style={{ padding: 16 }}><h3>Jumlah sak tiba</h3><ReceivedSacks trip={trip} onSaved={load} /></section>}
           {trip.purpose === "DELIVERY" && <section id="trip-do-list" className="trip-allocation-card" style={{ scrollMarginTop: 90 }}>
             <header className="trip-allocation-head"><div><span>Muatan terbagi</span><h2>{perDO ? "Penyelesaian per DO" : "Alokasi Order dalam Trip"}</h2>
@@ -977,11 +980,11 @@ export default function TripDetail() {
                 <b>{allocation.stopSequence || 1}</b>
                 <div><strong>{allocation.order?.orderNo}</strong><span> · DO {allocation.order?.deliveryOrderNo || "-"} · {allocation.order?.customer?.name || allocation.order?.customerName || "Tanpa customer"}</span><small>{allocation.order?.cargoName || "Muatan"} · tujuan {allocation.order?.destinationLocation?.name || allocation.order?.toText || "-"}{allocation.isPrimary ? " · order utama" : " · order tambahan"}</small></div>
                 <div className="trip-allocation-value"><strong>{allocation.plannedWeightKg ? `${Number(allocation.plannedWeightKg).toLocaleString("id-ID")} kg` : "Muatan belum dicatat"}</strong>{allocation.sackCount ? <span>{Number(allocation.sackCount).toLocaleString("id-ID")} sak × {Number(allocation.kgPerSack).toLocaleString("id-ID")} kg</span> : null}
-                  {canWrite && allocation.order?.cargoCategory !== "MATERIAL" && allocation.receivedSackCount == null &&
+                  {canWrite && usesSacks(allocation) && allocation.receivedSackCount == null &&
                     (currentStatus === "COMPLETED" || (perDO && allocation.actualWeightKg != null && allocation.destinationCompletedAt)) &&
                     <ReceivedSacks trip={trip} allocation={allocation} onSaved={load} />}
                   {perDO && allocation.actualWeightKg != null ? (
-                    <span className="completed" style={{ fontSize: 12 }}>Tiba {allocation.actualWeightKg.toLocaleString("id-ID")} kg{allocation.receivedSackCount != null && ` · ${allocation.receivedSackCount.toLocaleString("id-ID")} sak`} · Selesai {fmtDateTime(allocation.destinationCompletedAt)}</span>
+                    <span className="completed" style={{ fontSize: 12 }}>Tiba {allocation.actualWeightKg.toLocaleString("id-ID")} kg{usesSacks(allocation) && allocation.receivedSackCount != null && ` · ${allocation.receivedSackCount.toLocaleString("id-ID")} sak`} · Selesai {fmtDateTime(allocation.destinationCompletedAt)}</span>
                   ) : perDO && openDOs.length > 0 ? (
                     (canWrite || isDriver) && (currentStatus === "ARRIVED" || (currentStatus === "DISPATCHED" && (role === "OWNER" || allocation.destinationArrivedAt)))
                       ? <button type="button" style={{ fontSize: 12 }} disabled={saving} onClick={() => finishDO(allocation)}>
@@ -1236,7 +1239,7 @@ export default function TripDetail() {
                 {arrivalEntry.needsWeight && <label style={{ display: "grid", gap: 7, marginTop: 0, color: "#36455b", fontSize: 13, fontWeight: 650 }}>Berat aktual di tujuan
                   <div style={{ display: "flex", alignItems: "center", border: "1px solid #c9d3e0", borderRadius: 9, overflow: "hidden" }}><input autoFocus required type="number" min="0.001" step="0.001" value={arrivalEntry.qtyActual} onChange={(event) => setArrivalEntry((value) => ({ ...value, qtyActual: event.target.value }))} inputMode="decimal" placeholder={entryDO ? "Berat DO ini" : trip.unitSnap === "KG" ? "Contoh: 30000" : "Masukkan berat tiba"} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, padding: "12px 13px", font: "inherit" }}/><span style={{ padding: "12px 13px", background: "#f3f6f9", color: "#506786" }}>{entryUnit}</span></div>
                 </label>}
-                {arrivalEntry.nextStatus === "COMPLETED" && arrivalEntry.needsWeight && (
+                {arrivalEntry.nextStatus === "COMPLETED" && arrivalEntry.needsWeight && usesSacks(entryDO) && (
                   <label style={{ display: "grid", gap: 7, marginTop: 12, color: "#36455b", fontSize: 13, fontWeight: 650 }}>
                     Jumlah sak tiba{entryDO ? " untuk DO ini" : ""} (opsional)
                     <input type="number" min="0" max="2147483647" step="1" inputMode="numeric"

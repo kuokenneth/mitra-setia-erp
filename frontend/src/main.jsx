@@ -106,7 +106,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/orders/:id" element={<OrderDetail />} />
             <Route path="/drivers/new" element={<CreateDriver />} />
             <Route path="/trips/:id" element={<PageErrorBoundary><TripDetail /></PageErrorBoundary>} />
-            <Route path="/trips" element={<PageErrorBoundary><Trips /></PageErrorBoundary>} />
+            <Route path="/trips" element={<PageErrorBoundary key="trips"><Trips /></PageErrorBoundary>} />
+            <Route path="/trips-cangkang" element={<PageErrorBoundary key="trips-cangkang"><Trips shellOnly /></PageErrorBoundary>} />
             <Route path="/mitra-ai" element={<PageErrorBoundary><MitraAI /></PageErrorBoundary>} />
             <Route path="/mitra-ai/settings" element={<PageErrorBoundary><MitraAISettings /></PageErrorBoundary>} />
 
