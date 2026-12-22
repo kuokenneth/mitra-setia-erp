@@ -9,7 +9,7 @@ const fields = {
   receivedPackages: ["Sak Tiba", "count"], unloadedKg: ["Timbangan Bongkar (kg)", "kg"],
   delta: ["Selisih (kg)", "auto"], extra: ["Kolom tambahan", "text"],
 };
-const receiptFields = { deliveryOrderNo: "No. PO / DO", reference: "No. STO / SPK", route: "Rute", bank: "Rekening bank", status: "Status pembayaran" };
+const receiptFields = { deliveryOrderNo: "No. PO / DO", reference: "No. STO / SPK / SO", route: "Rute", bank: "Rekening bank", status: "Status pembayaran" };
 const standard = ["plate", "date", "cargo", "sentPackages", "initialKg", "receivedPackages", "unloadedKg", "delta"];
 const estate = ["index", "date", "plate", "sentPackages", "initialKg", "receivedLetterPackages", "receivedLetterKg", "weighingSlipNo", "receivedPackages", "unloadedKg"];
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -55,12 +55,12 @@ function sortRows(rows, order) {
 function documentNumbers(orderNumber, reference) {
   const order = String(orderNumber ?? "").trim();
   const secondary = String(reference ?? "").trim();
-  const split = order.match(/[,;]\s*((?:NO\.?\s*)?(?:STO|SPK)\b.*)$/i);
+  const split = order.match(/[,;]\s*((?:NO\.?\s*)?(?:STO|SPK|SO)\b.*)$/i);
   const primary = split ? order.slice(0, split.index) : order;
   const referenceNumber = secondary || split?.[1] || "";
   const prefix = types => new RegExp(`^(?:NO\\.?\\s*)?(${types})(?=[\\s:.]|$)(?:\\s+NO\\.?)?\\s*[:.]?\\s*`, "i");
   const primaryPrefix = prefix("PO|DO");
-  const referencePrefix = prefix("STO|SPK");
+  const referencePrefix = prefix("STO|SPK|SO");
   return {
     orderNumber: primary.replace(primaryPrefix, "").replace(/^:\s*/, "").trim(),
     reference: referenceNumber.replace(referencePrefix, "").replace(/^:\s*/, "").trim(),
@@ -86,7 +86,7 @@ function prepare(input, rows, header) {
   if (columns.includes("extra") && !extraLabel) throw new Error("Isi judul kolom tambahan.");
   const settings = { layout: profile.layout === "estate" ? "estate" : "standard", columns, receipt: list(profile.receipt, receiptFields), extraLabel, receiptLabel: clean(profile.receiptLabel, 40),
     ...(["PO", "DO"].includes(profile.orderNumberType) && { orderNumberType: profile.orderNumberType }),
-    ...(["STO", "SPK"].includes(profile.referenceNumberType) && { referenceNumberType: profile.referenceNumberType }),
+    ...(["STO", "SPK", "SO"].includes(profile.referenceNumberType) && { referenceNumberType: profile.referenceNumberType }),
     rowSort: Object.hasOwn(rowSortOptions, profile.rowSort) ? profile.rowSort : "original" };
   const saved = { rows: {}, header: {} };
   for (const key of Object.keys(header)) {

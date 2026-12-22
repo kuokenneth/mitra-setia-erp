@@ -135,7 +135,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
     const value = values.header[key] ?? legacyReference ?? data.numberFields?.[displayKey] ?? data.header[key] ?? "";
     return <div key={key} className="ic-document-field">
       <label>Jenis nomor
-        <select aria-label={key === "deliveryOrderNo" ? "Jenis nomor PO atau DO" : "Jenis nomor STO atau SPK"}
+        <select aria-label={key === "deliveryOrderNo" ? "Jenis nomor PO atau DO" : "Jenis nomor STO, SPK, atau SO"}
           value={type} onChange={e => setProfile({ ...profile, [typeKey]: e.target.value })}>
           {choices.map(choice => <option key={choice} value={choice}>No. {choice}</option>)}
         </select>
@@ -149,7 +149,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
   function numberFields() {
     return <div className="ic-fields">
       {numberInput("deliveryOrderNo", "orderNumberType", orderNumberType, ["PO", "DO"], "orderNumber")}
-      {numberInput("spkNo", "referenceNumberType", referenceNumberType, ["STO", "SPK"], "reference")}
+      {numberInput("spkNo", "referenceNumberType", referenceNumberType, ["STO", "SPK", "SO"], "reference")}
     </div>;
   }
   function headerInput(key, multiline = false) {
