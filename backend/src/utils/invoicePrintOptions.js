@@ -9,7 +9,7 @@ const fields = {
   receivedPackages: ["Sak Tiba", "count"], unloadedKg: ["Timbangan Bongkar (kg)", "kg"],
   delta: ["Selisih (kg)", "auto"], extra: ["Kolom tambahan", "text"],
 };
-const receiptFields = { deliveryOrderNo: "No. DO", reference: "Referensi", route: "Rute", bank: "Rekening bank", status: "Status pembayaran" };
+const receiptFields = { deliveryOrderNo: "No. PO / DO", reference: "No. STO / SPK", route: "Rute", bank: "Rekening bank", status: "Status pembayaran" };
 const standard = ["plate", "date", "cargo", "sentPackages", "initialKg", "receivedPackages", "unloadedKg", "delta"];
 const estate = ["index", "date", "plate", "sentPackages", "initialKg", "receivedLetterPackages", "receivedLetterKg", "weighingSlipNo", "receivedPackages", "unloadedKg"];
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -52,6 +52,22 @@ function sortRows(rows, order) {
     return a.localeCompare(b, "id", { numeric: true }) * (direction === "desc" ? -1 : 1);
   });
 }
+function documentNumbers(orderNumber, reference) {
+  const order = String(orderNumber ?? "").trim();
+  const secondary = String(reference ?? "").trim();
+  const split = order.match(/[,;]\s*((?:NO\.?\s*)?(?:STO|SPK)\b.*)$/i);
+  const primary = split ? order.slice(0, split.index) : order;
+  const referenceNumber = secondary || split?.[1] || "";
+  const prefix = types => new RegExp(`^(?:NO\\.?\\s*)?(${types})(?=[\\s:.]|$)(?:\\s+NO\\.?)?\\s*[:.]?\\s*`, "i");
+  const primaryPrefix = prefix("PO|DO");
+  const referencePrefix = prefix("STO|SPK");
+  return {
+    orderNumber: primary.replace(primaryPrefix, "").replace(/^:\s*/, "").trim(),
+    reference: referenceNumber.replace(referencePrefix, "").replace(/^:\s*/, "").trim(),
+    orderNumberType: primary.match(primaryPrefix)?.[1].toUpperCase() || "DO",
+    referenceNumberType: referenceNumber.match(referencePrefix)?.[1].toUpperCase() || "SPK",
+  };
+}
 function clean(value, max = 100) {
   if (blank(value)) return "";
   if (typeof value !== "string" || value.length > max) throw new Error("Isian cetak tidak valid.");
@@ -69,6 +85,8 @@ function prepare(input, rows, header) {
   const extraLabel = clean(profile.extraLabel, 40);
   if (columns.includes("extra") && !extraLabel) throw new Error("Isi judul kolom tambahan.");
   const settings = { layout: profile.layout === "estate" ? "estate" : "standard", columns, receipt: list(profile.receipt, receiptFields), extraLabel, receiptLabel: clean(profile.receiptLabel, 40),
+    ...(["PO", "DO"].includes(profile.orderNumberType) && { orderNumberType: profile.orderNumberType }),
+    ...(["STO", "SPK"].includes(profile.referenceNumberType) && { referenceNumberType: profile.referenceNumberType }),
     rowSort: Object.hasOwn(rowSortOptions, profile.rowSort) ? profile.rowSort : "original" };
   const saved = { rows: {}, header: {} };
   for (const key of Object.keys(header)) {
@@ -122,4 +140,4 @@ function customTable(rows, profile) {
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }
-module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions };
+module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers };

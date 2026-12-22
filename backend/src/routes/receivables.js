@@ -1042,6 +1042,7 @@ async function printInvoice(req, res) {
       purpose: invoice.manualData?.title || (cargo ? `Ongkos angkut ${cargo}` : "Ongkos angkut"),
       from: from || "", to: to || "", extra: "",
     };
+    const numberFields = printOptions.documentNumbers(header.deliveryOrderNo, header.spkNo || header.reference);
     let profile, prepared;
     const customerKey = "customer:" + (invoice.customerId || invoice.order?.customerId || "name:" + invoice.customerName.trim().toLowerCase());
     const invoiceKey = "invoice:" + invoice.id;
@@ -1073,7 +1074,7 @@ async function printInvoice(req, res) {
         defaults, customerProfile, templates, hasCustomerProfile: Boolean(current || fallback),
         profile: saved?.profile ? printOptions.normalizeProfile(saved.profile) : customerProfile,
         values: saved?.values || { rows: {}, header: {} },
-        header, fields: printOptions.fields, receiptFields: printOptions.receiptFields,
+        header, numberFields, fields: printOptions.fields, receiptFields: printOptions.receiptFields,
         standard: printOptions.standard, estate: printOptions.estate, rowSortOptions: printOptions.rowSortOptions, rows: detailRows,
       });
     }
@@ -1085,12 +1086,12 @@ async function printInvoice(req, res) {
     const cover = invoiceReceiptHtml({
       number: invoice.manualData?.receipt, invoiceNumber: invoice.number,
       issuedAt: invoice.manualData?.receiptDate || invoice.issuedAt,
-      customer: invoice.customerName, ...header, profile,
+      customer: invoice.customerName, ...header, reference: header.spkNo || header.reference, profile,
       route: [header.from, header.to].filter(Boolean).join(" → "),
       amount: totalTagihan, status: invoice.status === "SENT" ? "Belum dibayar" : status,
     });
     const body = invoiceDetailSheet({
-      invoice: prepared ? { ...invoice, order: { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo } } : invoice,
+      invoice: prepared ? { ...invoice, order: { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo || header.reference } } : invoice,
       rows: prepared?.filled || detailRows, profile,
       description: prepared?.saved.header.description,
       subject: invoice.manualData?.title || (cargo ? `Tagihan Ongkos Angkut ${cargo}` : "Tagihan Ongkos Angkut"),

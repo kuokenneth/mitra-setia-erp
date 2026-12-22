@@ -65,7 +65,7 @@ test("standard invoice derives the same header while retaining its own table", (
   const loads = [{ cargo: "CAKRA PANDAWA AC", from: "Gudang", to: "Medan", sentPackages: 600 }];
   for (const profile of [undefined, defaults(customer, loads)]) {
     const html = invoiceDetailHtml({ invoice: customer, rows: loads, profile, total: 0 });
-    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang<\/p>\s*<p class="permata-route">Ke Medan.*DO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tanggal<\/th>/s);
+    assert.match(html, /Kepada Yth.*FERTILIZER.*Medan, 21 Desember 2026.*Perincian Ongkos Angkut CAKRA PANDAWA AC.*Dari Gudang<\/p>\s*<p class="permata-route">Ke Medan.*PO NO.*1507018028.*SPK NO.*SO2611000863.*Partai.*200\.000 KG.*<table.*<th>Tanggal<\/th>/s);
     assert.doesNotMatch(html, /Di tempat|permata-meta|Qty Terima Kebun|No. Slip Timbangan Kebun/);
   }
 });
@@ -107,4 +107,16 @@ test("editable recap date and custom column order carry through to PDF markup", 
     assert.match(html, /<th>No[.]<\/th><th>Tanggal<\/th><th>No[.] Polisi<\/th><th>Tanggal<\/th>/);
     assert.match(html, /10 Des 2026<\/td><td class="">BK 101<\/td><td class="">09 Des 2026/);
   }
+});
+
+test("document numbers are split and use the selected labels on receipt and recap", () => {
+  const source = { deliveryOrderNo: "DO : 8111310993, STO : 8116059367", spkNo: "STO 8116059367" };
+  const chosen = { ...profile, orderNumberType: "PO", referenceNumberType: "STO" };
+  const { settings } = prepare({ profile: chosen, values: {} }, rows, {});
+  const receipt = invoiceReceiptHtml({ ...source, reference: source.spkNo, profile: settings, issuedAt: invoice.issuedAt, amount: 10000 });
+  assert.match(receipt, /No[.] PO<\/dt><dd>8111310993<\/dd><\/div>\s*<div class="receipt-field"><dt>No[.] STO<\/dt><dd>8116059367<\/dd>/);
+  assert.equal(receipt.match(/8116059367/g).length, 2);
+  const recap = invoiceDetailHtml({ invoice: { ...invoice, order: source }, rows, profile: settings, total: 10000 });
+  assert.match(recap, /PO NO<\/dt><dd>8111310993<\/dd>.*STO NO<\/dt><dd>8116059367<\/dd>/s);
+  assert.equal(recap.match(/8116059367/g).length, 1);
 });

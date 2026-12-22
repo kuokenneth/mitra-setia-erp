@@ -127,7 +127,31 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
     draggedColumn.current = null;
     setDropColumn(null);
   }
-  const missingReferences = data ? ["deliveryOrderNo", "spkNo"].filter(key => !data.header[key]?.trim()) : [];
+  const orderNumberType = profile?.orderNumberType || data?.numberFields?.orderNumberType || "DO";
+  const referenceNumberType = profile?.referenceNumberType || data?.numberFields?.referenceNumberType || "SPK";
+
+  function numberInput(key, typeKey, type, choices, displayKey) {
+    const legacyReference = key === "spkNo" && !data.header.spkNo ? values.header.reference : undefined;
+    const value = values.header[key] ?? legacyReference ?? data.numberFields?.[displayKey] ?? data.header[key] ?? "";
+    return <div key={key} className="ic-document-field">
+      <label>Jenis nomor
+        <select aria-label={key === "deliveryOrderNo" ? "Jenis nomor PO atau DO" : "Jenis nomor STO atau SPK"}
+          value={type} onChange={e => setProfile({ ...profile, [typeKey]: e.target.value })}>
+          {choices.map(choice => <option key={choice} value={choice}>No. {choice}</option>)}
+        </select>
+      </label>
+      <label>No. {type}
+        <input value={value} maxLength={180} placeholder="Opsional"
+          onChange={e => setValues({ ...values, header: { ...values.header, [key]: e.target.value } })} />
+      </label>
+    </div>;
+  }
+  function numberFields() {
+    return <div className="ic-fields">
+      {numberInput("deliveryOrderNo", "orderNumberType", orderNumberType, ["PO", "DO"], "orderNumber")}
+      {numberInput("spkNo", "referenceNumberType", referenceNumberType, ["STO", "SPK"], "reference")}
+    </div>;
+  }
   function headerInput(key, multiline = false) {
     const Input = multiline ? "textarea" : "input";
     return <label key={key} className={key === "purpose" ? "ic-wide" : ""}>{labels[key]}
@@ -146,7 +170,13 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
     setBusy(true);
     setError("");
     try {
-      await openPrintDocument(path + "?format=pdf", null, { printData: { profile, values, remember } });
+      const header = { ...values.header };
+      if (!data.header.spkNo && header.spkNo == null) {
+        header.spkNo = header.reference ?? data.numberFields?.reference ?? "";
+      }
+      await openPrintDocument(path + "?format=pdf", null, {
+        printData: { profile: { ...profile, orderNumberType, referenceNumberType }, values: { ...values, header }, remember },
+      });
       onClose();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
@@ -182,15 +212,16 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           <h3>Rincian pembayaran</h3>
           <div className="ic-fields">
             {headerInput("purpose", true)}
-            {profile.receipt.includes("reference") && headerInput("reference")}
-            {headerInput("deliveryOrderNo")}
             <label>Judul tambahan<input placeholder="Mis. No. kontrak" maxLength={40} value={profile.receiptLabel} onChange={e => setProfile({ ...profile, receiptLabel: e.target.value })}/></label>
             {profile.receiptLabel && <label>{profile.receiptLabel}<input maxLength={180} value={values.header.extra || ""} onChange={e => setValues({ ...values, header: { ...values.header, extra: e.target.value } })}/></label>}
           </div>
+          <h3>Nomor dokumen</h3>
+          {numberFields()}
           <h3>Rute pengangkutan</h3>
           <div className="ic-fields">{headerInput("from", true)}{headerInput("to", true)}</div>
         </section> : <section>
-          {missingReferences.length > 0 && <div className="ic-fields">{missingReferences.map(key => headerInput(key))}</div>}
+          <h3>Nomor dokumen</h3>
+          {numberFields()}
           {!data.header.description?.trim() && <label className="ic-description">Keterangan di atas tabel
             <textarea rows={2} maxLength={180} value={values.header.description ?? data.header.description}
               placeholder="Otomatis mengikuti jenis barang" onChange={e => setValues({ ...values, header: { ...values.header, description: e.target.value } })}/>

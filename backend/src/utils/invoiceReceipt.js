@@ -1,4 +1,4 @@
-const { customTable } = require("./invoicePrintOptions");
+const { customTable, documentNumbers } = require("./invoicePrintOptions");
 const { esc, num, money, date } = require("./printDocument");
 const { terbilang } = require("./cashVoucher");
 
@@ -93,18 +93,21 @@ function fitReceiptCopies() {
 function invoiceReceiptHtml({ number, invoiceNumber, deliveryOrderNo, issuedAt, customer, purpose, route, reference, amount, status, profile, extra }) {
   const show = key => !profile || profile.receipt.includes(key);
   const field = (label, value) => `<div class="receipt-field"><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
+  const numbers = documentNumbers(deliveryOrderNo, reference);
+  const orderLabel = profile?.orderNumberType || numbers.orderNumberType;
+  const referenceLabel = profile?.referenceNumberType || numbers.referenceNumberType;
   const copy = label => `<div class="receipt-half"><section class="invoice-receipt" aria-label="${label}">
     <div class="receipt-heading">
       <div><div class="receipt-company">CV. Mitra Setia</div><small>${label}</small></div>
       <div class="receipt-reference"><h1>Kwitansi</h1><strong>No. ${esc(number || invoiceNumber)}</strong>${number && number !== invoiceNumber ? `<small>Invoice ${esc(invoiceNumber)}</small>` : ""}${show("status") ? `<small>${esc(status)}</small>` : ""}</div>
     </div>
     <dl class="receipt-fields">
-      ${show("deliveryOrderNo") ? field("No. DO", esc(deliveryOrderNo || "—")) : ""}
+      ${show("deliveryOrderNo") ? field(`No. ${orderLabel}`, esc(numbers.orderNumber || "—")) : ""}
+      ${show("reference") && numbers.reference ? field(`No. ${referenceLabel}`, esc(numbers.reference)) : ""}
       ${field("Telah Terima Dari", `<strong>${esc(customer)}</strong>`)}
       ${field("Uang Sejumlah", `<em>${esc(amount === 0 ? "Nol rupiah" : terbilang(amount))}</em>`)}
       ${field("Untuk Pembayaran", esc([purpose, show("route") && route].filter(Boolean).join(" · ")))}
       ${profile?.receiptLabel && extra ? field(profile.receiptLabel, esc(extra)) : ""}
-      ${show("reference") && reference ? field("Referensi", esc(reference)) : ""}
     </dl>
     <div class="receipt-footer">
       <div>
@@ -132,7 +135,11 @@ function detailHeading(invoice, rows, fallback) {
 
 const field = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value ?? "-")}</dd></div>`;
 
-function freightHeader({ invoice, rows, subject, description, from, to, billedKg }) {
+function freightHeader({ invoice, rows, subject, description, from, to, billedKg, profile }) {
+  const numbers = documentNumbers(
+    invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo,
+    invoice.order?.spkNo || invoice.manualData?.spkNo || invoice.manualData?.reference,
+  );
   const route = [from || [...new Set(rows.map(row => row.from).filter(Boolean))].join(", "), to || [...new Set(rows.map(row => row.to).filter(Boolean))].join(", ")];
   const cargo = [...new Set(rows.map(row => row.cargo).filter(Boolean))];
   const goods = description || cargo.join(", ");
@@ -152,8 +159,8 @@ function freightHeader({ invoice, rows, subject, description, from, to, billedKg
       ${route[0] ? `<p class="permata-route">Dari ${esc(route[0])}</p>` : ""}
       ${route[1] ? `<p class="permata-route">Ke ${esc(route[1])}</p>` : ""}
       <dl class="detail-summary permata-references">
-        ${field("DO NO", invoice.order?.deliveryOrderNo || invoice.manualData?.deliveryOrderNo)}
-        ${field("SPK NO", invoice.order?.spkNo || invoice.manualData?.spkNo)}
+        ${field(`${profile?.orderNumberType || numbers.orderNumberType} NO`, numbers.orderNumber)}
+        ${field(`${profile?.referenceNumberType || numbers.referenceNumberType} NO`, numbers.reference)}
         ${field("Partai", billedKg == null ? null : `${num(billedKg)} KG`)}
       </dl>
     </div>`;
@@ -191,7 +198,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   const rate = Number(rows[0]?.rate);
   const showCalculation = billedKg != null && rate > 0 && rows.every(row => row.unit?.toLowerCase() === "kg" && Number(row.rate) === rate) && Math.round(billedKg * rate) === subtotal;
   return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, from, to, billedKg })}
+    ${freightHeader({ invoice, rows, subject, description, from, to, billedKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid">
       <colgroup>${(showSacks ? [11,12,26,7,12,7,15,10] : [13,14,30,15,16,12]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
       <thead><tr><th>No. Polisi</th><th>Tanggal</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
@@ -242,7 +249,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     return shortDate.format(new Date(value)).replace(/ (\d{2})(\d{2})$/, "-$2").replace(" ", "-");
   };
   return `<section class="detail-letter" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, from, to, billedKg })}
+    ${freightHeader({ invoice, rows, subject, description, from, to, billedKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid permata-grid">
       <colgroup><col style="width:5%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:6%"><col style="width:8%"><col style="width:28%"><col style="width:6%"><col style="width:8%"></colgroup>
       <thead>
