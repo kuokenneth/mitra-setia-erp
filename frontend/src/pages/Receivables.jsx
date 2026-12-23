@@ -1,3 +1,4 @@
+import InvoiceHandoverDialog from "./InvoiceHandoverDialog";
 import InvoicePrintDialog from "./InvoicePrintDialog";
 import ReceivedSacks from "../components/ReceivedSacks";
 import LinkedArchiveDocuments from "../archive/LinkedArchiveDocuments";
@@ -253,34 +254,7 @@ export default function Receivables() {
     }
   }
 
-  const [handoverIds, setHandoverIds] = useState([]);
-  const [handoverBusy, setHandoverBusy] = useState(false);
-  const eligibleHandoverIds = new Set(data.invoices.filter(invoice => invoice.status !== "VOID" && invoice.total > 0).map(invoice => invoice.id));
-  const selectedHandoverIds = handoverIds.filter(id => eligibleHandoverIds.has(id));
-
-  function toggleHandoverInvoice(id) {
-    setHandoverIds(previous => {
-      const valid = previous.filter(key => eligibleHandoverIds.has(key));
-      if (valid.includes(id)) return valid.filter(key => key !== id);
-      return valid.length < 100 && eligibleHandoverIds.has(id) ? [...valid, id] : valid;
-    });
-  }
-
-  async function printInvoiceHandover() {
-    if (handoverBusy || !selectedHandoverIds.length) return;
-    setHandoverBusy(true);
-    setError("");
-    try {
-      await openPrintDocument("/receivables/invoice-handover/print", null, {
-        printData: { invoiceIds: selectedHandoverIds },
-      });
-    } catch (err) {
-      setError(err.message || "Gagal membuka tanda terima tagihan");
-    } finally {
-      setHandoverBusy(false);
-    }
-  }
-
+  const [handoverOpen, setHandoverOpen] = useState(false);
   const [printTarget, printInvoice] = useState(null);
 
   async function printReport() {
@@ -392,6 +366,7 @@ export default function Receivables() {
   const batchTotals = batchSelectedInvoices.reduce((totals, invoice) => { const input = batchPaymentForm.invoices[invoice.id] || {}; const gross = Number(input.amount || 0); const pph = batchPaymentPph(invoice); const claim = Number(input.claimAmount || 0); const admin = Number(input.adminFee || 0); return { gross: totals.gross + gross, pph: totals.pph + pph, claim: totals.claim + claim, admin: totals.admin + admin, cash: totals.cash + Math.max(0, gross - pph - claim - admin) }; }, { gross: 0, pph: 0, claim: 0, admin: 0, cash: 0 });
   const batchHasInvalidDeduction = batchSelectedInvoices.some(invoice => { const input = batchPaymentForm.invoices[invoice.id] || {}; const amount = Number(input.amount || 0); return amount <= 0 || amount > Number(invoice.balance || 0) || batchPaymentPph(invoice) + Number(input.claimAmount || 0) + Number(input.adminFee || 0) > amount; });
   return <div className="ar-page">
+    {handoverOpen && <InvoiceHandoverDialog invoices={data.invoices} onClose={() => setHandoverOpen(false)} />}
     {printTarget && <InvoicePrintDialog invoice={printTarget} onClose={() => printInvoice(null)}/>}
     <header className="ar-head"><div className="ar-head-copy"><span className="ar-eyebrow">Keuangan · piutang</span><h1>{employeeView ? "Piutang Karyawan" : "Piutang Pelanggan"}</h1><p>{employeeView ? "Daftar karyawan yang masih memiliki utang beserta saldo dan pembayarannya." : "Pantau invoice pelanggan, pembayaran, dan sisa tagihan."}</p></div><div className="ar-head-side">{!employeeView && <><span><small>Sumber siap ditagih</small><strong>{data.eligibleSources?.length || 0}</strong></span><button className="ar-primary ar-create-invoice ar-manual-button" onClick={openManualInvoice}><FiPlus/> Tagihan Tunggal</button><button className="ar-primary ar-create-invoice" onClick={openInvoice}><FiPlus/> Buat Draft Invoice</button></>}<button className="ar-primary ar-create-invoice ar-manual-button ar-employee-switch" onClick={() => setEmployeeView(value => !value)}><FiCreditCard/> {employeeView ? "Piutang Pelanggan" : "Piutang Karyawan"}</button></div></header>
     {!employeeView ? <>
@@ -414,33 +389,12 @@ export default function Receivables() {
       {!loading && !filteredEmployeeReceivables.length && <div className="ar-empty ar-employee-empty"><span><FiCreditCard/></span><h3>{employeeQuery ? "Karyawan tidak ditemukan" : "Belum ada piutang karyawan"}</h3><p>{employeeQuery ? "Coba gunakan nama atau email yang berbeda." : "Piutang akan muncul setelah pengeluaran berkategori Piutang Karyawan dibuat."}</p></div>}
     </section> :
     <section className="ar-panel">
-      <div className="ar-panel-heading"><div><span>Daftar invoice</span><h2>Tagihan & pembayaran</h2><p>{rows.length} invoice ditampilkan</p></div><div className="ar-panel-head-actions"><div className="ar-status-legend"><span><i className="draft"/>Draft</span><span><i className="sent"/>Belum Lunas</span><span><i className="paid"/>Lunas</span></div><div className="ar-report-controls"><input className="ar-report-period" aria-label="Periode laporan piutang" type="month" value={reportMonth} onChange={event => setReportMonth(event.target.value)}/><button type="button" disabled={exportBusy} onClick={exportReceivables}><FiDownload/> {exportBusy ? "Mengekspor…" : "Export Excel"}</button><button type="button" disabled={reportBusy} onClick={printMonthlyCashReceipts}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Penerimaan Kas"}</button><button type="button" disabled={reportBusy} onClick={printOutstandingReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Semua Belum Bayar"}</button><button type="button" disabled={reportBusy} onClick={printReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Cetak Periode"}</button></div></div></div>
+      <div className="ar-panel-heading"><div><span>Daftar invoice</span><h2>Tagihan & pembayaran</h2><p>{rows.length} invoice ditampilkan</p></div><div className="ar-panel-head-actions"><div className="ar-status-legend"><span><i className="draft"/>Draft</span><span><i className="sent"/>Belum Lunas</span><span><i className="paid"/>Lunas</span></div><div className="ar-report-controls"><input className="ar-report-period" aria-label="Periode laporan piutang" type="month" value={reportMonth} onChange={event => setReportMonth(event.target.value)}/><button type="button" disabled={exportBusy} onClick={exportReceivables}><FiDownload/> {exportBusy ? "Mengekspor…" : "Export Excel"}</button><button type="button" disabled={reportBusy} onClick={printMonthlyCashReceipts}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Penerimaan Kas"}</button><button type="button" disabled={reportBusy} onClick={printOutstandingReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Semua Belum Bayar"}</button><button type="button" disabled={reportBusy} onClick={printReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Cetak Periode"}</button><button type="button" onClick={() => setHandoverOpen(true)}><FiFileText aria-hidden="true" /> Tanda Terima</button></div></div></div>
       <div className="ar-tools"><input className="ar-search" value={query} onChange={e => { setQuery(e.target.value); setInvoicePage(1); }} placeholder="Cari nomor invoice, pesanan, atau pelanggan..."/><select className="ar-filter" value={filter} onChange={e => { setFilter(e.target.value); setInvoicePage(1); }}><option value="NOT_PAID">Selain Lunas</option><option value="ALL">Semua Status</option><option value="DRAFT">Draft</option><option value="SENT">Belum Lunas</option><option value="PARTIALLY_PAID">Dibayar Sebagian</option><option value="PAID">Lunas</option><option value="VOID">Dibatalkan</option></select><button className="ar-refresh" onClick={load} aria-label="Muat ulang"><FiRefreshCw className={loading ? "ar-spin" : ""}/></button></div>
-      <div className="ar-handover-toolbar">
-        <div>
-          <strong>Tanda terima tagihan</strong>
-          <span aria-live="polite">{selectedHandoverIds.length ? `${selectedHandoverIds.length} invoice dipilih` : "Centang invoice yang akan diserahkan"}</span>
-        </div>
-        <div className="ar-handover-actions">
-          {selectedHandoverIds.length > 0 && <button type="button" onClick={() => setHandoverIds([])} disabled={handoverBusy}>Hapus pilihan</button>}
-          <button type="button" className="ar-handover-print" onClick={printInvoiceHandover}
-            disabled={!selectedHandoverIds.length || handoverBusy}>
-            <FiPrinter aria-hidden="true" /> {handoverBusy ? "Menyiapkan PDF…" : "Cetak Tanda Terima"}
-          </button>
-        </div>
-      </div>
       <div className={`ar-table-wrap ${loading && !rows.length ? "initial-loading" : ""}`}>{loading && !rows.length && <LoadingState compact label="Memuat piutang" note="Menghitung invoice, pembayaran, dan sisa tagihan…" rows={3} />}<table className="ar-invoice-table"><colgroup><col className="invoice"/><col className="customer"/><col className="due"/><col className="money"/><col className="money"/><col className="money"/><col className="status"/><col className="actions"/></colgroup><thead><tr><th>Invoice</th><th>Pelanggan</th><th>Tanggal Kwitansi</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>
         {pagedInvoiceRows.map(invoice => <tr key={invoice.id} className="ar-clickable-row" tabIndex="0" role="button" aria-label={`Lihat rincian piutang ${invoice.number}`} onClick={() => openInvoiceView(invoice)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openInvoiceView(invoice); } }}>
           <td className="ar-invoice-cell" data-label="Kwitansi / Invoice">
-            <div className="ar-invoice-selection">
-              <label className="ar-handover-check" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-                <input type="checkbox" aria-label={`Pilih ${invoice.manualData?.receipt || invoice.number} untuk tanda terima`}
-                  checked={selectedHandoverIds.includes(invoice.id)}
-                  disabled={handoverBusy || !eligibleHandoverIds.has(invoice.id) || (selectedHandoverIds.length >= 100 && !selectedHandoverIds.includes(invoice.id))}
-                  onChange={() => toggleHandoverInvoice(invoice.id)} />
-              </label>
-              <small className="ar-issued-date">Tanggal tagihan: {tanggal(invoice.issuedAt)}</small>
-            </div>{invoice.manualData?.receipt && <strong className="ar-receipt-number"><small>Kwitansi</small>{invoice.manualData.receipt}</strong>}<button type="button" className={`ar-invoice-link ${invoice.manualData?.receipt ? "ar-invoice-link-secondary" : ""}`} onClick={event => { event.stopPropagation(); openInvoiceView(invoice); }}><b>{invoice.number}</b><FiEye aria-hidden="true"/></button><small>{invoice.sourceType?.startsWith("MANUAL_") ? `Tagihan Tunggal · ${invoice.sourceType.replace("MANUAL_FERTILIZER","Pupuk").replace("MANUAL_CANGKANG","Cangkang").replace("MANUAL_MATERIAL","Ambang / Material")}` : invoice.order?.orderNo || (invoice.materialInvoices?.length ? `${invoice.materialInvoices.length} Faktur Muatan` : invoice.singleTrip?.tripNo)}</small>{invoice.order?.shipment?.loss > 0 && <small className="ar-loss">Selisih {invoice.order.shipment.loss.toLocaleString("id-ID")} {invoice.order.shipment.unit || ""}</small>}</td>
+            <small className="ar-issued-date">Tanggal tagihan: {tanggal(invoice.issuedAt)}</small>{invoice.manualData?.receipt && <strong className="ar-receipt-number"><small>Kwitansi</small>{invoice.manualData.receipt}</strong>}<button type="button" className={`ar-invoice-link ${invoice.manualData?.receipt ? "ar-invoice-link-secondary" : ""}`} onClick={event => { event.stopPropagation(); openInvoiceView(invoice); }}><b>{invoice.number}</b><FiEye aria-hidden="true"/></button><small>{invoice.sourceType?.startsWith("MANUAL_") ? `Tagihan Tunggal · ${invoice.sourceType.replace("MANUAL_FERTILIZER","Pupuk").replace("MANUAL_CANGKANG","Cangkang").replace("MANUAL_MATERIAL","Ambang / Material")}` : invoice.order?.orderNo || (invoice.materialInvoices?.length ? `${invoice.materialInvoices.length} Faktur Muatan` : invoice.singleTrip?.tripNo)}</small>{invoice.order?.shipment?.loss > 0 && <small className="ar-loss">Selisih {invoice.order.shipment.loss.toLocaleString("id-ID")} {invoice.order.shipment.unit || ""}</small>}</td>
           <td className="ar-customer-cell" data-label="Pelanggan"><b>{invoice.customerName}</b><small>{invoiceRoute(invoice)}</small></td>
           <td data-label="Tanggal Kwitansi"><span className="ar-date-value">{tanggal(invoice.manualData?.receiptDate)}</span></td>
           <td className="ar-money-cell ar-total-cell" data-label="Total"><b>{rupiah(invoice.total)}</b>{Number(invoice.discount || 0) > 0 && <small>Setelah PPh 23: {rupiah(invoiceAfterPph23(invoice))}</small>}</td>

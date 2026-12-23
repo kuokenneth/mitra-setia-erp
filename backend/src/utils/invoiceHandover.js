@@ -26,16 +26,16 @@ function invoiceHandoverHtml(invoices) {
     </tr>`;
   }).join("");
   return `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><title>Tanda Terima Dokumen Tagihan</title>
+<html lang="id"><head><meta charset="utf-8"><title>Tanda Terima</title>
 <style>
   @page { size:A4; margin:14mm; }
   * { box-sizing:border-box; }
   body { margin:0; color:#1c2923; font:10pt/1.35 Arial,sans-serif; }
   header { margin-bottom:5mm; border-bottom:1pt solid #25553f; padding-bottom:3mm; break-inside:avoid; }
   .company { color:#25553f; font-size:11pt; font-weight:700; }
-  h1 { margin:1mm 0; font-size:18pt; letter-spacing:-.3pt; }
+  h1 { margin:1mm 0 2mm; text-transform:uppercase; font-size:18pt; letter-spacing:-.3pt; }
   p { margin:0; }
-  table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; }
+  table { width:calc(100% - 1mm); table-layout:fixed; border-collapse:separate; border-spacing:0; }
   th,td { padding:2mm; border-bottom:.65pt solid #8ca095; border-right:.65pt solid #8ca095; overflow-wrap:anywhere; text-align:left; }
   tr > :first-child { border-left:.65pt solid #8ca095; }
   thead th { background:#edf4ef; color:#234232; border-top:.65pt solid #8ca095; }
@@ -52,8 +52,8 @@ function invoiceHandoverHtml(invoices) {
 </style></head><body>
 <header>
   <div class="company">CV. Mitra Setia</div>
-  <h1>Tanda Terima Dokumen Tagihan</h1>
-  <p>Telah diterima dengan baik dokumen tagihan dan berita acara asli berikut.</p>
+  <h1>Tanda Terima</h1>
+  <p>Telah diterima dengan baik tagihan dan berita acara asli dari CV. Mitra Setia.</p>
 </header>
 <table aria-label="Daftar dokumen tagihan">
   <colgroup><col style="width:7%"><col style="width:29%"><col style="width:30%"><col style="width:13%"><col style="width:21%"></colgroup>
