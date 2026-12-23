@@ -964,7 +964,7 @@ router.patch("/:id/arrival-weight", authRequired, async (req, res) => {
   try {
     const result = await prisma.trip.updateMany({
       where: {
-        id: req.params.id, purpose: "SINGLE_TRIP", status: { in: ["ARRIVED", "COMPLETED"] },
+        id: req.params.id, purpose: "SINGLE_TRIP", status: "COMPLETED",
         qtyActual: null, OR: [{ cargoCategorySnap: null }, { cargoCategorySnap: { not: "MATERIAL" } }],
       },
       data: { qtyActual },
@@ -1302,6 +1302,9 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       return res.status(400).json({ error: "Jumlah sak tiba harus berupa bilangan bulat nonnegatif saat menyelesaikan trip" });
     }
     const submittedQtyActual = req.body?.qtyActual === "" || req.body?.qtyActual == null ? null : Number(req.body.qtyActual);
+    if (submittedQtyActual != null && nextStatus !== "COMPLETED") {
+      return res.status(400).json({ error: "Masukkan berat bongkar saat memilih Selesaikan Trip." });
+    }
     const forceComplete = req.body?.forceComplete === true;
 
     if (!nextStatus) return res.status(400).json({ error: "status is required" });
@@ -1336,18 +1339,18 @@ router.patch("/:id/status", authRequired, async (req, res) => {
       if (!writer && !driver) throw new Error("Forbidden");
 
       const isMaterialTrip = trip.cargoCategorySnap === "MATERIAL" || trip.order?.cargoCategory === "MATERIAL" || trip.orderAllocations.some(allocation => allocation.order?.cargoCategory === "MATERIAL");
-      const resolvesArrivalWeight = ["ARRIVED", "COMPLETED"].includes(nextStatus);
+      const resolvesArrivalWeight = nextStatus === "COMPLETED";
       const derivedMaterialKg = isMaterialTrip && resolvesArrivalWeight ? materialWeightKg(trip.materialInvoices) : null;
       const derivedMaterialQty = derivedMaterialKg == null ? null : String(trip.unitSnap || "TON").toUpperCase() === "KG" ? derivedMaterialKg : derivedMaterialKg / 1000;
       if (derivedMaterialQty != null && submittedQtyActual != null && Math.abs(derivedMaterialQty - submittedQtyActual) > 0.001) {
         throw new Error(`Berat tiba harus sama dengan total Faktur Muatan (${derivedMaterialQty} ${trip.unitSnap || "TON"})`);
       }
-      const needsArrivalWeight = trip.purpose === "DELIVERY" && ["ARRIVED", "COMPLETED"].includes(nextStatus) && derivedMaterialQty == null;
+      const needsArrivalWeight = trip.purpose === "DELIVERY" && resolvesArrivalWeight && derivedMaterialQty == null;
       const requiresSingleWeight = trip.purpose === "SINGLE_TRIP" && !isMaterialTrip && nextStatus === "COMPLETED";
       const overrideFallbackQty = ownerOverride && !requiresSingleWeight && Number(trip.qtyPlanned) > 0 ? Number(trip.qtyPlanned) : null;
-      const resolvedQtyActual = derivedMaterialQty ?? submittedQtyActual ?? trip.qtyActual ?? overrideFallbackQty;
+      const resolvedQtyActual = resolvesArrivalWeight ? (derivedMaterialQty ?? submittedQtyActual ?? trip.qtyActual ?? overrideFallbackQty) : null;
       if ((requiresSingleWeight || (!ownerOverride && needsArrivalWeight)) && (!Number.isFinite(resolvedQtyActual) || resolvedQtyActual <= 0)) {
-        throw new Error("Berat tiba wajib diisi sebelum trip tiba atau selesai");
+        throw new Error("Berat bongkar wajib diisi saat menyelesaikan trip");
       }
 
       if (driver) {
@@ -1448,7 +1451,7 @@ router.patch("/:id/status", authRequired, async (req, res) => {
           data: { destinationCompletedAt: ts },
         });
       }
-      if (["ARRIVED", "COMPLETED"].includes(nextStatus)) {
+      if (nextStatus === "COMPLETED") {
         if (ownerOverride) {
           await tx.materialInvoice.updateMany({
             where: { tripId: trip.id, destinationArrivedAt: null, destinationCompletedAt: null },

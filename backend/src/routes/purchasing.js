@@ -1173,12 +1173,18 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
     const operational = po.request?.purpose === "OPERATIONAL";
     const isDirectServiceRequest = Boolean(po.request?.directUse || po.request?.purpose === "MAINTENANCE_STOCK_REQUEST");
     if (isDirectServiceRequest && po.request?.maintenance?.status !== "OPEN") throw new Error("Servis tujuan sudah tidak terbuka; barang tidak dapat langsung dipakai ke mobil");
-    const directMaintenance = isDirectServiceRequest ? po.request.maintenance : null;
-    const directTruckId = directMaintenance?.truckId || (po.request?.purpose === "TRUCK" ? po.request.truckId : null);
+    const requestMaintenance = isDirectServiceRequest ? po.request.maintenance : null;
+    const directTruckId = requestMaintenance?.truckId || (po.request?.purpose === "TRUCK" ? po.request.truckId : null);
     const orderTruck = directTruckId ? await tx.truck.findUnique({ where: { id: directTruckId }, select: { id: true, plateNumber: true } }) : null;
     if (po.request?.purpose === "TRUCK" && !orderTruck) throw new Error("Truk tujuan pembelian tidak ditemukan");
     const truckIds = bossPurchase ? [...new Set(items.map(row => row.truckId).filter(Boolean))] : [];
-    const trucks = truckIds.length ? await tx.truck.findMany({ where: { id: { in: truckIds } }, select: { id: true, plateNumber: true } }) : [];
+    const trucks = truckIds.length ? await tx.truck.findMany({
+      where: { id: { in: truckIds } },
+      select: {
+        id: true, plateNumber: true,
+        maintenances: { where: { status: "OPEN" }, select: { id: true, title: true }, take: 2 },
+      },
+    }) : [];
     let expenseSubtotal = 0;
     if (!locationId || !items.length) throw new Error("Lokasi dan item penerimaan wajib diisi");
     const invoiceAmount = supplierInvoiceAmount === "" || supplierInvoiceAmount == null ? null : Number(supplierInvoiceAmount);
@@ -1190,6 +1196,10 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
     for (const row of items) {
       const directTruck = bossPurchase ? trucks.find(t => t.id === row.truckId) : orderTruck;
       if (bossPurchase && row.truckId && directTruck?.plateNumber !== row.plateNumber) throw new Error("Truk tujuan berubah atau tidak ditemukan");
+      // One receipt can supply several trucks. Link the existing issue per line.
+      const jobs = directTruck?.maintenances || [];
+      if (jobs.length > 1) throw new Error(`Ada beberapa servis terbuka untuk ${directTruck.plateNumber}. Periksa servis sebelum menyetujui.`);
+      const directMaintenance = bossPurchase ? jobs[0] : requestMaintenance;
       const directToTruck = Boolean(directTruck);
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);
@@ -1225,7 +1235,7 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
       }
       const batch = await tx.inventoryBatch.create({ data: { itemId: poi.itemId, locationId, goodsReceiptId: rec.id, goodsReceiptItemId: receiptItem.id, purchaseOrderItemId: poi.id, receivedQty: qty, remainingQty: qty, unitPrice: poi.unitPrice, receivedAt: rec.receivedAt } });
       await tx.inventoryStock.upsert({ where: { itemId_locationId: { itemId: poi.itemId, locationId } }, create: { itemId: poi.itemId, locationId, qty }, update: { qty: { increment: qty } } });
-      await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: stockCost, toLocationId: locationId, maintenanceId: directMaintenance?.id || null, createdById: userId, note: `${directMaintenance ? `Penerimaan untuk servis ${directMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
+      await tx.stockMovement.create({ data: { type: "IN", itemId: poi.itemId, qty, unitPrice: poi.unitPrice, totalCost: stockCost, toLocationId: locationId, maintenanceId: requestMaintenance?.id || null, createdById: userId, note: `${requestMaintenance ? `Penerimaan untuk servis ${requestMaintenance.title}` : directTruck ? `Penerimaan untuk ${directTruck.plateNumber}` : "Penerimaan"} · ${po.number}` } });
       if (poi.item.isSerialized) {
         const units = poi.tireRetreadId
           ? [{ retreadUnitId: poi.tireRetread.stockUnitId }]

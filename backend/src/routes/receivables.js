@@ -1,4 +1,5 @@
 const printOptions = require("../utils/invoicePrintOptions");
+const { invoiceHandoverHtml } = require("../utils/invoiceHandover");
 const { renderPdf } = require("../utils/renderPdf");
 const { allocationActual } = require("../utils/orderProgress");
 const { summarizeEmployeeReceivables } = require("../utils/employeeReceivables");
@@ -938,6 +939,35 @@ router.patch("/invoices/:id/draft", async (req, res) => {
     });
     res.json({ ok: true, invoice: summarize(saved) });
   } catch (error) { res.status(400).json({ error: error.message || "Gagal menyimpan harga invoice" }); }
+});
+
+router.post("/invoice-handover/print", async (req, res) => {
+  const ids = req.body?.invoiceIds;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 ||
+      ids.some(id => typeof id !== "string" || !id.trim() || id.length > 80)) {
+    return res.status(400).json({ error: "Pilih 1 sampai 100 invoice untuk dicetak." });
+  }
+  try {
+    const uniqueIds = [...new Set(ids)];
+    const invoices = await prisma.invoice.findMany({
+      where: { id: { in: uniqueIds }, status: { not: "VOID" }, total: { gt: 0 } },
+      select: {
+        id: true, number: true, customerName: true, sourceType: true, total: true, manualData: true,
+        order: { select: { cargoCategory: true } },
+        singleTrip: { select: { cargoCategorySnap: true } },
+        singleTripLines: { select: { trip: { select: { cargoCategorySnap: true } } } },
+      },
+    });
+    const byId = new Map(invoices.map(invoice => [invoice.id, invoice]));
+    if (byId.size !== uniqueIds.length) {
+      return res.status(400).json({ error: "Ada invoice yang dibatalkan, tidak ditemukan, atau nominalnya belum diisi. Periksa pilihan invoice." });
+    }
+    const pdf = await renderPdf(invoiceHandoverHtml(uniqueIds.map(id => byId.get(id))));
+    res.set("Cache-Control", "no-store").type("application/pdf").send(pdf);
+  } catch (error) {
+    console.error("Gagal membuat tanda terima tagihan", error.message);
+    res.status(500).json({ error: "Gagal membuat PDF tanda terima. Silakan coba lagi." });
+  }
 });
 
 router.get("/invoices/:id/print", printInvoice);

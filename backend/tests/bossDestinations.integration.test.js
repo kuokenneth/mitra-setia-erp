@@ -33,6 +33,8 @@ test("Boss approval splits repeated SKUs, serialized goods and services across d
   const submit = rows => call("/boss-purchases",{...fields,items:rows});
   assert.ok((await submit([{...goods,truckId:"missing"}])).error);
   assert.ok((await submit([{...items[3],serials:[]}])).error);
+  const job = await db.truckMaintenance.create({data:{truckId:trucks[1].id, number:name, title:"Servis aktif"}});
+  await db.truckMaintenance.create({data:{truckId:trucks[0].id, number:name+"old", title:"Servis lama",status:"DONE"}});
   const result = await submit(items);
   assert.ok(result.entry,result.error);
   assert.equal(await db.inventoryStock.count({where:{itemId}}),0);
@@ -40,6 +42,10 @@ test("Boss approval splits repeated SKUs, serialized goods and services across d
   const approved = await approve();
   assert.ok(approved.receipt,approved.error);
   assert.ok((await approve()).error);
+  const issues = await db.stockMovement.findMany({where:{type:"OUT", toTruckId:{in:trucks.map(t=>t.id)}}});
+  assert.equal(issues.length,3);
+  for (const row of issues) assert.equal(row.maintenanceId, row.toTruckId === trucks[1].id ? job.id : null);
+  assert.equal(await db.truckSparePartAssignment.count({where:{maintenanceId:job.id,truckId:trucks[1].id}}),1);
   const receiptId = approved.receipt.id;
   const lines = await db.goodsReceiptItem.findMany({where:{receiptId},include:{purchaseOrderItem:true}});
   assert.equal(lines.length,6);
