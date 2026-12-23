@@ -249,3 +249,38 @@
 .ar-trip-weights span:first-child { color:#526580; font-weight:500 }
 .ar-selected-weight { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:12px 14px; font-size:12px; background:#edf8f2; color:#18563c }
 @media(max-width:600px){ .ar-trip-weights { text-align:left } }
+
+.ar-handover-toolbar {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px 18px;
+  margin:0 18px 12px;
+  padding:10px 12px;
+  border:1px solid #d5e4dd;
+  border-radius:10px;
+  background:#f3f8f5;
+  color:#1f4434;
+}
+.ar-handover-toolbar strong,.ar-handover-toolbar span { display:block }
+.ar-handover-toolbar span { margin-top:2px; color:#52665c; font-size:12px }
+.ar-handover-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.ar-handover-actions button {
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  min-height:36px;
+  padding:0 12px;
+  border:1px solid #c8dbd1;
+  border-radius:8px;
+  background:#fff;
+  color:#285340;
+  font-weight:700;
+}
+.ar-handover-actions .ar-handover-print { border-color:#08764d; background:#08764d; color:#fff }
+.ar-handover-actions button:disabled { opacity:.55; cursor:default }
+.ar-invoice-selection { display:flex; align-items:center; gap:6px }
+.ar-invoice-selection .ar-issued-date { margin:0 }
+.ar-handover-check { display:inline-grid; place-items:center; flex:0 0 26px; height:26px; cursor:pointer }
+.ar-handover-check input { width:16px; height:16px; margin:0; accent-color:#08764d; cursor:inherit }

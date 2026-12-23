@@ -443,7 +443,7 @@ export default function TripDetail() {
   const plannedWeight = trip?.purpose === "SINGLE_TRIP" && trip?.cargoCategorySnap === "MATERIAL" ? null : trip?.qtyPlanned == null ? null : Number(trip.qtyPlanned);
   const materialKg = (trip?.cargoCategorySnap === "MATERIAL" || order?.cargoCategory === "MATERIAL") ? materialWeightKg(trip?.materialInvoices) : null;
   const materialWeight = materialKg == null ? null : String(trip?.unitSnap || "TON").toUpperCase() === "KG" ? materialKg : materialKg / 1000;
-  const arrivalWeight = materialWeight ?? (trip?.qtyActual == null ? null : Number(trip.qtyActual));
+  const arrivalWeight = currentStatus === "ARRIVED" ? null : materialWeight ?? (trip?.qtyActual == null ? null : Number(trip.qtyActual));
   const cargoDifference = plannedWeight == null || arrivalWeight == null ? null : Math.max(0, plannedWeight - arrivalWeight);
   const weightUnit = trip?.unitSnap || order?.unit || "TON";
   const loadingProofs = (trip?.arrivalProofs || []).filter((proof) => proof.proofType === "LOADING");
@@ -518,7 +518,7 @@ export default function TripDetail() {
 
   function setStatus(next, forceComplete = false) {
     const completing = next === "COMPLETED";
-    const needsWeight = (trip.purpose === "DELIVERY" && materialWeight == null && (next === "ARRIVED" || completing))
+    const needsWeight = (trip.purpose === "DELIVERY" && materialWeight == null && completing)
       || (trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap !== "MATERIAL" && completing);
     if (needsWeight || completing) {
       setSaveErr("");
@@ -915,7 +915,7 @@ export default function TripDetail() {
               <InfoRow label="Status" icon={FiFlag} value={<span style={tripBadgeStyle(trip.status)}>{String(trip.status).replaceAll("_", " ")}</span>} />
               {trip.purpose !== "EMPTY_RETURN" && <InfoRow label="Tahap aktif" icon={FiActivity} value={DELIVERY_PHASE_LABELS[currentPhase] || "Direncanakan"} />}
               {trip.purpose === "SINGLE_TRIP" ? <><InfoRow label="Customer tagihan" icon={FiUser} value={trip.billingCustomerName || "Belum dicatat"} /><InfoRow label="Jenis muatan" icon={FiPackage} value={{ FERTILIZER: "Pupuk", CANGKANG: "Cangkang", AMBANG: "Ambang / Material", MATERIAL: "Ambang / Material" }[trip.cargoCategorySnap] || trip.cargoCategorySnap || "-"} /><InfoRow label="Nama muatan" icon={FiPackage} value={trip.cargoNameSnap || trip.operationalReason || "-"} /><InfoRow label="Jumlah rencana" icon={FiPackage} value={plannedWeight == null ? "Diisi setelah proses muat" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /><InfoRow label="Jumlah aktual" icon={FiCheckCircle} value={arrivalWeight == null ? (
-                  ["ARRIVED", "COMPLETED"].includes(currentStatus) ? (
+                  currentStatus === "ARRIVED" ? "Diisi saat Selesaikan Trip" : currentStatus === "COMPLETED" ? (
                     canWrite && trip.cargoCategorySnap !== "MATERIAL" ?
                       <button type="button" style={btnGhost} disabled={saving} onClick={() => {
                         setSaveErr("");
@@ -925,7 +925,7 @@ export default function TripDetail() {
                 ) : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /></> : <>
                 <InfoRow label="Muatan rencana" icon={FiPackage} value={plannedWeight == null ? "Belum diisi" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 {usesSacks() && trip.receivedSackCount != null && <InfoRow label="Jumlah sak tiba" icon={FiPackage} value={`${trip.receivedSackCount.toLocaleString("id-ID")} sak`} />}
-                <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? "Belum dicatat" : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
+                <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? (currentStatus === "ARRIVED" ? "Diisi saat Selesaikan Trip" : "Belum dicatat") : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 <InfoRow label="Selisih muatan" icon={FiActivity} value={cargoDifference == null ? "Menunggu berat tiba" : <span style={{ color: cargoDifference > 0 ? "#B45309" : "#107948", fontWeight: 700 }}>{cargoDifference.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{cargoDifference > 0 ? " · kehilangan tercatat" : " · sesuai"}</span>} />
               </>}
               <InfoRow label="Direncanakan" icon={FiClock} value={fmtDateTime(trip.plannedDepartAt)} />

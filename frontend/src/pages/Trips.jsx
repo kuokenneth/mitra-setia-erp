@@ -72,7 +72,7 @@ const CONTROL_STAGES = [{
 }, {
   key: "AT_DESTINATION",
   label: "Tunggu bukti timbangan",
-  note: "Kedatangan terkunci sampai berat dimasukkan",
+  note: "Isi berat bongkar saat memilih Selesaikan Trip",
   icon: FiMapPin
 }];
 const ACTION_OPTIONS = [{
@@ -566,7 +566,7 @@ export default function Trips({ shellOnly = false }) {
     {error && <div className="trips-v3-error">{error}</div>}
     <section className={`trips-v3-board ${viewTab !== "LIST" ? "trip-view-hidden" : ""}`}><header><div><span>Daftar operasional</span><h2>Trip Aktif & Riwayat</h2></div><b>{items.length} ditampilkan</b></header><div className="trips-v3-columns" aria-hidden="true"><span>Trip & Customer</span><span>Armada & Pengemudi</span><span>Rute & Jadwal</span><span>Muatan</span><span>Dokumen</span></div><div className="trips-v3-list">{!loading && items.map(trip => {
           const planned = trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap === "MATERIAL" ? null : trip.qtyPlanned == null ? null : Number(trip.qtyPlanned);
-          const actual = trip.qtyActual == null ? null : Number(trip.qtyActual);
+          const actual = trip.status === "ARRIVED" || trip.qtyActual == null ? null : Number(trip.qtyActual);
           const loss = planned == null || actual == null ? null : Math.max(0, planned - actual);
           const primaryNumber = trip.order ? trip.order.deliveryOrderNo || trip.dispatchLetter?.number || "DO belum tersedia" : trip.purpose === "EMPTY_RETURN" ? "Kembali Kosong" : trip.purpose === "SINGLE_TRIP" ? trip.tripNo || "Trip tanpa pesanan" : "Tanpa Order";
           return <article key={trip.id} onClick={() => nav(`/trips/${trip.id}`)}><div className="trips-v3-id"><span style={statusColor[trip.status]}>{statusLabel[trip.status] || trip.status}</span><h3>{primaryNumber}</h3>{trip.order ? <p className="trips-v3-order-ref"><b>Trip ke-{trip.orderTripNumber || 1}</b><i>·</i>{trip.order.orderNo}</p> : null}<em className="trips-v3-customer">{trip.order?.customerName || "Operasional internal"}</em></div><div className="trips-v3-assignment"><FiTruck /><div><small>Armada & pengemudi</small><strong>{trip.truck?.plateNumber || trip.plateNumberSnap || "—"}</strong><span>{trip.driverUser?.name || trip.driverNameSnap || "Tanpa pengemudi"}</span></div></div><div className="trips-v3-route"><FiMapPin /><div><small>Rute</small><strong>{trip.order?.fromText || trip.fromText || "—"} <i>→</i> {trip.order?.toText || trip.toText || "—"}</strong><span><FiCalendar /> {dateTime(trip.plannedDepartAt || trip.createdAt)}</span></div></div><div className="trips-v3-load"><FiPackage /><div><small>Muatan</small><strong>{trip.purpose === "SINGLE_TRIP" ? cargoCategoryLabel(trip.cargoCategorySnap) : (trip.order?.cargoName || trip.cargoNameSnap || "Muatan")}</strong><span>{trip.purpose === "SINGLE_TRIP" && trip.cargoCategorySnap === "MATERIAL" ? "—" : actual == null ? `Rencana ${planned == null ? "—" : qtyText(planned)} ${trip.unitSnap || ""}` : `${qtyText(actual)} ${trip.unitSnap || ""} tiba${planned == null ? "" : ` dari ${qtyText(planned)} ${trip.unitSnap || ""}`}`}</span>{loss > 0 && <em>Selisih {qtyText(loss)} {trip.unitSnap || ""}</em>}</div></div><div className="trips-v3-docs"><span><b>{trip._count?.arrivalProofs || 0}</b> bukti</span><span><b>{trip._count?.expenses || 0}</b> biaya</span><FiChevronRight /></div></article>;

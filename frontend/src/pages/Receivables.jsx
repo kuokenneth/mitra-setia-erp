@@ -253,6 +253,34 @@ export default function Receivables() {
     }
   }
 
+  const [handoverIds, setHandoverIds] = useState([]);
+  const [handoverBusy, setHandoverBusy] = useState(false);
+  const eligibleHandoverIds = new Set(data.invoices.filter(invoice => invoice.status !== "VOID" && invoice.total > 0).map(invoice => invoice.id));
+  const selectedHandoverIds = handoverIds.filter(id => eligibleHandoverIds.has(id));
+
+  function toggleHandoverInvoice(id) {
+    setHandoverIds(previous => {
+      const valid = previous.filter(key => eligibleHandoverIds.has(key));
+      if (valid.includes(id)) return valid.filter(key => key !== id);
+      return valid.length < 100 && eligibleHandoverIds.has(id) ? [...valid, id] : valid;
+    });
+  }
+
+  async function printInvoiceHandover() {
+    if (handoverBusy || !selectedHandoverIds.length) return;
+    setHandoverBusy(true);
+    setError("");
+    try {
+      await openPrintDocument("/receivables/invoice-handover/print", null, {
+        printData: { invoiceIds: selectedHandoverIds },
+      });
+    } catch (err) {
+      setError(err.message || "Gagal membuka tanda terima tagihan");
+    } finally {
+      setHandoverBusy(false);
+    }
+  }
+
   const [printTarget, printInvoice] = useState(null);
 
   async function printReport() {
@@ -388,9 +416,31 @@ export default function Receivables() {
     <section className="ar-panel">
       <div className="ar-panel-heading"><div><span>Daftar invoice</span><h2>Tagihan & pembayaran</h2><p>{rows.length} invoice ditampilkan</p></div><div className="ar-panel-head-actions"><div className="ar-status-legend"><span><i className="draft"/>Draft</span><span><i className="sent"/>Belum Lunas</span><span><i className="paid"/>Lunas</span></div><div className="ar-report-controls"><input className="ar-report-period" aria-label="Periode laporan piutang" type="month" value={reportMonth} onChange={event => setReportMonth(event.target.value)}/><button type="button" disabled={exportBusy} onClick={exportReceivables}><FiDownload/> {exportBusy ? "Mengekspor…" : "Export Excel"}</button><button type="button" disabled={reportBusy} onClick={printMonthlyCashReceipts}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Penerimaan Kas"}</button><button type="button" disabled={reportBusy} onClick={printOutstandingReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Semua Belum Bayar"}</button><button type="button" disabled={reportBusy} onClick={printReport}><FiPrinter/> {reportBusy ? "Menyiapkan…" : "Cetak Periode"}</button></div></div></div>
       <div className="ar-tools"><input className="ar-search" value={query} onChange={e => { setQuery(e.target.value); setInvoicePage(1); }} placeholder="Cari nomor invoice, pesanan, atau pelanggan..."/><select className="ar-filter" value={filter} onChange={e => { setFilter(e.target.value); setInvoicePage(1); }}><option value="NOT_PAID">Selain Lunas</option><option value="ALL">Semua Status</option><option value="DRAFT">Draft</option><option value="SENT">Belum Lunas</option><option value="PARTIALLY_PAID">Dibayar Sebagian</option><option value="PAID">Lunas</option><option value="VOID">Dibatalkan</option></select><button className="ar-refresh" onClick={load} aria-label="Muat ulang"><FiRefreshCw className={loading ? "ar-spin" : ""}/></button></div>
+      <div className="ar-handover-toolbar">
+        <div>
+          <strong>Tanda terima tagihan</strong>
+          <span aria-live="polite">{selectedHandoverIds.length ? `${selectedHandoverIds.length} invoice dipilih` : "Centang invoice yang akan diserahkan"}</span>
+        </div>
+        <div className="ar-handover-actions">
+          {selectedHandoverIds.length > 0 && <button type="button" onClick={() => setHandoverIds([])} disabled={handoverBusy}>Hapus pilihan</button>}
+          <button type="button" className="ar-handover-print" onClick={printInvoiceHandover}
+            disabled={!selectedHandoverIds.length || handoverBusy}>
+            <FiPrinter aria-hidden="true" /> {handoverBusy ? "Menyiapkan PDF…" : "Cetak Tanda Terima"}
+          </button>
+        </div>
+      </div>
       <div className={`ar-table-wrap ${loading && !rows.length ? "initial-loading" : ""}`}>{loading && !rows.length && <LoadingState compact label="Memuat piutang" note="Menghitung invoice, pembayaran, dan sisa tagihan…" rows={3} />}<table className="ar-invoice-table"><colgroup><col className="invoice"/><col className="customer"/><col className="due"/><col className="money"/><col className="money"/><col className="money"/><col className="status"/><col className="actions"/></colgroup><thead><tr><th>Invoice</th><th>Pelanggan</th><th>Tanggal Kwitansi</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>
         {pagedInvoiceRows.map(invoice => <tr key={invoice.id} className="ar-clickable-row" tabIndex="0" role="button" aria-label={`Lihat rincian piutang ${invoice.number}`} onClick={() => openInvoiceView(invoice)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openInvoiceView(invoice); } }}>
-          <td className="ar-invoice-cell" data-label="Kwitansi / Invoice"><small className="ar-issued-date">Tanggal tagihan: {tanggal(invoice.issuedAt)}</small>{invoice.manualData?.receipt && <strong className="ar-receipt-number"><small>Kwitansi</small>{invoice.manualData.receipt}</strong>}<button type="button" className={`ar-invoice-link ${invoice.manualData?.receipt ? "ar-invoice-link-secondary" : ""}`} onClick={event => { event.stopPropagation(); openInvoiceView(invoice); }}><b>{invoice.number}</b><FiEye aria-hidden="true"/></button><small>{invoice.sourceType?.startsWith("MANUAL_") ? `Tagihan Tunggal · ${invoice.sourceType.replace("MANUAL_FERTILIZER","Pupuk").replace("MANUAL_CANGKANG","Cangkang").replace("MANUAL_MATERIAL","Ambang / Material")}` : invoice.order?.orderNo || (invoice.materialInvoices?.length ? `${invoice.materialInvoices.length} Faktur Muatan` : invoice.singleTrip?.tripNo)}</small>{invoice.order?.shipment?.loss > 0 && <small className="ar-loss">Selisih {invoice.order.shipment.loss.toLocaleString("id-ID")} {invoice.order.shipment.unit || ""}</small>}</td>
+          <td className="ar-invoice-cell" data-label="Kwitansi / Invoice">
+            <div className="ar-invoice-selection">
+              <label className="ar-handover-check" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+                <input type="checkbox" aria-label={`Pilih ${invoice.manualData?.receipt || invoice.number} untuk tanda terima`}
+                  checked={selectedHandoverIds.includes(invoice.id)}
+                  disabled={handoverBusy || !eligibleHandoverIds.has(invoice.id) || (selectedHandoverIds.length >= 100 && !selectedHandoverIds.includes(invoice.id))}
+                  onChange={() => toggleHandoverInvoice(invoice.id)} />
+              </label>
+              <small className="ar-issued-date">Tanggal tagihan: {tanggal(invoice.issuedAt)}</small>
+            </div>{invoice.manualData?.receipt && <strong className="ar-receipt-number"><small>Kwitansi</small>{invoice.manualData.receipt}</strong>}<button type="button" className={`ar-invoice-link ${invoice.manualData?.receipt ? "ar-invoice-link-secondary" : ""}`} onClick={event => { event.stopPropagation(); openInvoiceView(invoice); }}><b>{invoice.number}</b><FiEye aria-hidden="true"/></button><small>{invoice.sourceType?.startsWith("MANUAL_") ? `Tagihan Tunggal · ${invoice.sourceType.replace("MANUAL_FERTILIZER","Pupuk").replace("MANUAL_CANGKANG","Cangkang").replace("MANUAL_MATERIAL","Ambang / Material")}` : invoice.order?.orderNo || (invoice.materialInvoices?.length ? `${invoice.materialInvoices.length} Faktur Muatan` : invoice.singleTrip?.tripNo)}</small>{invoice.order?.shipment?.loss > 0 && <small className="ar-loss">Selisih {invoice.order.shipment.loss.toLocaleString("id-ID")} {invoice.order.shipment.unit || ""}</small>}</td>
           <td className="ar-customer-cell" data-label="Pelanggan"><b>{invoice.customerName}</b><small>{invoiceRoute(invoice)}</small></td>
           <td data-label="Tanggal Kwitansi"><span className="ar-date-value">{tanggal(invoice.manualData?.receiptDate)}</span></td>
           <td className="ar-money-cell ar-total-cell" data-label="Total"><b>{rupiah(invoice.total)}</b>{Number(invoice.discount || 0) > 0 && <small>Setelah PPh 23: {rupiah(invoiceAfterPph23(invoice))}</small>}</td>
@@ -539,7 +589,7 @@ export default function Receivables() {
       <div className="ar-form ar-invoice-form">
         <section className="ar-form-section"><div className="ar-section-title"><span>1</span><div><strong>Sumber tagihan</strong><small>Sumber sudah dikunci pada Draft ini.</small></div></div>
           {selected.materialInvoices?.length ? <><div className="ar-material-list">{selected.materialInvoices.flatMap(invoice => (invoice.lines || []).map(line => <div className="ar-material-rate ar-detail-rate" key={line.id}><span><b>{line.itemName}</b><small>{line.qty} {line.unit} · {invoice.number} · {invoice.trip?.truck?.plateNumber || "-"}{line.grnNumber && ` · GRN ${line.grnNumber}`}</small></span><input required min="1" type="number" value={pricingForm.materialLineRates[line.id] ?? ""} onChange={e => setPricingForm(form => ({ ...form, materialLineRates: { ...form.materialLineRates, [line.id]: e.target.value } }))} placeholder={`Harga per ${line.unit}`}/></div>))}</div><div className="ar-material-evidence"><header><strong>Bukti penerimaan material</strong><small>{materialEvidence(selected.materialInvoices).length} bukti sumber alokasi FIFO</small></header><div>{materialEvidence(selected.materialInvoices).map(receipt => <article key={receipt.id}><span><b>{receipt.number}</b><small>{receipt.itemName} · {Number(receipt.qtyReceived).toLocaleString("id-ID")} {receipt.unit}</small><small>{receipt.location?.name || "Tanpa lokasi"} · {tanggal(receipt.receivedAt)}</small></span><button type="button" onClick={()=>openProtectedFile(receipt.proofUrl).catch(error=>setError(error.message))}>Lihat bukti</button></article>)}</div></div></> : selected.singleTripLines?.length ? <><div className="ar-order-summary"><span><small>Trip terpilih</small><strong>{selected.singleTripLines.length} trip · kirim {selected.singleTripLines.reduce((sum,line)=>sum+Number(line.plannedWeightKg ?? line.actualWeightKg ?? 0),0).toLocaleString("id-ID")} kg</strong><small>Diterima {selected.singleTripLines.reduce((sum,line)=>sum+Number(line.actualWeightKg||0),0).toLocaleString("id-ID")} kg</small></span><span><small>Berat ditagih</small><strong>{selected.singleTripLines.reduce((sum,line)=>sum+Number(line.billableWeightKg ?? line.actualWeightKg ?? 0),0).toLocaleString("id-ID")} kg</strong><small>Toleransi {Number(selected.tolerancePercent || 0).toLocaleString("id-ID")} %</small></span></div><label>Harga per kg<input required min="1" type="number" value={pricingForm.ratePerKg} onChange={e=>setPricingForm({...pricingForm,ratePerKg:e.target.value})}/></label></> : <><div className="ar-order-summary"><span><small>Pesanan</small><strong>{selected.order?.orderNo || "Pesanan reguler"}</strong><small>Kirim {Number(selected.plannedQuantity || 0).toLocaleString("id-ID")} kg · diterima {Number(selected.deliveredQuantity || 0).toLocaleString("id-ID")} kg</small></span><span><small>Berat ditagih</small><strong>{Number(selected.billableQuantity || 0).toLocaleString("id-ID")} kg</strong><small>Toleransi {Number(selected.tolerancePercent || 0).toLocaleString("id-ID")} %</small></span></div><label>Harga per kg<input required min="1" type="number" value={pricingForm.ratePerKg} onChange={e=>setPricingForm({...pricingForm,ratePerKg:e.target.value})}/></label></>}
-          {selected.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG" ? <small>Ongkos cangkang dihitung dari timbangan yang lebih kecil antara muat dan bongkar per trip × harga per kg.</small> : !selected.materialInvoices?.length && <label>Toleransi susut customer (%)<input required min="0" max="100" step="0.01" type="number" value={pricingForm.tolerancePercent} onChange={e=>setPricingForm({...pricingForm,tolerancePercent:e.target.value})}/><small className="ar-optional">Disimpan ke Master Customer dan digunakan untuk tagihan berikutnya.</small></label>}
+          {selected.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG" ? <small>Ongkos cangkang memakai total yang lebih kecil antara berat muat dan berat bongkar seluruh trip dalam invoice, dikalikan harga per kg.</small> : !selected.materialInvoices?.length && <label>Toleransi susut customer (%)<input required min="0" max="100" step="0.01" type="number" value={pricingForm.tolerancePercent} onChange={e=>setPricingForm({...pricingForm,tolerancePercent:e.target.value})}/><small className="ar-optional">Disimpan ke Master Customer dan digunakan untuk tagihan berikutnya.</small></label>}
           {!!deliveryEvidence(selected).length && <div className="ar-material-evidence ar-delivery-evidence"><header><strong>Bukti pengiriman / timbangan</strong><small>{deliveryEvidence(selected).length} bukti dari trip yang ditagih</small></header><div>{deliveryEvidence(selected).map(proof => <article key={proof.id}><span><b>{proof.proofType === "LOADING" ? "Timbang muat" : "Timbang sampai"} · {proof.trip?.tripNo || "Trip"}</b><small>{proof.trip?.truck?.plateNumber || proof.trip?.plateNumberSnap || "Tanpa nopol"} · {tanggal(proof.createdAt)}</small><small>{proof.fileName || "Bukti pengiriman"}</small></span><button type="button" onClick={()=>openProtectedFile(proof.url).catch(error=>setError(error.message))}>Lihat bukti</button></article>)}</div></div>}
         </section>
         <section className="ar-form-section"><div className="ar-section-title"><span>2</span><div><strong>Penyesuaian tagihan</strong><small>Atur tanggal, kwitansi, PPh 23, dan catatan.</small></div></div><label>Tanggal terbit invoice<input required type="date" value={pricingForm.issuedAt} onChange={e=>setPricingForm({...pricingForm,issuedAt:e.target.value})}/><small className="ar-optional">{invoicePeriodLabel(pricingForm.issuedAt)}</small></label><label>Jatuh tempo<input required type="date" value={pricingForm.dueAt} onChange={e=>setPricingForm({...pricingForm,dueAt:e.target.value})}/></label><label>Kwitansi<input value={pricingForm.receipt} onChange={e=>setPricingForm({...pricingForm,receipt:e.target.value})} placeholder="Nomor / keterangan kwitansi"/></label><label>Tanggal kwitansi<input type="date" value={pricingForm.receiptDate} onChange={e=>setPricingForm({...pricingForm,receiptDate:e.target.value})}/></label><div className="ar-grid2"><label>Pajak (%)<input min="0" max="100" step="0.01" type="number" value={pricingForm.taxRate} onChange={e=>setPricingForm({...pricingForm,taxRate:e.target.value})} placeholder="Kosongkan jika tidak ada"/><small className="ar-optional">Opsional, mengurangi subtotal.</small></label><label>PPH23 (%)<input min="0" max="100" step="0.01" type="number" value={pricingForm.pph23Rate} onChange={e=>setPricingForm({...pricingForm,pph23Rate:e.target.value})}/><small className="ar-optional">Otomatis 2%, dapat diubah.</small></label></div><label>Catatan<textarea rows="2" value={pricingForm.notes} onChange={e=>setPricingForm({...pricingForm,notes:e.target.value})}/></label></section>
