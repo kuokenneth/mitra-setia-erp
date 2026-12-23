@@ -161,7 +161,9 @@ function freightAmounts(invoice, rows, total) {
   const subtotal = invoice.subtotal ?? total;
   const rate = Number(rows[0]?.rate);
   const uniformRate = allKg && rate > 0 && rows.every(row => Number(row.rate) === rate);
-  const gross = uniformRate && partaiKg != null ? Math.round(partaiKg * rate) : null;
+  const calculationKg = invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG"
+    ? billedKg : partaiKg;
+  const gross = uniformRate && calculationKg != null ? Math.round(calculationKg * rate) : null;
   const recordedLoss = Number(invoice.cargoLossAmount || 0);
   const loss = gross != null && gross > subtotal &&
     (gross - subtotal === recordedLoss || (billedKg != null && Math.round(billedKg * rate) === subtotal))
@@ -170,7 +172,7 @@ function freightAmounts(invoice, rows, total) {
     partaiKg,
     subtotal,
     calculation: gross != null && (gross === subtotal || loss)
-      ? `${num(partaiKg)} Kg × ${money(rate)} = ${money(gross)}` : money(subtotal),
+      ? `${num(calculationKg)} Kg × ${money(rate)} = ${money(gross)}` : money(subtotal),
     hasFreightAdjustment: loss > 0,
   };
 }

@@ -240,7 +240,27 @@ function weightKg(trip, field = "qtyActual") {
   return quantityKg(qty, unit);
 }
 
-function billingWeight(plannedKg, actualKg, tolerancePercent, isCangkang = false) {
+// Cangkang uses one weighing column for the entire invoice, including overweight trips.
+function priceTripGroup(lines, tolerancePercent, isCangkang, ratePerKg = 0) {
+  const weights = lines.map(line => billingWeight(line.plannedWeightKg ?? line.actualWeightKg, line.actualWeightKg, tolerancePercent));
+  const planned = weights.reduce((sum, w) => sum + w.planned, 0);
+  const actual = weights.reduce((sum, w) => sum + w.actual, 0);
+  let billableQuantity = 0;
+  let subtotal = 0;
+  const prices = weights.map(w => {
+    const billableWeightKg = isCangkang ? (planned <= actual ? w.planned : w.actual) : w.billable;
+    billableQuantity += billableWeightKg;
+    // Round once on the invoice and allocate any rounding difference to the lines.
+    const amount = isCangkang ? Math.round(billableQuantity * ratePerKg) - subtotal : Math.round(billableWeightKg * ratePerKg);
+    subtotal += amount;
+    return { ratePerKg, amount, billableWeightKg, cargoLossWeightKg: w.loss, tolerancePercent };
+  });
+  const cargoLossQuantity = isCangkang ? billingWeight(planned, actual, tolerancePercent).claimableLoss
+    : weights.reduce((sum, w) => sum + w.claimableLoss, 0);
+  return { prices, billableQuantity, cargoLossQuantity, subtotal };
+}
+
+function billingWeight(plannedKg, actualKg, tolerancePercent) {
   const planned = Math.max(0, Number(plannedKg || 0));
   const actual = Math.max(0, Number(actualKg || 0));
   const loss = Math.max(0, planned - actual);
@@ -248,7 +268,7 @@ function billingWeight(plannedKg, actualKg, tolerancePercent, isCangkang = false
   const toleranceWeight = planned * tolerance / 100;
   const claimableLoss = Math.max(0, loss - toleranceWeight);
   const withinTolerance = claimableLoss <= 1e-9;
-  return { planned, actual, loss, tolerance, toleranceWeight, claimableLoss, withinTolerance, billable: isCangkang ? Math.min(planned, actual) : Math.max(0, planned - claimableLoss) };
+  return { planned, actual, loss, tolerance, toleranceWeight, claimableLoss, withinTolerance, billable: Math.max(0, planned - claimableLoss) };
 }
 
 function employeeReceivableQueries(debtor) {
@@ -780,12 +800,18 @@ router.post("/invoices", async (req, res) => {
         const category = String(trips[0].cargoCategorySnap || "");
         if (trips.some(trip => String(trip.billingCustomerName || "").trim().toLocaleLowerCase("id-ID") !== customerKey || trip.cargoCategorySnap !== category)) throw new Error("Semua trip harus memiliki customer dan jenis muatan yang sama");
         const tolerancePercent = requestedTolerance ?? Number(trips[0].billingCustomer?.cargoLossTolerancePercent || 0);
-        const lines = trips.map(trip => { const actualWeightKg = weightKg(trip); if (actualWeightKg <= 0) throw new Error(`${trip.tripNo || "Trip"} belum memiliki berat aktual dalam TON/KG`); const plannedWeightKg = weightKg(trip, "qtyPlanned") || actualWeightKg; const billing = billingWeight(plannedWeightKg, actualWeightKg, tolerancePercent, category === "CANGKANG"); return { tripId: trip.id, actualWeightKg, plannedWeightKg, billableWeightKg: billing.billable, cargoLossWeightKg: billing.loss, tolerancePercent, ratePerKg: 0, amount: 0 }; });
+        const weights = trips.map(trip => {
+          const actualWeightKg = weightKg(trip);
+          if (actualWeightKg <= 0) throw new Error(`${trip.tripNo || "Trip"} belum memiliki berat aktual dalam TON/KG`);
+          return { tripId: trip.id, actualWeightKg, plannedWeightKg: weightKg(trip, "qtyPlanned") || actualWeightKg };
+        });
+        const group = priceTripGroup(weights, tolerancePercent, category === "CANGKANG");
+        const lines = weights.map((line, i) => ({ ...line, ...group.prices[i] }));
         const subtotal = 0;
         const total = 0;
         const number = await nextInvoiceNumber(tx, "INV");
         const billingIds = ids.slice().sort();
-        const created = await tx.invoice.create({ data: { number, billingKey: `SINGLE_TRIP_GROUP:${billingIds.join(",")}`, sourceType, customerId: trips[0].billingCustomerId || null, customerName: customerName.trim(), customerPhone: customerPhone?.trim() || null, billingAddress: billingAddress?.trim() || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, plannedQuantity: lines.reduce((sum, line) => sum + Number(line.plannedWeightKg || 0), 0), deliveredQuantity: lines.reduce((sum, line) => sum + line.actualWeightKg, 0), billableQuantity: lines.reduce((sum, line) => sum + Number(line.billableWeightKg || 0), 0), cargoLossQuantity: lines.reduce((sum, line) => sum + billingWeight(line.plannedWeightKg, line.actualWeightKg, tolerancePercent).claimableLoss, 0), tolerancePercent, tax: 0, discount: 0, total, notes: notes?.trim() || null, manualData: adjustmentMeta, createdById: req.user.id, singleTripLines: { create: lines } }, select: { id: true } });
+        const created = await tx.invoice.create({ data: { number, billingKey: `SINGLE_TRIP_GROUP:${billingIds.join(",")}`, sourceType, customerId: trips[0].billingCustomerId || null, customerName: customerName.trim(), customerPhone: customerPhone?.trim() || null, billingAddress: billingAddress?.trim() || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, plannedQuantity: lines.reduce((sum, line) => sum + Number(line.plannedWeightKg || 0), 0), deliveredQuantity: lines.reduce((sum, line) => sum + line.actualWeightKg, 0), billableQuantity: group.billableQuantity, cargoLossQuantity: group.cargoLossQuantity, tolerancePercent, tax: 0, discount: 0, total, notes: notes?.trim() || null, manualData: adjustmentMeta, createdById: req.user.id, singleTripLines: { create: lines } }, select: { id: true } });
         if (category !== "CANGKANG" && trips[0].billingCustomerId) await tx.customer.update({ where: { id: trips[0].billingCustomerId }, data: { cargoLossTolerancePercent: tolerancePercent } });
         return created.id;
       }
@@ -873,14 +899,14 @@ router.patch("/invoices/:id/draft", async (req, res) => {
       } else if (invoice.sourceType === "SINGLE_TRIP_GROUP") {
         const ratePerKg = amount(req.body.ratePerKg, "Harga per kg");
         if (ratePerKg <= 0) throw new Error("Harga per kg wajib diisi");
-        for (const line of invoice.singleTripLines) {
-          const billing = billingWeight(line.plannedWeightKg ?? line.actualWeightKg, line.actualWeightKg, requestedTolerance, isCangkang);
-          const lineAmount = Math.round(billing.billable * ratePerKg);
-          await tx.singleTripInvoiceLine.update({ where: { id: line.id }, data: { ratePerKg, amount: lineAmount, billableWeightKg: billing.billable, cargoLossWeightKg: billing.loss, tolerancePercent: requestedTolerance } });
-          subtotal += lineAmount;
+        const group = priceTripGroup(invoice.singleTripLines, requestedTolerance, isCangkang, ratePerKg);
+        for (const [i, line] of invoice.singleTripLines.entries()) {
+          await tx.singleTripInvoiceLine.update({ where: { id: line.id }, data: group.prices[i] });
         }
-        contractSubtotal = subtotal;
-        await tx.invoice.update({ where: { id: invoice.id }, data: { ratePerKg, billableQuantity: invoice.singleTripLines.reduce((sum, line) => sum + billingWeight(line.plannedWeightKg ?? line.actualWeightKg, line.actualWeightKg, requestedTolerance, isCangkang).billable, 0), cargoLossQuantity: invoice.singleTripLines.reduce((sum, line) => sum + billingWeight(line.plannedWeightKg ?? line.actualWeightKg, line.actualWeightKg, requestedTolerance, isCangkang).claimableLoss, 0), tolerancePercent: requestedTolerance } });
+        contractSubtotal = subtotal = group.subtotal;
+        await tx.invoice.update({ where: { id: invoice.id }, data: {
+          ratePerKg, billableQuantity: group.billableQuantity, cargoLossQuantity: group.cargoLossQuantity, tolerancePercent: requestedTolerance,
+        } });
       } else {
         const ratePerKg = amount(req.body.ratePerKg, "Harga per kg");
         if (ratePerKg <= 0) throw new Error("Harga per kg wajib diisi");

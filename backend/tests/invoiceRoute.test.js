@@ -40,7 +40,7 @@ test("grouped invoice uses billing locations and keeps original destinations whe
     assert.equal(res.code, 201, JSON.stringify(res.body));
     assert.equal(invoice.manualData.fromText, "Pabrik & Kebun");
     assert.equal(invoice.manualData.toText, toText.trim());
-    assert.equal(invoice.billableQuantity, 61560);
+    assert.equal(invoice.billableQuantity, 61740);
     invoice.total = 1250000;
     invoice.discount = 25000;
     await handler("/invoices/:id/print", "get")({ params: { id: invoice.id } }, res);
@@ -72,4 +72,31 @@ test("repricing an old cangkang draft ignores customer tolerance", async () => {
   assert.equal(line.amount, 14928300);
   assert.equal(draft.total, 14928300);
   assert.equal(draft.discount, 298566);
+});
+
+test("invoice 018 bills the smaller column total and prints the same calculation", async () => {
+  const lines = [[29930,29370],[29960,30040],[28930,29010],[21500,21560]].map(([plannedWeightKg,actualWeightKg],id) =>
+    ({ id, plannedWeightKg, actualWeightKg, trip: { ...trips[0], id } }));
+  const draft = { id: "018", number: "018", customerName: "SSS", status: "DRAFT", sourceType: "SINGLE_TRIP_GROUP",
+    plannedQuantity: 110320, deliveredQuantity: 109980, billableQuantity: 109760, total: 57624000,
+    tolerancePercent: 0.3, singleTripLines: lines, payments: [], materialInvoices: [], manualLines: [] };
+  prisma.invoice.findUnique = async () => draft;
+  prisma.$transaction = async run => run({
+    invoice: { findUnique: async () => draft, update: async ({ data }) => Object.assign(draft, data) },
+    singleTripInvoiceLine: { update: async ({ where, data }) => Object.assign(lines[where.id], data) },
+  });
+  const res = { status() { return this; }, json(body) { this.body = body; }, type() { return this; }, send(html) { this.html = html; } };
+  const req = { params: { id: draft.id }, body: { ratePerKg: 525, issuedAt: "2026-12-22", dueAt: "2027-01-15" } };
+  await handler("/invoices/:id/draft", "patch")(req, res);
+  assert.ok(res.body.ok, res.body.error);
+  assert.equal(draft.billableQuantity, 109980);
+  assert.equal(draft.total, 57739500);
+  assert.equal(lines.reduce((sum, line) => sum + line.amount, 0), draft.total);
+  await handler("/invoices/:id/print", "get")({ params: req.params }, res);
+  assert.ok(/109\.980 Kg × Rp\s*525 = Rp\s*57\.739\.500/.test(res.html), res.body.error);
+  assert.doesNotMatch(res.html, /57\.918\.000|57\.624\.000/);
+  lines[0].actualWeightKg = 30000;
+  await handler("/invoices/:id/draft", "patch")(req, res);
+  assert.equal(draft.billableQuantity, 110320);
+  assert.equal(draft.total, 57918000);
 });
