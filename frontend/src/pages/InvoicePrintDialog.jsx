@@ -228,7 +228,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           <p>Judul rekap mengikuti isian <strong>Untuk pembayaran</strong> di tab Kwitansi.</p>
           <p>Rekap dicetak dua kali, masing-masing satu halaman A4. Halaman 2 untuk pelanggan dan halaman 3 untuk pertinggal.</p>
           {canUseFreightWeight && <div className="ic-fields">
-            <label>Dasar ongkos rekap
+            <label>Timbangan untuk ongkos
               <select value={freightWeightBasis} onChange={e => {
                 setProfile({ ...profile, freightWeightBasis: e.target.value });
                 setError("");
@@ -237,7 +237,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
                 <option value="initial">Timbangan Awal</option>
                 <option value="final">Timbangan Akhir (Bongkar)</option>
               </select>
-              <small>Pilihan ini mengubah perhitungan di rekap cetak saja.</small>
+              <small>Ongkos, total, dan terbilang pada PDF mengikuti timbangan yang dipilih.</small>
             </label>
           </div>}
           <h3>Kolom tabel <small>{profile.columns.length} dipilih</small></h3>

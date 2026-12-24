@@ -164,7 +164,7 @@ test("recap prints original weight and gross freight without a shrinkage deducti
   }
 });
 
-test("recap uses the selected scale weight without changing the invoice total", () => {
+test("recap and receipt use the same selected scale weight in print", () => {
   const loads = [
     { key: "a", unit: "kg", rate: 636, initialKg: 120000, unloadedKg: 119500 },
     { key: "b", unit: "kg", rate: 636, initialKg: 80000, unloadedKg: 79670 },
@@ -175,13 +175,21 @@ test("recap uses the selected scale weight without changing the invoice total", 
     ]) {
       const { settings, filled } = prepare({ profile: { ...profile, layout, freightWeightBasis: basis }, values: {} }, loads, {});
       assert.equal(settings.freightWeightBasis, basis);
+      const storedInvoice = { ...invoice, plannedQuantity: 200000, subtotal: 127041000, total: 127041000 };
+      const { invoicePrintAmounts } = require("../src/utils/invoicePrintOptions");
+      const printAmounts = invoicePrintAmounts(storedInvoice, filled, settings);
       const html = invoiceDetailHtml({
-        invoice: { ...invoice, plannedQuantity: 200000, subtotal: 127041000 },
-        rows: filled, profile: settings, total: 127041000,
+        invoice: { ...storedInvoice, ...printAmounts },
+        rows: filled, profile: settings, total: printAmounts.total,
       });
+      const receipt = invoiceReceiptHtml({ profile: settings, issuedAt: invoice.issuedAt, amount: printAmounts.total });
+      const amountPattern = amount.replaceAll(".", "\\.");
       assert.match(html, /<dt>Partai<\/dt><dd>200\.000 KG/);
       assert(html.replace(/\u00a0/g, " ").includes(`${weight} Kg × Rp 636 = Rp ${amount}`));
-      assert.match(html, /<dt>Total [Tt]agihan<\/dt><dd>Rp\s127\.041\.000/);
+      assert.match(html, new RegExp(`<dt>Total [Tt]agihan</dt><dd>Rp\\s${amountPattern}</dd>`));
+      assert.match(receipt, new RegExp(`<small>Nominal</small><strong>Rp\\s${amountPattern}</strong>`));
+      assert.doesNotMatch(html, /Dasar ongkos|127[.]041[.]000/);
+      assert.equal(storedInvoice.total, 127041000);
     }
   }
   const finalProfile = { ...profile, freightWeightBasis: "final" };
@@ -189,4 +197,16 @@ test("recap uses the selected scale weight without changing the invoice total", 
   assert.throws(() => prepare({ profile: finalProfile, values: {} }, incomplete, {}), /Lengkapi Timbangan Akhir/);
   const { filled } = prepare({ profile: finalProfile, values: { rows: { a: { unloadedKg: "119500" } } } }, incomplete, {});
   assert.equal(filled[0].unloadedKg, 119500);
+});
+
+
+test("selected unloading weight produces the updated printed total and words", () => {
+  const { invoicePrintAmounts } = require("../src/utils/invoicePrintOptions");
+  const stored = { ...invoice, subtotal: 201630000, total: 201630000, tax: 0 };
+  const chosen = { ...profile, layout: "standard", freightWeightBasis: "final" };
+  const loads = [{ unit: "kg", rate: 611, initialKg: 330000, unloadedKg: 333150 }];
+  const printAmounts = invoicePrintAmounts(stored, loads, chosen);
+  assert.equal(printAmounts.total, 203554650);
+  const html = invoiceDetailHtml({ invoice: { ...stored, ...printAmounts }, rows: loads, total: printAmounts.total, profile: chosen });
+  assert.match(html, /Dua ratus tiga juta lima ratus lima puluh empat ribu enam ratus lima puluh rupiah/i);
 });

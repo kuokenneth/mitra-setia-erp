@@ -167,8 +167,7 @@ function freightAmounts(invoice, rows, total, profile) {
       : `${weight} × ${money(selected.rate)} = ${money(selected.amount)}`;
     return {
       partaiKg, subtotal, calculation,
-      basisLabel: selected.label,
-      hasFreightAdjustment: selected.amount !== total,
+      showSeparateTotal: true,
     };
   }
   const rate = Number(rows[0]?.rate);
@@ -185,7 +184,7 @@ function freightAmounts(invoice, rows, total, profile) {
     subtotal,
     calculation: gross != null && (gross === subtotal || loss)
       ? `${num(calculationKg)} Kg × ${money(rate)} = ${money(gross)}` : money(subtotal),
-    hasFreightAdjustment: loss > 0,
+    showSeparateTotal: loss > 0,
   };
 }
 
@@ -250,7 +249,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     return value < 0 && absolute !== "0" ? `(${absolute})` : absolute;
   };
   const summaryRow = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value || "-")}</dd></div>`;
-  const { partaiKg, calculation, basisLabel, hasFreightAdjustment } = freightAmounts(invoice, rows, total, profile);
+  const { partaiKg, calculation } = freightAmounts(invoice, rows, total, profile);
   return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
     ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid">
@@ -264,11 +263,10 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     </table>`}
     <dl class="detail-summary">
       ${rates.length ? summaryRow(rateLabel, rates.join(", ")) : ""}
-      ${basisLabel ? summaryRow("Dasar ongkos", basisLabel) : ""}
       ${summaryRow("Ongkos", calculation)}
       ${invoice.tax ? summaryRow("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? summaryRow("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${summaryRow(basisLabel && hasFreightAdjustment ? "Total tagihan" : "Total ongkos", money(total), "detail-total")}
+      ${summaryRow(profile?.freightWeightBasis ? "Total tagihan" : "Total ongkos", money(total), "detail-total")}
       ${summaryRow("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? summaryRow("Catatan", invoice.notes) : ""}
     </dl>
@@ -294,7 +292,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   const quantity = value => numeric(value) === null ? "-" : num(value);
   const cells = values => values.map(value => `<td class="right">${quantity(value)}</td>`).join("");
   const rates = [...new Set(rows.filter(row => row.unit?.toLowerCase() === "kg" && Number(row.rate) > 0).map(row => Number(row.rate)))];
-  const { partaiKg, subtotal, calculation, hasFreightAdjustment, basisLabel } = freightAmounts(invoice, rows, total, profile);
+  const { partaiKg, subtotal, calculation, showSeparateTotal } = freightAmounts(invoice, rows, total, profile);
   const dispatchDate = value => {
     if (!value || !Number.isFinite(new Date(value).getTime())) return "-";
     return shortDate.format(new Date(value)).replace(/ (\d{2})(\d{2})$/, "-$2").replace(" ", "-");
@@ -315,11 +313,10 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     </table>`}
     <dl class="detail-summary permata-charges">
       ${field("Ongkos/Kg", rates.length ? rates.map(rate => `${money(rate)}/Kg`).join(", ") : null)}
-      ${basisLabel ? field("Dasar ongkos", basisLabel) : ""}
-      ${field("Ongkos", calculation, subtotal === total && !hasFreightAdjustment ? "permata-charge-total" : "")}
+      ${field("Ongkos", calculation, subtotal === total && !showSeparateTotal ? "permata-charge-total" : "")}
       ${invoice.tax ? field("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? field("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${subtotal !== total || hasFreightAdjustment ? field("Total Tagihan", money(total), "permata-charge-total") : ""}
+      ${subtotal !== total || showSeparateTotal ? field("Total Tagihan", money(total), "permata-charge-total") : ""}
       ${field("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? field("Catatan", invoice.notes) : ""}
     </dl>

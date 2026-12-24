@@ -1092,7 +1092,6 @@ async function printInvoice(req, res) {
     const evidenceHtml = materialEvidence.length ? `<section style="margin-top:16px"><h3>REFERENSI BUKTI MATERIAL</h3><p class="muted">Foto asli tersedia pada Detail Invoice di sistem.</p><table><thead><tr><th>No. Penerimaan</th><th>Tanggal</th><th>Material</th><th>Qty Masuk</th><th>Lokasi</th><th>Nama File</th></tr></thead><tbody>${materialEvidence.map(receipt => `<tr><td>${esc(receipt.number)}</td><td>${esc(date(receipt.receivedAt))}</td><td>${esc(receipt.itemName)}</td><td>${esc(num(receipt.qtyReceived))} ${esc(receipt.unit)}</td><td>${esc(receipt.location?.name || "-")}</td><td>${esc(receipt.proofFileName || "Bukti foto")}</td></tr>`).join("")}</tbody></table></section>` : "";
     const deliveryEvidenceHtml = deliveryEvidence.length ? `<section style="margin-top:16px"><h3>REFERENSI BUKTI PENGIRIMAN</h3><p class="muted">Foto/PDF asli tersedia pada Detail Invoice di sistem.</p><table><thead><tr><th>Trip</th><th>No. Polisi</th><th>Jenis Bukti</th><th>Tanggal</th><th>Nama File</th></tr></thead><tbody>${deliveryEvidence.map(proof => `<tr><td>${esc(proof.trip?.tripNo || "-")}</td><td>${esc(proof.trip?.truck?.plateNumber || proof.trip?.plateNumberSnap || "-")}</td><td>${esc(proof.proofType === "LOADING" ? "Timbang muat" : "Timbang sampai")}</td><td>${esc(date(proof.createdAt, true))}</td><td>${esc(proof.fileName || "Bukti pengiriman")}</td></tr>`).join("")}</tbody></table></section>` : "";
     const status = statusLabelForPrint(invoice.status);
-    const totalTagihan = invoice.total;
     const trip = invoice.singleTripLines?.[0]?.trip || invoice.singleTrip;
     const material = invoice.materialInvoices.length === 1 ? invoice.materialInvoices[0] : null;
     const routeRows = invoice.manualData?.fromText || invoice.manualData?.toText
@@ -1165,18 +1164,23 @@ async function printInvoice(req, res) {
       profile = prepared.settings;
       Object.assign(header, prepared.saved.header);
     }
+    const printRows = prepared?.filled || detailRows;
+    const printAmounts = printOptions.invoicePrintAmounts(invoice, printRows, profile);
+    const printInvoiceData = { ...invoice, ...printAmounts };
+    if (prepared) {
+      printInvoiceData.order = { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo || header.reference };
+    }
     const cover = invoiceReceiptHtml({
       number: invoice.manualData?.receipt, invoiceNumber: invoice.number,
       issuedAt: invoice.manualData?.receiptDate || invoice.issuedAt,
       customer: invoice.customerName, ...header, reference: header.spkNo || header.reference, profile,
       route: [header.from, header.to].filter(Boolean).join(" → "),
-      amount: totalTagihan, status: invoice.status === "SENT" ? "Belum dibayar" : status,
+      amount: printAmounts.total, status: invoice.status === "SENT" ? "Belum dibayar" : status,
     });
     const body = invoiceDetailSheet({
-      invoice: prepared ? { ...invoice, order: { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo || header.reference } } : invoice,
-      rows: prepared?.filled || detailRows, profile,
+      invoice: printInvoiceData, rows: printRows, profile,
       purpose: header.purpose,
-      from: header.from, to: header.to, total: totalTagihan,
+      from: header.from, to: header.to, total: printAmounts.total,
     }) + evidenceHtml + deliveryEvidenceHtml;
     const title = "RINCIAN TAGIHAN ONGKOS ANGKUT";
     const html = documentHtml({ title, subtitle: invoice.number, cover, body, styles: invoiceReceiptStyles });

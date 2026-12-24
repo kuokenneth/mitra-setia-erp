@@ -91,7 +91,18 @@ function freightByWeight(rows, basis) {
   const amount = rate === null
     ? rows.reduce((sum, row) => sum + Math.round(Number(row[field]) * Number(row.rate)), 0)
     : Math.round(kg * rate);
-  return { kg, rate, amount, label };
+  return { kg, rate, amount };
+}
+
+function invoicePrintAmounts(invoice, rows, profile) {
+  const selected = freightByWeight(rows, profile?.freightWeightBasis);
+  if (!selected) return { subtotal: invoice.subtotal, tax: invoice.tax, total: invoice.total };
+  const subtotal = selected.amount;
+  const taxRate = invoice.manualData?.taxRate;
+  const tax = taxRate == null ? Number(invoice.tax || 0) : Math.round(subtotal * Number(taxRate) / 100);
+  const total = subtotal - tax;
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error("Total cetak dari timbangan yang dipilih tidak valid.");
+  return { subtotal, tax, total };
 }
 
 function prepare(input, rows, header) {
@@ -163,4 +174,4 @@ function customTable(rows, profile) {
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }
-module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers, freightByWeight };
+module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers, freightByWeight, invoicePrintAmounts };
