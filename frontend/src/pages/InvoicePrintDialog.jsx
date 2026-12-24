@@ -7,6 +7,7 @@ import "./InvoicePrintDialog.css";
 const labels = { spkNo: "No. SPK rekap", purpose: "Untuk pembayaran", deliveryOrderNo: "No. DO", reference: "Referensi", from: "Angkut dari", to: "Tujuan" };
 const estateLabels = { sentPackages: "Qty kirim surat (sak)", initialKg: "Qty kirim surat (kg)", receivedPackages: "Qty terima kebun (sak)", unloadedKg: "Qty terima kebun (kg)" };
 const blank = v => v == null || v === "";
+const kgFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
 const dateInputFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
@@ -230,8 +231,14 @@ export default function InvoicePrintDialog({ invoice, onClose, onFreightSaved })
           {numberFields()}
           <p>Judul rekap mengikuti isian <strong>Untuk pembayaran</strong> di tab Kwitansi.</p>
           <p>Rekap dicetak dua kali, masing-masing satu halaman A4. Halaman 2 untuk pelanggan dan halaman 3 untuk pertinggal.</p>
-          {canUseFreightWeight && <div className="ic-fields">
-            <label>Timbangan untuk ongkos
+          <div className="ic-fields">
+            <label>Partai (kg)
+              <input type="text" inputMode="decimal" maxLength={18} placeholder="Otomatis"
+                value={typeof values.partaiKg === "number" ? kgFormat.format(values.partaiKg) : values.partaiKg ?? ""}
+                onChange={e => setValues({ ...values, partaiKg: e.target.value })}/>
+              <small>Masukkan berat partai keseluruhan yang akan tercetak pada rekap.</small>
+            </label>
+            {canUseFreightWeight && <label>Timbangan untuk ongkos
               <select value={freightWeightBasis} onChange={e => {
                 setProfile({ ...profile, freightWeightBasis: e.target.value });
                 setError("");
@@ -242,8 +249,8 @@ export default function InvoicePrintDialog({ invoice, onClose, onFreightSaved })
               </select>
               <small>{canSaveFreight ? "Pilihan timbangan memperbarui nominal draft di Piutang dan PDF."
                 : "Pilihan timbangan berlaku pada PDF."}</small>
-            </label>
-          </div>}
+            </label>}
+          </div>
           <h3>Kolom tabel <small>{profile.columns.length} dipilih</small></h3>
           <div className="ic-options">{Object.keys(data.fields).map(key => <label key={key}>
             <input type="checkbox" disabled={key === "plate"} checked={profile.columns.includes(key)} onChange={() => toggle("columns",key)}/>{label(key)}</label>)}</div>

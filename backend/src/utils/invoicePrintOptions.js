@@ -128,7 +128,7 @@ function orderLoadsForFreightBasis(loads, basis) {
 }
 
 function prepare(input, rows, header) {
-  const { values } = input;
+  const { values = {} } = input;
   const profile = normalizeProfile(input.profile);
   const list = (keys, allowed) => {
     if (!Array.isArray(keys) || !keys.every(k => typeof k === "string" && Object.hasOwn(allowed,k)) || new Set(keys).size !== keys.length) throw new Error("Kolom cetak tidak valid.");
@@ -144,6 +144,19 @@ function prepare(input, rows, header) {
     ...(Object.hasOwn(freightWeightFields, profile.freightWeightBasis) && { freightWeightBasis: profile.freightWeightBasis }),
     rowSort: Object.hasOwn(rowSortOptions, profile.rowSort) ? profile.rowSort : "original" };
   const saved = { rows: {}, header: {} };
+  const partai = values.partaiKg;
+  if (!blank(partai)) {
+    const text = String(partai).trim();
+    if (text) {
+      const valid = typeof partai === "number" || (typeof partai === "string" &&
+        /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,3})?$/.test(text));
+      const kg = typeof partai === "number" ? partai : Number(text.replaceAll(".", "").replace(",", "."));
+      if (!valid || !Number.isFinite(kg) || kg <= 0 || kg > 2147483647) {
+        throw new Error("Isi Partai dengan berat dalam kg, misalnya 360000 atau 360.000.");
+      }
+      saved.partaiKg = kg;
+    }
+  }
   for (const key of Object.keys(header)) {
     if (values.header?.[key] === header[key]) continue;
     const text = clean(values.header?.[key], 180);

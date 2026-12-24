@@ -3,6 +3,7 @@ const { esc, num, money, date } = require("./printDocument");
 const { terbilang } = require("./cashVoucher");
 
 const signerName = "RISWANTO";
+const partaiFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
 const invoiceReceiptStyles = `
   /* A4 has 14 mm page margins. Keep the cut at 148.5 mm from the paper edge. */
@@ -217,15 +218,15 @@ function freightHeader({ invoice, rows, subject, description, purpose, from, to,
       <dl class="detail-summary permata-references">
         ${field(`${profile?.orderNumberType || numbers.orderNumberType} NO`, numbers.orderNumber)}
         ${field(`${profile?.referenceNumberType || numbers.referenceNumberType} NO`, numbers.reference)}
-        ${field("Partai", partaiKg == null ? null : `${num(partaiKg)} KG`)}
+        ${field("Partai", partaiKg == null ? null : `${partaiFormat.format(partaiKg)} KG`)}
       </dl>
     </div>`;
 }
 
-function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose }) {
+function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose, partaiOverrideKg }) {
   const customer = (invoice.customer?.name || invoice.customerName || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
   if (profile ? profile.layout === "estate" : customer === "ptpermataagropersada" || customer === "permataagropersada") {
-    return permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose });
+    return permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose, partaiOverrideKg });
   }
   const weight = value => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
   const loads = rows.map(row => {
@@ -251,7 +252,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   const summaryRow = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value || "-")}</dd></div>`;
   const { partaiKg, calculation } = freightAmounts(invoice, rows, total, profile);
   return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile })}
+    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg: partaiOverrideKg ?? partaiKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid">
       <colgroup>${(showSacks ? [11,12,26,7,12,7,15,10] : [13,14,30,15,16,12]).map(width => `<col style="width:${width}%">`).join("")}</colgroup>
       <thead><tr><th>No. Polisi</th><th>Tanggal</th><th>Jenis Barang</th>${showSacks ? "<th>Sak<br>Awal</th>" : ""}<th>Timbangan Awal<br>(kg)</th>${showSacks ? "<th>Sak<br>Tiba</th>" : ""}<th>Timbangan Bongkar<br>(kg)</th><th>Selisih<br>(kg)</th></tr></thead>
@@ -282,7 +283,7 @@ function invoiceDetailSheet(options) {
   return `<div class="detail-sheet">${copy("Pelanggan", "detail-customer")}${copy("Pertinggal", "detail-office")}</div>`;
 }
 
-function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose }) {
+function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, description, purpose, partaiOverrideKg }) {
   const quantities = ["sentPackages", "initialKg", "receivedLetterPackages", "receivedLetterKg", "receivedPackages", "unloadedKg"];
   const numeric = value => value == null || String(value).trim() === "" || !Number.isFinite(Number(value)) ? null : Number(value);
   const sum = key => rows.reduce((total, row) => {
@@ -298,7 +299,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     return shortDate.format(new Date(value)).replace(/ (\d{2})(\d{2})$/, "-$2").replace(" ", "-");
   };
   return `<section class="detail-letter" aria-labelledby="detail-subject">
-    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile })}
+    ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg: partaiOverrideKg ?? partaiKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid permata-grid">
       <colgroup><col style="width:5%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:6%"><col style="width:8%"><col style="width:28%"><col style="width:6%"><col style="width:8%"></colgroup>
       <thead>

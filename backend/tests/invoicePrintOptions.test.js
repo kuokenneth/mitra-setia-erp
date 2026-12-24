@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { defaults, prepare, estate } = require("../src/utils/invoicePrintOptions");
-const { invoiceDetailHtml, invoiceReceiptHtml } = require("../src/utils/invoiceReceipt");
+const { invoiceDetailHtml, invoiceDetailSheet, invoiceReceiptHtml } = require("../src/utils/invoiceReceipt");
 const invoice = { issuedAt: "2026-12-21", customerName: "PT. PERMATA AGRO PERSADA" };
 const rows = [{ key: "a", plate: "BK 101", initialKg: 500, receivedPackages: 0 }, { key: "b", plate: "BK 102", initialKg: 400 }];
 const profile = defaults(invoice, rows);
@@ -82,7 +82,6 @@ test("receipt sheet repeats the same invoice and amount for customer and archive
 });
 
 test("rekap umum dan kebun dicetak pada dua halaman terpisah", () => {
-  const { invoiceDetailSheet } = require("../src/utils/invoiceReceipt");
   for (const customerName of ["FIT", "PT Permata Agro Persada"]) {
     const html = invoiceDetailSheet({ invoice: { customerName, issuedAt: new Date() }, rows: [], total: 0 });
     assert.equal(html.match(/class="detail-page"/g)?.length, 2);
@@ -209,4 +208,20 @@ test("selected unloading weight produces the updated printed total and words", (
   assert.equal(printAmounts.total, 203554650);
   const html = invoiceDetailHtml({ invoice: { ...stored, ...printAmounts }, rows: loads, total: printAmounts.total, profile: chosen });
   assert.match(html, /Dua ratus tiga juta lima ratus lima puluh empat ribu enam ratus lima puluh rupiah/i);
+});
+
+test("manual Partai prints on both copies without affecting the weight used for freight", () => {
+  const stored = { ...invoice, plannedQuantity: 360000, billableQuantity: 360000, subtotal: 219960000, total: 219960000 };
+  const loads = [{ key: "trip", unit: "kg", rate: 611, initialKg: 360000, unloadedKg: 363640 }];
+  for (const layout of ["standard", "estate"]) {
+    const settings = { ...profile, layout };
+    const { saved } = prepare({ profile: settings, values: { partaiKg: "1.000.000" } }, loads, {});
+    assert.equal(saved.partaiKg, 1000000);
+    const html = invoiceDetailSheet({ invoice: stored, rows: loads, total: stored.total, profile: settings, partaiOverrideKg: saved.partaiKg });
+    assert.equal((html.match(/<dt>Partai<\/dt><dd>1\.000\.000 KG/g) || []).length, 2);
+    assert.match(html.replace(/\u00a0/g, " "), /360\.000 Kg × Rp 611 = Rp 219\.960\.000/);
+  }
+  assert.equal(prepare({ profile, values: { partaiKg: "360.000,5" } }, loads, {}).saved.partaiKg, 360000.5);
+  assert.equal(prepare({ profile, values: { partaiKg: "" } }, loads, {}).saved.partaiKg, undefined);
+  assert.throws(() => prepare({ profile, values: { partaiKg: "-360000" } }, loads, {}), /Isi Partai/);
 });

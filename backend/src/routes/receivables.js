@@ -1190,7 +1190,7 @@ async function printInvoice(req, res) {
     });
     const body = invoiceDetailSheet({
       invoice: printInvoiceData, rows: printRows, profile,
-      purpose: header.purpose,
+      purpose: header.purpose, partaiOverrideKg: prepared?.saved.partaiKg,
       from: header.from, to: header.to, total: printAmounts.total,
     }) + evidenceHtml + deliveryEvidenceHtml;
     const title = "RINCIAN TAGIHAN ONGKOS ANGKUT";
