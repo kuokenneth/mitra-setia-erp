@@ -501,6 +501,7 @@ model GoodsReceipt {
 
 model SupplierBill {
   includesPpn Boolean? // null follows receipt items
+  printPpnMode  String?
   id            String                   @id @default(cuid())
   number        String                   @unique
   supplierId    String

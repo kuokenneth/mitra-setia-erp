@@ -252,7 +252,12 @@ router.get("/overview", async (req, res) => {
       delete receipt.bossPurchaseReceipt;
     }
   }
-  res.json({ ok: true, requests, orders, suppliers, locations, items: items.filter(item => !isRepairService(item)), retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
+  const billsWithPrintAmounts = bills.map(bill => ({ ...bill, printAmounts: {
+    shown: bill.amount,
+    hidden: bill.amount,
+    exclusive: exclusivePpnTotal(bill.amount),
+  } }));
+  res.json({ ok: true, requests, orders, suppliers, locations, items: items.filter(item => !isRepairService(item)), retreadingUnits, repairingUnits, bills: billsWithPrintAmounts, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
 });
 
 const repairReceiptProofFields = { id: true, fileName: true, mimeType: true };
@@ -551,14 +556,17 @@ router.get("/receipts/monthly/print", async (req, res) => {
   }));
 });
 function exclusivePpnRows(total) {
-  const dpp = total * 11 / 12;
-  const ppn = Math.round(total * 11 / 100);
+  const totalWithPpn = exclusivePpnTotal(total);
   return [
     ["Jumlah harga", total],
-    ["DPP Nilai Lain (11/12 × Jumlah Harga)", dpp],
-    ["PPN (12% × DPP Nilai Lain)", ppn],
-    ["Total akhir", total + ppn],
+    ["DPP Nilai Lain (11/12 × Jumlah Harga)", total * 11 / 12],
+    ["PPN (12% × DPP Nilai Lain)", totalWithPpn - total],
+    ["Total akhir", totalWithPpn],
   ];
+}
+
+function exclusivePpnTotal(total) {
+  return total + Math.round(total * 11 / 100);
 }
 
 function receiptTotalRows(rows) {
@@ -668,7 +676,15 @@ router.get("/receipts/:id/print", async (req, res) => {
     body: `<div class="summary"><div class="box">Supplier<b>${esc(receipt.purchaseOrder.supplier.name)}</b></div><div class="box">Lokasi penerimaan<b>${esc(receipt.location.name)}</b></div><div class="box">Penerima<b>${esc(receipt.createdBy?.name || "-")}</b></div></div>${receiptPriceTable([receipt], req.query.ppn)}<table><tbody><tr><th style="width:28%">Surat jalan supplier</th><td>${esc(receipt.deliveryNote || "-")}</td></tr><tr><th>Bukti surat penerimaan</th><td>${receipt.deliveryNoteProofUrl ? esc(receipt.deliveryNoteFileName || "Foto bukti tersimpan") : "-"}</td></tr><tr class="receipt-handwritten-note"><th>Catatan</th><td></td></tr></tbody></table><div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
   }));
 });
-router.get("/bills/:id/receipt-print", async (req, res) => {
+router.get("/bills/:id/receipt-print", printSupplierBill);
+router.post("/bills/:id/receipt-print", printSupplierBill);
+
+async function printSupplierBill(req, res) {
+  const save = req.method === "POST";
+  const requestedMode = save ? req.body?.ppn : req.query?.ppn;
+  if ((save || requestedMode !== undefined) && !["shown", "hidden", "exclusive"].includes(requestedMode)) {
+    return res.status(400).json({ error: "Pilih format PPN yang tersedia." });
+  }
   const bill = await prisma.supplierBill.findUnique({
     where: { id: req.params.id },
     include: {
@@ -693,7 +709,7 @@ router.get("/bills/:id/receipt-print", async (req, res) => {
   const goodsRows = selectedRows.map((row, index) => `<tr><td class="center">${index + 1}</td><td>${esc(row.receipt.number)}<br><span class="muted">${esc(row.poItem.purchaseOrder.number)}</span></td><td>${esc(row.poItem.item.sku)}</td><td>${esc(row.poItem.item.name)}</td><td class="right">${fmtNum(row.line.qty)}</td><td>${esc(row.receiptItem.purchaseUnit || row.poItem.item.unit)}</td><td class="right">${money(row.line.unitPrice)}</td><td class="right">${money(row.line.amount)}</td></tr>`);
   const repairRows = bill.repairItems.map((line, index) => `<tr><td class="center">${goodsRows.length + index + 1}</td><td>Jasa perbaikan<br><span class="muted">${esc(line.movement.maintenance?.number || "-")}</span></td><td>${esc(line.movement.item.sku)}</td><td>${esc(line.movement.item.name)}${line.movement.maintenance?.truck?.plateNumber ? `<br><span class="muted">${esc(line.movement.maintenance.truck.plateNumber)}</span>` : ""}</td><td class="right">${fmtNum(line.qty)}</td><td>${esc(line.movement.item.unit)}</td><td class="right">${money(line.unitPrice)}</td><td class="right">${money(line.amount)}</td></tr>`);
   const rows = [...goodsRows, ...repairRows].join("");
-  const ppnMode = req.query.ppn;
+  const ppnMode = requestedMode ?? bill.printPpnMode;
   const taxableTotal = bill.includesPpn === true ? bill.amount : bill.includesPpn === false ? 0 : selectedRows.reduce((sum, { line, receiptItem }) =>
     sum + (receiptItem.includesPpn !== false ? line.amount : 0), 0);
   const includedPpn = Math.round(taxableTotal * 11 / 111);
@@ -701,7 +717,7 @@ router.get("/bills/:id/receipt-print", async (req, res) => {
     ...(ppnMode === "shown" && taxableTotal > 0 ? [["Harga sebelum PPN", bill.amount - includedPpn], ["PPN", includedPpn]] : []),
     ["Total faktur", bill.amount],
   ];
-  sendPrintable(res, documentHtml({
+  const html = documentHtml({
     title: "FAKTUR PEMBELIAN",
     halfPage: true,
     styles: receiptHalfPageStyles,
@@ -712,8 +728,17 @@ router.get("/bills/:id/receipt-print", async (req, res) => {
       <tbody>${rows}</tbody><tfoot>${receiptTotalRows(totals)}</tfoot></table>
       <table><tbody><tr class="receipt-handwritten-note"><th scope="row" style="width:28%">Keterangan</th><td></td></tr></tbody></table>
       <div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
-  }));
-});
+  });
+  if (save) {
+    const updated = await prisma.supplierBill.updateMany({
+      where: { id: bill.id, updatedAt: bill.updatedAt },
+      data: { printPpnMode: ppnMode },
+    });
+    if (!updated.count) return res.status(409).json({ error: "Tagihan sudah berubah. Muat ulang lalu coba cetak kembali." });
+  }
+  res.set("Cache-Control", "no-store");
+  sendPrintable(res, html);
+}
 router.post("/suppliers", async (req, res) => res.json({ ok: true, supplier: await prisma.supplier.create({ data: req.body }) }));
 router.post("/retreads/create-order", async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];

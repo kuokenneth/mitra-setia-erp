@@ -172,7 +172,7 @@ function freightAmounts(invoice, rows, total, profile) {
   }
   const rate = Number(rows[0]?.rate);
   const uniformRate = allKg && rate > 0 && rows.every(row => Number(row.rate) === rate);
-  const calculationKg = invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG"
+  const calculationKg = invoice.manualData?.freightWeightBasis || invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG"
     ? billedKg : partaiKg;
   const gross = uniformRate && calculationKg != null ? Math.round(calculationKg * rate) : null;
   const recordedLoss = Number(invoice.cargoLossAmount || 0);

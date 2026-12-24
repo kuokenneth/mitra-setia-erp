@@ -130,7 +130,11 @@ export default function Receivables() {
 
   async function load() {
     setLoading(true); setError("");
-    try { setData(await api("/receivables/overview")); }
+    try {
+      const overview = await api("/receivables/overview");
+      setData(overview);
+      setSelected(current => current && (overview.invoices.find(invoice => invoice.id === current.id) || current));
+    }
     catch (err) { setError(err.message || "Gagal memuat piutang"); }
     finally { setLoading(false); }
   }
@@ -379,7 +383,7 @@ export default function Receivables() {
   const batchHasInvalidDeduction = batchSelectedInvoices.some(invoice => { const input = batchPaymentForm.invoices[invoice.id] || {}; const amount = Number(input.amount || 0); return amount <= 0 || amount > Number(invoice.balance || 0) || batchPaymentPph(invoice) + Number(input.claimAmount || 0) + Number(input.adminFee || 0) > amount; });
   return <div className="ar-page">
     {handoverOpen && <InvoiceHandoverDialog invoices={data.invoices} onClose={() => setHandoverOpen(false)} />}
-    {printTarget && <InvoicePrintDialog invoice={printTarget} onClose={() => printInvoice(null)}/>}
+    {printTarget && <InvoicePrintDialog invoice={printTarget} onClose={() => printInvoice(null)} onFreightSaved={load}/>}
     <header className="ar-head"><div className="ar-head-copy"><span className="ar-eyebrow">Keuangan · piutang</span><h1>{employeeView ? "Piutang Karyawan" : "Piutang Pelanggan"}</h1><p>{employeeView ? "Daftar karyawan yang masih memiliki utang beserta saldo dan pembayarannya." : "Pantau invoice pelanggan, pembayaran, dan sisa tagihan."}</p></div><div className="ar-head-side">{!employeeView && <><span><small>Sumber siap ditagih</small><strong>{data.eligibleSources?.length || 0}</strong></span><button className="ar-primary ar-create-invoice ar-manual-button" onClick={openManualInvoice}><FiPlus/> Tagihan Tunggal</button><button className="ar-primary ar-create-invoice" onClick={openInvoice}><FiPlus/> Buat Draft Invoice</button></>}<button className="ar-primary ar-create-invoice ar-manual-button ar-employee-switch" onClick={() => setEmployeeView(value => !value)}><FiCreditCard/> {employeeView ? "Piutang Pelanggan" : "Piutang Karyawan"}</button></div></header>
     {!employeeView ? <>
     <section className="ar-stats ar-customer-stats">

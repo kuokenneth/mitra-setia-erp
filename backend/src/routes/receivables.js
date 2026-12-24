@@ -260,21 +260,22 @@ function weightKg(trip, field = "qtyActual") {
 }
 
 // Cangkang uses one weighing column for the entire invoice, including overweight trips.
-function priceTripGroup(lines, tolerancePercent, isCangkang, ratePerKg = 0) {
+function priceTripGroup(lines, tolerancePercent, isCangkang, ratePerKg = 0, freightBasis) {
   const weights = lines.map(line => billingWeight(line.plannedWeightKg ?? line.actualWeightKg, line.actualWeightKg, tolerancePercent));
   const planned = weights.reduce((sum, w) => sum + w.planned, 0);
   const actual = weights.reduce((sum, w) => sum + w.actual, 0);
   let billableQuantity = 0;
   let subtotal = 0;
   const prices = weights.map(w => {
-    const billableWeightKg = isCangkang ? (planned <= actual ? w.planned : w.actual) : w.billable;
+    const billableWeightKg = freightBasis === "initial" ? w.planned
+      : freightBasis === "final" ? w.actual : isCangkang ? (planned <= actual ? w.planned : w.actual) : w.billable;
     billableQuantity += billableWeightKg;
     // Round once on the invoice and allocate any rounding difference to the lines.
-    const amount = isCangkang ? Math.round(billableQuantity * ratePerKg) - subtotal : Math.round(billableWeightKg * ratePerKg);
+    const amount = freightBasis || isCangkang ? Math.round(billableQuantity * ratePerKg) - subtotal : Math.round(billableWeightKg * ratePerKg);
     subtotal += amount;
     return { ratePerKg, amount, billableWeightKg, cargoLossWeightKg: w.loss, tolerancePercent };
   });
-  const cargoLossQuantity = isCangkang ? billingWeight(planned, actual, tolerancePercent).claimableLoss
+  const cargoLossQuantity = freightBasis ? 0 : isCangkang ? billingWeight(planned, actual, tolerancePercent).claimableLoss
     : weights.reduce((sum, w) => sum + w.claimableLoss, 0);
   return { prices, billableQuantity, cargoLossQuantity, subtotal };
 }
@@ -919,7 +920,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
       } else if (invoice.sourceType === "SINGLE_TRIP_GROUP") {
         const ratePerKg = amount(req.body.ratePerKg, "Harga per kg");
         if (ratePerKg <= 0) throw new Error("Harga per kg wajib diisi");
-        const group = priceTripGroup(invoice.singleTripLines, requestedTolerance, isCangkang, ratePerKg);
+        const group = priceTripGroup(invoice.singleTripLines, requestedTolerance, isCangkang, ratePerKg, invoice.manualData?.freightWeightBasis);
         for (const [i, line] of invoice.singleTripLines.entries()) {
           await tx.singleTripInvoiceLine.update({ where: { id: line.id }, data: group.prices[i] });
         }
@@ -935,18 +936,21 @@ router.patch("/invoices/:id/draft", async (req, res) => {
         const tolerancePercent = requestedTolerance;
         const savedLoads = invoice.manualData?.orderLoads;
         const basis = savedLoads?.[0]?.basis;
-        const billAtInitialWeight = invoice.sourceType === "ORDER" && invoice.manualData?.billAtInitialWeight === true;
-        if (basis) {
+        const freightBasis = invoice.manualData?.freightWeightBasis;
+        const billAtInitialWeight = !freightBasis && invoice.sourceType === "ORDER" && invoice.manualData?.billAtInitialWeight === true;
+        if (freightBasis && savedLoads?.length) {
+          repriced = printOptions.orderLoadsForFreightBasis(savedLoads, freightBasis);
+        } else if (basis) {
           repriced = billAtInitialWeight
             ? savedLoads.map(load => ({ ...load, quantityKg: load.plannedKg }))
             : priceOrderLoads(savedLoads, basis, tolerancePercent);
         }
         const billable = billAtInitialWeight ? plannedKg
-          : repriced ? repriced.reduce((sum, row) => sum + row.quantityKg, 0) : Number(invoice.billableQuantity || actualKg);
-        const billing = { billable, claimableLoss: Math.max(0, plannedKg - billable) };
+          : repriced ? repriced.reduce((sum, row) => sum + row.quantityKg, 0) : Number(invoice.billableQuantity ?? actualKg);
+        const billing = { billable, claimableLoss: freightBasis ? 0 : Math.max(0, plannedKg - billable) };
         subtotal = Math.round(billing.billable * ratePerKg);
         contractSubtotal = Math.round(plannedKg * ratePerKg);
-        cargoLossAmount = Math.max(0, contractSubtotal - subtotal);
+        cargoLossAmount = freightBasis ? 0 : Math.max(0, contractSubtotal - subtotal);
         await tx.invoice.update({ where: { id: invoice.id }, data: { ratePerKg, plannedQuantity: plannedKg, deliveredQuantity: actualKg, billableQuantity: billing.billable, cargoLossQuantity: billing.claimableLoss, tolerancePercent } });
       }
       if (!isCangkang && invoice.customerId && invoice.sourceType !== "MATERIAL") await tx.customer.update({ where: { id: invoice.customerId }, data: { cargoLossTolerancePercent: requestedTolerance } });
@@ -1165,7 +1169,14 @@ async function printInvoice(req, res) {
       Object.assign(header, prepared.saved.header);
     }
     const printRows = prepared?.filled || detailRows;
-    const printAmounts = printOptions.invoicePrintAmounts(invoice, printRows, profile);
+    const freightBasis = profile?.freightWeightBasis;
+    const saveFreight = prepared && req.body.saveFreightBasis === true && freightBasis;
+    if (saveFreight && (invoice.status !== "DRAFT" || invoice.payments.length ||
+        !["ORDER", "SINGLE_TRIP_GROUP"].includes(invoice.sourceType) || invoice.materialInvoices.length)) {
+      throw new Error("Nominal timbangan hanya bisa disimpan untuk draft ongkos angkut dari perjalanan.");
+    }
+    const draftAmounts = saveFreight ? printOptions.draftFreightAmounts(invoice, detailRows, freightBasis) : null;
+    const printAmounts = draftAmounts || printOptions.invoicePrintAmounts(invoice, printRows, profile);
     const printInvoiceData = { ...invoice, ...printAmounts };
     if (prepared) {
       printInvoiceData.order = { ...invoice.order, deliveryOrderNo: header.deliveryOrderNo, spkNo: header.spkNo || header.reference };
@@ -1195,11 +1206,32 @@ async function printInvoice(req, res) {
       const save = (key, data) => prisma.invoicePrintSetting.upsert({ where: { key }, create: { key, data }, update: { data } });
       const writes = [save(invoiceKey, { profile, values: prepared.saved })];
       if (req.body.remember === true) writes.push(save(customerKey, profile));
+      if (draftAmounts) {
+        const orderLoads = invoice.manualData?.orderLoads;
+        const manualData = { ...invoice.manualData, freightWeightBasis: freightBasis };
+        if (orderLoads?.length) manualData.orderLoads = printOptions.orderLoadsForFreightBasis(orderLoads, freightBasis);
+        writes.unshift(prisma.invoice.update({
+          where: { id: invoice.id, status: "DRAFT", updatedAt: invoice.updatedAt, payments: { none: {} } },
+          data: { ...draftAmounts, manualData },
+        }));
+        let cumulativeKg = 0;
+        let cumulativeAmount = 0;
+        const uniformRate = new Set(tripRows.map(row => row.rate)).size === 1;
+        for (const [index, line] of invoice.singleTripLines.entries()) {
+          const billableWeightKg = Number(freightBasis === "initial" ? tripRows[index].initialKg : tripRows[index].unloadedKg);
+          cumulativeKg += billableWeightKg;
+          const amount = uniformRate
+            ? Math.round(cumulativeKg * line.ratePerKg) - cumulativeAmount : Math.round(billableWeightKg * line.ratePerKg);
+          cumulativeAmount += amount;
+          writes.push(prisma.singleTripInvoiceLine.update({ where: { id: line.id }, data: { billableWeightKg, amount } }));
+        }
+      }
       await prisma.$transaction(writes);
     }
     res.locals.printDocument = { title, subtitle: invoice.number, entityId: invoice.id };
     res.type("application/pdf").send(pdf);
   } catch (error) {
+    if (error.code === "P2025") return res.status(409).send("Draft sudah berubah. Muat ulang daftar invoice.");
     res.status(400).send(error.message || "Gagal membuat dokumen invoice");
   }
 }

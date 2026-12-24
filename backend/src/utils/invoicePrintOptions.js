@@ -97,12 +97,34 @@ function freightByWeight(rows, basis) {
 function invoicePrintAmounts(invoice, rows, profile) {
   const selected = freightByWeight(rows, profile?.freightWeightBasis);
   if (!selected) return { subtotal: invoice.subtotal, tax: invoice.tax, total: invoice.total };
+  return freightAmounts(invoice, selected);
+}
+
+function freightAmounts(invoice, selected) {
   const subtotal = selected.amount;
   const taxRate = invoice.manualData?.taxRate;
   const tax = taxRate == null ? Number(invoice.tax || 0) : Math.round(subtotal * Number(taxRate) / 100);
   const total = subtotal - tax;
   if (!Number.isSafeInteger(total) || total < 0) throw new Error("Total cetak dari timbangan yang dipilih tidak valid.");
   return { subtotal, tax, total };
+}
+
+function draftFreightAmounts(invoice, rows, basis) {
+  const selected = freightByWeight(rows, basis);
+  if (!selected) throw new Error("Pilih timbangan untuk menghitung nominal draft.");
+  const amounts = freightAmounts(invoice, selected);
+  if (amounts.total <= 0 || amounts.subtotal > 2147483647) throw new Error("Nominal draft dari timbangan yang dipilih tidak valid.");
+  const pph23Rate = invoice.manualData?.pph23Rate;
+  const discount = pph23Rate == null ? invoice.discount : Math.round(amounts.subtotal * Number(pph23Rate) / 100);
+  return { ...amounts, discount, billableQuantity: selected.kg, cargoLossQuantity: 0, cargoLossAmount: 0 };
+}
+
+function orderLoadsForFreightBasis(loads, basis) {
+  const field = basis === "initial" ? "plannedKg" : "actualKg";
+  if (loads.some(load => blank(load[field]) || !Number.isFinite(Number(load[field])) || Number(load[field]) < 0)) {
+    throw new Error("Data timbangan pada rincian draft belum lengkap.");
+  }
+  return loads.map(load => ({ ...load, quantityKg: Number(load[field]) }));
 }
 
 function prepare(input, rows, header) {
@@ -174,4 +196,4 @@ function customTable(rows, profile) {
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }
-module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers, freightByWeight, invoicePrintAmounts };
+module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers, freightByWeight, invoicePrintAmounts, draftFreightAmounts, orderLoadsForFreightBasis };

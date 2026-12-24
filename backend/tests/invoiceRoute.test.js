@@ -100,3 +100,30 @@ test("invoice 018 bills the smaller column total and prints the same calculation
   assert.equal(draft.billableQuantity, 110320);
   assert.equal(draft.total, 57918000);
 });
+
+test("draft freight uses the selected weigh-in across Piutang and a later rate edit", async () => {
+  const { draftFreightAmounts } = require("../src/utils/invoicePrintOptions");
+  const orderLoads = [{ plannedKg: 30000, actualKg: 30100, quantityKg: 30000, basis: { plannedKg: 30000, lossKg: 0 } }];
+  const draft = {
+    id: "agri", status: "DRAFT", sourceType: "ORDER", ratePerKg: 611, plannedQuantity: 30000, deliveredQuantity: 30100,
+    total: 18330000, subtotal: 18330000, tax: 0, discount: 366600, payments: [],
+    manualData: { taxRate: 0, pph23Rate: 2, orderLoads, freightWeightBasis: "final" },
+  };
+  const rows = [{ unit: "kg", rate: 611, initialKg: 30000, unloadedKg: 30100 }];
+  Object.assign(draft, draftFreightAmounts(draft, rows, "final"));
+  assert.equal(draft.total, 18391100);
+  assert.equal(draft.discount, 367822);
+
+  prisma.$transaction = async run => run({
+    invoice: { findUnique: async () => draft, update: async ({ data }) => Object.assign(draft, data) },
+  });
+  const res = { status() { return this; }, json(body) { this.body = body; } };
+  await handler("/invoices/:id/draft", "patch")({
+    params: { id: draft.id }, body: { ratePerKg: 620, issuedAt: "2026-12-24", dueAt: "2027-01-24" },
+  }, res);
+  assert.ok(res.body.ok, res.body.error);
+  assert.equal(res.body.invoice.total, 18662000);
+  assert.equal(res.body.invoice.balance, 18662000);
+  assert.equal(draft.manualData.orderLoads[0].quantityKg, 30100);
+  assert.equal(draft.cargoLossAmount, 0);
+});

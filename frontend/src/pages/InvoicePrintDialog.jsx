@@ -12,7 +12,7 @@ const dateInputFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
 });
 
-export default function InvoicePrintDialog({ invoice, onClose }) {
+export default function InvoicePrintDialog({ invoice, onClose, onFreightSaved }) {
   const dialog = useRef(null);
   const draggedColumn = useRef(null);
   const [dropColumn, setDropColumn] = useState(null);
@@ -162,6 +162,8 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
   const canUseFreightWeight = data?.rows.length > 0 &&
     data.rows.every(row => row.unit?.toLowerCase() === "kg" && Number.isFinite(Number(row.rate)) && Number(row.rate) > 0);
   const freightWeightBasis = canUseFreightWeight ? profile?.freightWeightBasis || "" : "";
+  const canSaveFreight = invoice.status === "DRAFT" && ["ORDER", "SINGLE_TRIP_GROUP"].includes(invoice.sourceType) && !invoice.materialInvoices?.length;
+  const saveFreightBasis = canSaveFreight && Boolean(freightWeightBasis);
   async function print(event) {
     event.preventDefault();
     if (!data || busy) return;
@@ -178,9 +180,10 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
         header.spkNo = header.reference ?? data.numberFields?.reference ?? "";
       }
       await openPrintDocument(path + "?format=pdf", null, {
-        printData: { profile: { ...profile, orderNumberType, referenceNumberType, freightWeightBasis }, values: { ...values, header }, remember },
+        printData: { profile: { ...profile, orderNumberType, referenceNumberType, freightWeightBasis }, values: { ...values, header }, remember, saveFreightBasis },
       });
       onClose();
+      if (saveFreightBasis) onFreightSaved();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -233,11 +236,12 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
                 setProfile({ ...profile, freightWeightBasis: e.target.value });
                 setError("");
               }}>
-                <option value="">Bawaan</option>
+                <option value="">Nominal tersimpan</option>
                 <option value="initial">Timbangan Awal</option>
                 <option value="final">Timbangan Akhir (Bongkar)</option>
               </select>
-              <small>Ongkos, total, dan terbilang pada PDF mengikuti timbangan yang dipilih.</small>
+              <small>{canSaveFreight ? "Pilihan timbangan memperbarui nominal draft di Piutang dan PDF."
+                : "Pilihan timbangan berlaku pada PDF."}</small>
             </label>
           </div>}
           <h3>Kolom tabel <small>{profile.columns.length} dipilih</small></h3>
@@ -287,7 +291,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
         <div className="ic-loading" role="status"><span/>Memuat data cetak…</div>}
       {error && <p role="alert">{error}</p>}
       {data && <footer><label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>Simpan format untuk pelanggan ini</label>
-        <button type="submit" disabled={!data || busy}><FiPrinter/>{busy ? "Menyiapkan PDF…" : "Buka PDF"}</button></footer>}
+        <button type="submit" disabled={!data || busy}><FiPrinter/>{busy ? "Menyiapkan PDF…" : saveFreightBasis ? "Simpan nominal & buka PDF" : "Buka PDF"}</button></footer>}
     </form>
   </dialog>, document.body);
 }

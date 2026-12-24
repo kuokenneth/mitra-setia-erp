@@ -390,6 +390,15 @@
   flex-shrink: 0;
 }
 
+.supplier-bill-actions .bill-print[aria-pressed="true"] {
+  background: #e9f5ef;
+  border-color: #459471;
+}
+
+.supplier-bill-values .bill-posted-amount {
+  margin: 4px 0 0;
+}
+
 .supplier-bill-actions > .bill-pay {
   flex: 1 0 auto;
 }
