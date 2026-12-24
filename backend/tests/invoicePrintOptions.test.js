@@ -163,3 +163,30 @@ test("recap prints original weight and gross freight without a shrinkage deducti
     assert.match(html, /<dt>Total (?:ongkos|Tagihan)<\/dt><dd>Rp\s127[.]041[.]000/);
   }
 });
+
+test("recap uses the selected scale weight without changing the invoice total", () => {
+  const loads = [
+    { key: "a", unit: "kg", rate: 636, initialKg: 120000, unloadedKg: 119500 },
+    { key: "b", unit: "kg", rate: 636, initialKg: 80000, unloadedKg: 79670 },
+  ];
+  for (const layout of ["standard", "estate"]) {
+    for (const [basis, weight, amount] of [
+      ["initial", "200.000", "127.200.000"], ["final", "199.170", "126.672.120"],
+    ]) {
+      const { settings, filled } = prepare({ profile: { ...profile, layout, freightWeightBasis: basis }, values: {} }, loads, {});
+      assert.equal(settings.freightWeightBasis, basis);
+      const html = invoiceDetailHtml({
+        invoice: { ...invoice, plannedQuantity: 200000, subtotal: 127041000 },
+        rows: filled, profile: settings, total: 127041000,
+      });
+      assert.match(html, /<dt>Partai<\/dt><dd>200\.000 KG/);
+      assert(html.replace(/\u00a0/g, " ").includes(`${weight} Kg × Rp 636 = Rp ${amount}`));
+      assert.match(html, /<dt>Total [Tt]agihan<\/dt><dd>Rp\s127\.041\.000/);
+    }
+  }
+  const finalProfile = { ...profile, freightWeightBasis: "final" };
+  const incomplete = [{ ...loads[0], unloadedKg: null }];
+  assert.throws(() => prepare({ profile: finalProfile, values: {} }, incomplete, {}), /Lengkapi Timbangan Akhir/);
+  const { filled } = prepare({ profile: finalProfile, values: { rows: { a: { unloadedKg: "119500" } } } }, incomplete, {});
+  assert.equal(filled[0].unloadedKg, 119500);
+});

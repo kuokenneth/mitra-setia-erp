@@ -159,6 +159,9 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
         placeholder="Opsional" onChange={e => setValues({ ...values, header: { ...values.header, [key]: e.target.value } })}/>
     </label>;
   }
+  const canUseFreightWeight = data?.rows.length > 0 &&
+    data.rows.every(row => row.unit?.toLowerCase() === "kg" && Number.isFinite(Number(row.rate)) && Number(row.rate) > 0);
+  const freightWeightBasis = canUseFreightWeight ? profile?.freightWeightBasis || "" : "";
   async function print(event) {
     event.preventDefault();
     if (!data || busy) return;
@@ -175,7 +178,7 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
         header.spkNo = header.reference ?? data.numberFields?.reference ?? "";
       }
       await openPrintDocument(path + "?format=pdf", null, {
-        printData: { profile: { ...profile, orderNumberType, referenceNumberType }, values: { ...values, header }, remember },
+        printData: { profile: { ...profile, orderNumberType, referenceNumberType, freightWeightBasis }, values: { ...values, header }, remember },
       });
       onClose();
     } catch (err) { setError(err.message); }
@@ -224,6 +227,19 @@ export default function InvoicePrintDialog({ invoice, onClose }) {
           {numberFields()}
           <p>Judul rekap mengikuti isian <strong>Untuk pembayaran</strong> di tab Kwitansi.</p>
           <p>Rekap dicetak dua kali, masing-masing satu halaman A4. Halaman 2 untuk pelanggan dan halaman 3 untuk pertinggal.</p>
+          {canUseFreightWeight && <div className="ic-fields">
+            <label>Dasar ongkos rekap
+              <select value={freightWeightBasis} onChange={e => {
+                setProfile({ ...profile, freightWeightBasis: e.target.value });
+                setError("");
+              }}>
+                <option value="">Bawaan</option>
+                <option value="initial">Timbangan Awal</option>
+                <option value="final">Timbangan Akhir (Bongkar)</option>
+              </select>
+              <small>Pilihan ini mengubah perhitungan di rekap cetak saja.</small>
+            </label>
+          </div>}
           <h3>Kolom tabel <small>{profile.columns.length} dipilih</small></h3>
           <div className="ic-options">{Object.keys(data.fields).map(key => <label key={key}>
             <input type="checkbox" disabled={key === "plate"} checked={profile.columns.includes(key)} onChange={() => toggle("columns",key)}/>{label(key)}</label>)}</div>

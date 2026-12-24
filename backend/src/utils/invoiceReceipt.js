@@ -1,4 +1,4 @@
-const { customTable, documentNumbers } = require("./invoicePrintOptions");
+const { customTable, documentNumbers, freightByWeight } = require("./invoicePrintOptions");
 const { esc, num, money, date } = require("./printDocument");
 const { terbilang } = require("./cashVoucher");
 
@@ -151,7 +151,7 @@ function routeLine(label, value) {
   return `<p class="permata-route"><span class="permata-route-label">${label}</span><span><strong class="permata-route-name">${esc(name)}</strong>${address ? `<span class="permata-route-address">${addressHtml}</span>` : ""}</span></p>`;
 }
 
-function freightAmounts(invoice, rows, total) {
+function freightAmounts(invoice, rows, total, profile) {
   const billedKg = invoice.billableQuantity ?? (rows.length && rows.every(row => row.billableKg != null)
     ? rows.reduce((sum, row) => sum + Number(row.billableKg), 0) : null);
   const allKg = rows.length > 0 && rows.every(row => row.unit?.toLowerCase() === "kg");
@@ -159,6 +159,18 @@ function freightAmounts(invoice, rows, total) {
     ? rows.reduce((sum, row) => sum + Number(row.initialKg), 0) : null;
   const partaiKg = invoice.plannedQuantity > 0 ? Number(invoice.plannedQuantity) : initialKg ?? billedKg;
   const subtotal = invoice.subtotal ?? total;
+  const selected = freightByWeight(rows, profile?.freightWeightBasis);
+  if (selected) {
+    const weight = `${num(selected.kg)} Kg`;
+    const calculation = selected.rate == null
+      ? `${weight} · Sesuai tarif per baris = ${money(selected.amount)}`
+      : `${weight} × ${money(selected.rate)} = ${money(selected.amount)}`;
+    return {
+      partaiKg, subtotal, calculation,
+      basisLabel: selected.label,
+      hasFreightAdjustment: selected.amount !== total,
+    };
+  }
   const rate = Number(rows[0]?.rate);
   const uniformRate = allKg && rate > 0 && rows.every(row => Number(row.rate) === rate);
   const calculationKg = invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG"
@@ -238,7 +250,7 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     return value < 0 && absolute !== "0" ? `(${absolute})` : absolute;
   };
   const summaryRow = (label, value, className = "") => `<div${className ? ` class="${esc(className)}"` : ""}><dt>${esc(label)}</dt><dd>${esc(value || "-")}</dd></div>`;
-  const { partaiKg, calculation } = freightAmounts(invoice, rows, total);
+  const { partaiKg, calculation, basisLabel, hasFreightAdjustment } = freightAmounts(invoice, rows, total, profile);
   return `<section class="detail-letter freight-detail" aria-labelledby="detail-subject">
     ${freightHeader({ invoice, rows, subject, description, purpose, from, to, partaiKg, profile })}
     ${customTable(rows, profile) || `<table class="detail-grid">
@@ -252,10 +264,11 @@ function invoiceDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     </table>`}
     <dl class="detail-summary">
       ${rates.length ? summaryRow(rateLabel, rates.join(", ")) : ""}
+      ${basisLabel ? summaryRow("Dasar ongkos", basisLabel) : ""}
       ${summaryRow("Ongkos", calculation)}
       ${invoice.tax ? summaryRow("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? summaryRow("Klaim", `-${money(invoice.manualData.claim)}`) : ""}
-      ${summaryRow("Total ongkos", money(total), "detail-total")}
+      ${summaryRow(basisLabel && hasFreightAdjustment ? "Total tagihan" : "Total ongkos", money(total), "detail-total")}
       ${summaryRow("Terbilang", total === 0 ? "Nol rupiah" : terbilang(total))}
       ${invoice.notes ? summaryRow("Catatan", invoice.notes) : ""}
     </dl>
@@ -281,7 +294,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
   const quantity = value => numeric(value) === null ? "-" : num(value);
   const cells = values => values.map(value => `<td class="right">${quantity(value)}</td>`).join("");
   const rates = [...new Set(rows.filter(row => row.unit?.toLowerCase() === "kg" && Number(row.rate) > 0).map(row => Number(row.rate)))];
-  const { partaiKg, subtotal, calculation, hasFreightAdjustment } = freightAmounts(invoice, rows, total);
+  const { partaiKg, subtotal, calculation, hasFreightAdjustment, basisLabel } = freightAmounts(invoice, rows, total, profile);
   const dispatchDate = value => {
     if (!value || !Number.isFinite(new Date(value).getTime())) return "-";
     return shortDate.format(new Date(value)).replace(/ (\d{2})(\d{2})$/, "-$2").replace(" ", "-");
@@ -302,6 +315,7 @@ function permataDetailHtml({ invoice, rows, subject, from, to, total, profile, d
     </table>`}
     <dl class="detail-summary permata-charges">
       ${field("Ongkos/Kg", rates.length ? rates.map(rate => `${money(rate)}/Kg`).join(", ") : null)}
+      ${basisLabel ? field("Dasar ongkos", basisLabel) : ""}
       ${field("Ongkos", calculation, subtotal === total && !hasFreightAdjustment ? "permata-charge-total" : "")}
       ${invoice.tax ? field("Pajak", `-${money(invoice.tax)}`) : ""}
       ${Number(invoice.manualData?.claim || 0) ? field("Klaim", `-${money(invoice.manualData.claim)}`) : ""}

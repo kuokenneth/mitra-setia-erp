@@ -73,6 +73,27 @@ function clean(value, max = 100) {
   if (typeof value !== "string" || value.length > max) throw new Error("Isian cetak tidak valid.");
   return value.trim();
 }
+const freightWeightFields = { initial: "initialKg", final: "unloadedKg" };
+
+function freightByWeight(rows, basis) {
+  if (!Object.hasOwn(freightWeightFields, basis)) return null;
+  const field = freightWeightFields[basis];
+  const label = basis === "initial" ? "Timbangan Awal" : "Timbangan Akhir";
+  if (!rows.length || rows.some(row => row.unit?.toLowerCase() !== "kg" || !Number.isFinite(Number(row.rate)) || Number(row.rate) <= 0)) {
+    throw new Error("Dasar timbangan tersedia jika semua baris memiliki ongkos per kg.");
+  }
+  if (rows.some(row => blank(row[field]) || !Number.isFinite(Number(row[field])) || Number(row[field]) < 0)) {
+    throw new Error(`Lengkapi ${label} (kg) pada semua baris sebelum mencetak.`);
+  }
+  const kg = rows.reduce((sum, row) => sum + Number(row[field]), 0);
+  const rates = [...new Set(rows.map(row => Number(row.rate)))];
+  const rate = rates.length === 1 ? rates[0] : null;
+  const amount = rate === null
+    ? rows.reduce((sum, row) => sum + Math.round(Number(row[field]) * Number(row.rate)), 0)
+    : Math.round(kg * rate);
+  return { kg, rate, amount, label };
+}
+
 function prepare(input, rows, header) {
   const { values } = input;
   const profile = normalizeProfile(input.profile);
@@ -87,6 +108,7 @@ function prepare(input, rows, header) {
   const settings = { layout: profile.layout === "estate" ? "estate" : "standard", columns, receipt: list(profile.receipt, receiptFields), extraLabel, receiptLabel: clean(profile.receiptLabel, 40),
     ...(["PO", "DO"].includes(profile.orderNumberType) && { orderNumberType: profile.orderNumberType }),
     ...(["STO", "SPK", "SO"].includes(profile.referenceNumberType) && { referenceNumberType: profile.referenceNumberType }),
+    ...(Object.hasOwn(freightWeightFields, profile.freightWeightBasis) && { freightWeightBasis: profile.freightWeightBasis }),
     rowSort: Object.hasOwn(rowSortOptions, profile.rowSort) ? profile.rowSort : "original" };
   const saved = { rows: {}, header: {} };
   for (const key of Object.keys(header)) {
@@ -109,6 +131,7 @@ function prepare(input, rows, header) {
     if (Object.keys(data).length) saved.rows[row.key] = data;
     return { ...row, date: row.loadingDate, ...data };
   });
+  freightByWeight(filled, settings.freightWeightBasis);
   return { settings, saved, filled: sortRows(filled, settings.rowSort) };
 }
 function customTable(rows, profile) {
@@ -140,4 +163,4 @@ function customTable(rows, profile) {
     '</tr></thead><tbody>' + lines.map(r => '<tr>'+keys.map(k => cell(k,r[k])).join("")+'</tr>').join("") +
     '</tbody><tfoot><tr>'+totals.join("")+'</tr></tfoot></table>';
 }
-module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers };
+module.exports = { fields, receiptFields, standard, estate, defaults, normalizeProfile, prepare, customTable, rowSortOptions, documentNumbers, freightByWeight };
