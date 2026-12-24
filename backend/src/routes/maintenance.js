@@ -481,7 +481,11 @@ router.get("/:id", authRequired, async (req, res) => {
       const value = Number(movement.totalCost || 0);
       if (!Number.isFinite(value)) return sum;
       if (movement.type === "OUT") return sum + value;
-      if (movement.type === "IN" && String(movement.note || "").startsWith("RETURN_OF:")) return sum - value;
+      if (movement.type === "IN") {
+        const note = String(movement.note || "");
+        if (note.startsWith("RETURN_OF:")) return sum - value;
+        if (note.startsWith("REPAIR_SECOND_OF:")) return sum + value;
+      }
       return sum;
     }, 0);
     const totalCost = serializedCost + nonSerializedCost;

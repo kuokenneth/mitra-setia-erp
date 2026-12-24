@@ -1554,13 +1554,25 @@ export default function Maintenance() {
   }, [activeJob]);
   const nonSerializedHistoryRows = useMemo(() => {
     const movements = activeJob?.movements || [];
+    const repairReceipts = new Map();
+    for (const movement of movements) {
+      if (movement.type !== "IN" || movement.stockUnitId) continue;
+      const sourceId = String(movement.note || "").match(/^REPAIR_SECOND_OF:([^\s·]+)/)?.[1];
+      if (sourceId) repairReceipts.set(sourceId, (repairReceipts.get(sourceId) || 0) + Number(movement.qty || 0));
+    }
     return movements
       .filter((movement) => !movement.stockUnitId && (
         movement.type === "OUT"
-        || (movement.type === "IN" && String(movement.note || "").startsWith("RETURN_OF:"))
+        || (movement.type === "IN" && /^(RETURN_OF|REPAIR_SECOND_OF):/.test(String(movement.note || "")))
         || (movement.type === "ADJUST" && movement.fromTruckId)
       ))
-      .map((movement) => {
+      .flatMap((movement) => {
+        const note = String(movement.note || "");
+        const isRepairReceipt = movement.type === "IN" && note.startsWith("REPAIR_SECOND_OF:");
+        const isRepairRequest = movement.type === "ADJUST" && note.startsWith("NON_SERIAL_REPAIR_OF:");
+        const pendingQty = Number(movement.qty || 0) - (repairReceipts.get(movement.id) || 0);
+        if (isRepairRequest && pendingQty <= 0.000001) return [];
+
         const returnedQty = movement.type === "OUT"
           ? movements
             .filter((row) => (row.type === "IN" && String(row.note || "").startsWith(`RETURN_OF:${movement.id}`))
@@ -1570,8 +1582,8 @@ export default function Maintenance() {
         return {
           ...movement,
           returnedQty,
-          displayQty: movement.type === "OUT" ? Math.max(0, Number(movement.qty || 0) - returnedQty) : Number(movement.qty || 0),
-          historyType: movement.type === "IN" ? "DIKEMBALIKAN" : movement.type === "ADJUST" ? "PERBAIKAN" : "OUT",
+          displayQty: isRepairRequest ? pendingQty : Math.max(0, Number(movement.qty || 0) - returnedQty),
+          historyType: isRepairReceipt ? "PERBAIKAN DITERIMA" : movement.type === "IN" ? "DIKEMBALIKAN" : movement.type === "ADJUST" ? "PERBAIKAN" : "OUT",
           displayNote: stockMovementNote(movement.note),
         };
       });
@@ -2512,8 +2524,8 @@ export default function Maintenance() {
                             {m.displayQty}{m.type === "OUT" && returnedQty > 0 ? <small style={{ display: "block", color: BRAND.textMuted, fontWeight: 400 }}>Awal {m.qty}, dikembalikan {returnedQty}</small> : null}
                           </td>
                           <td style={{ padding: "12px 8px", color: BRAND.textLight, whiteSpace: "nowrap" }}>{m.unitPrice == null ? "—" : fmtMoney(m.unitPrice)}</td>
-                          <td style={{ padding: "12px 8px", fontWeight: 600, color: BRAND.primary, whiteSpace: "nowrap" }}>{m.totalCost == null ? "—" : `${m.type === "IN" ? "−" : ""}${fmtMoney(m.totalCost)}`}</td>
-                          <td className="maintenance-movement-source" style={{ padding: "12px 8px", color: BRAND.textLight }}>{m.type === "IN" ? `${activeJob.truck?.plateNumber || "Armada"} → ${m.toLocation?.name || "Inventory"}` : m.fromTruck?.plateNumber ? `${m.fromTruck.plateNumber} → ${m.toTruck?.plateNumber || activeJob.truck?.plateNumber}` : m.fromLocation?.name || "—"}</td>
+                          <td style={{ padding: "12px 8px", fontWeight: 600, color: BRAND.primary, whiteSpace: "nowrap" }}>{m.totalCost == null ? "—" : `${m.historyType === "DIKEMBALIKAN" ? "−" : ""}${fmtMoney(m.totalCost)}`}</td>
+                          <td className="maintenance-movement-source" style={{ padding: "12px 8px", color: BRAND.textLight }}>{m.historyType === "PERBAIKAN DITERIMA" ? m.toLocation?.name || "Bengkel luar" : m.type === "IN" ? `${activeJob.truck?.plateNumber || "Armada"} → ${m.toLocation?.name || "Inventory"}` : m.fromTruck?.plateNumber ? `${m.fromTruck.plateNumber} → ${m.toTruck?.plateNumber || activeJob.truck?.plateNumber}` : m.fromLocation?.name || "—"}</td>
                           <td style={{ padding: "12px 8px", color: BRAND.textMuted }}>{m.displayNote || "—"}</td>
                           <td className="maintenance-history-action-cell" style={{ padding: "12px 8px" }}>{returnableQty>0&&activeJob.status==="OPEN"?<div className="maintenance-history-actions">{!isOil && <button type="button" className="maintenance-history-action-button repair" onClick={()=>openReturnStock(m,"REPAIR_SECOND")} disabled={usingStock} title="Kirim barang untuk diperbaiki" aria-label={`Perbaiki ${m.item?.name||"barang"}`}><FiTool/><span>Perbaiki</span></button>}<button type="button" className="maintenance-history-action-button return" onClick={()=>openReturnStock(m,"RETURN")} disabled={usingStock} title="Kembalikan barang ke gudang" aria-label={`Kembalikan ${m.item?.name||"barang"}`}><FiRefreshCw/><span>Kembalikan</span></button></div>:returnedQty>0?<span className="maintenance-history-action-status"><FiCheck/> Diproses {returnedQty}</span>:<span className="maintenance-history-action-empty">—</span>}</td>
                         </tr>})}
