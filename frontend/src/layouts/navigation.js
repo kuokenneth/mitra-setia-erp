@@ -18,7 +18,11 @@ export function buildNavigation(role, access, mitra) {
     ...(access?.canViewPriceAnalytics === false ? [] : [{ to: "/price-analytics", label: "Analitik Harga Sparepart", icon: FiTrendingUp }]),
   ];
   if (role === "DRIVER") return [{ label: "Pengemudi", icon: FiClipboard, items: [{ to: "/driver/jobs", label: "Tugas Saya", icon: FiClipboard }] }];
-  if (role === "SPAREPART_ADMIN") return [...(mitra?.allowed && !access?.allowedPages ? [{ to: "/mitra-ai", label: "Mitra AI", icon: LuSparkles }] : []), { label: "Bengkel & Pembelian", icon: FiTool, items: workshop }];
+  if (role === "SPAREPART_ADMIN") return [...(mitra?.allowed && !access?.allowedPages ? [{ to: "/mitra-ai", label: "Mitra AI", icon: LuSparkles }] : []), { label: "Bengkel & Pembelian", icon: FiTool, items: workshop },
+    ...(access?.receivablesDraftOnly ? [{ label: "Keuangan", icon: FiDollarSign, items: [
+      { to: "/receivables", label: "Piutang", icon: FiCreditCard },
+    ] }] : []),
+  ];
   const groups = [
     { to: "/dashboard", label: "Dashboard", icon: FiBarChart2 },
     ...(mitra?.allowed ? [{ to: "/mitra-ai", label: "Mitra AI", icon: LuSparkles }] : []),

@@ -17,7 +17,9 @@ const { fitReceiptCopies, detailHeading, invoiceReceiptHtml, invoiceDetailSheet,
 
 const router = express.Router();
 // Keep the running server aligned with the generated Prisma relations.
-router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF"));
+const requireFinanceRole = requireRole("OWNER", "ADMIN", "STAFF");
+router.use(authRequired, (req, res, next) =>
+  req.user.receivablesDraftOnly ? next() : requireFinanceRole(req, res, next));
 
 // A shared truck may still be delivering another DO after this allocation is confirmed.
 const completedAllocationWhere = {
@@ -53,7 +55,11 @@ const invoiceInclude = {
   payments: { include: { createdBy: { select: { name: true } } }, orderBy: { receivedAt: "desc" } },
 };
 
-router.post("/manual-invoices", async (req, res) => {
+router.post("/manual-invoices", saveManualInvoice);
+router.patch("/manual-invoices/:id/draft", saveManualInvoice);
+async function saveManualInvoice(req, res) {
+  const draftId = req.params?.id;
+  if (draftId && !req.user.receivablesDraftOnly) return res.status(403).json({ error: "Akses dibatasi" });
   try {
     const { customerId, dueAt, type, title, fromText, toText, reference, deliveryOrderNo, spkNo, receipt, notes, lines = [] } = req.body;
     if (!["FERTILIZER", "CANGKANG", "MATERIAL"].includes(type)) throw new Error("Jenis tagihan manual tidak valid");
@@ -92,15 +98,27 @@ router.post("/manual-invoices", async (req, res) => {
     const total = subtotal - tax;
     if (total <= 0) throw new Error("Total tagihan harus lebih dari nol");
     const invoiceId = await prisma.$transaction(async tx => {
+      const values = { customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || null, billingAddress: customer.address || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, materialSubtotal: type === "MATERIAL" ? subtotal : 0, tax, discount, total, notes: String(notes || "").trim() || null, manualData: { title: String(title || "").trim(), fromText: String(fromText || "").trim(), toText: String(toText || "").trim(), reference: String(reference || "").trim(), deliveryOrderNo: String(deliveryOrderNo || "").trim(), spkNo: String(spkNo || "").trim(), receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim, type } };
+      if (draftId) {
+        const updated = await tx.invoice.update({
+          where: { id: draftId, status: "DRAFT", sourceType: `MANUAL_${type}` },
+          data: { ...values, manualLines: { deleteMany: {}, create: prepared } },
+          select: { id: true },
+        });
+        return updated.id;
+      }
       const number = await nextInvoiceNumber(tx, "INV-TGL");
-      const created = await tx.invoice.create({ data: { number, billingKey: `MANUAL:${type}:${Date.now()}`, sourceType: `MANUAL_${type}`, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || null, billingAddress: customer.address || null, issuedAt, dueAt: dueDate, subtotal, contractSubtotal: subtotal, materialSubtotal: type === "MATERIAL" ? subtotal : 0, tax, discount, total, notes: String(notes || "").trim() || null, manualData: { title: String(title || "").trim(), fromText: String(fromText || "").trim(), toText: String(toText || "").trim(), reference: String(reference || "").trim(), deliveryOrderNo: String(deliveryOrderNo || "").trim(), spkNo: String(spkNo || "").trim(), receipt: String(receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate), taxRate, pph23Rate, claim, type }, createdById: req.user.id, manualLines: { create: prepared } }, select: { id: true } });
+      const created = await tx.invoice.create({ data: { ...values, number, billingKey: `MANUAL:${type}:${Date.now()}`, sourceType: `MANUAL_${type}`, createdById: req.user.id, manualLines: { create: prepared } }, select: { id: true } });
       return created.id;
     });
     const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: invoiceInclude });
     if (!invoice) throw new Error("Invoice berhasil dibuat tetapi gagal dimuat kembali");
-    res.status(201).json({ ok: true, invoice: summarize(invoice) });
-  } catch (error) { res.status(400).json({ error: error.message || "Gagal membuat tagihan tunggal" }); }
-});
+    res.status(draftId ? 200 : 201).json({ ok: true, invoice: summarize(invoice) });
+  } catch (error) {
+    if (error.code === "P2025") return res.status(409).json({ error: "Draft sudah berubah. Muat ulang daftar invoice." });
+    res.status(400).json({ error: error.message || "Gagal menyimpan tagihan tunggal" });
+  }
+}
 
 function amount(value, name) {
   const parsed = Number(value);
@@ -880,6 +898,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
     const saved = await prisma.$transaction(async tx => {
       const invoice = await tx.invoice.findUnique({ where: { id: req.params.id }, include: { customer: true, order: { include: { customer: true, trips: { where: { status: "COMPLETED" } }, tripAllocations: { where: completedAllocationWhere } } }, singleTripLines: { include: { trip: { select: { cargoCategorySnap: true } } } }, materialInvoices: { include: { lines: true } } } });
       if (!invoice || invoice.status !== "DRAFT") throw new Error("Hanya invoice Draft yang dapat diubah");
+      if (invoice.sourceType?.startsWith("MANUAL_")) throw new Error("Gunakan formulir Tagihan Tunggal");
       let contractSubtotal = 0;
       let materialSubtotal = 0;
       let subtotal = 0;
@@ -935,7 +954,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
       const discount = Math.round(subtotal * pph23Rate / 100);
       const total = subtotal - tax;
       if (total <= 0) throw new Error("Total invoice harus lebih dari nol");
-      return tx.invoice.update({ where: { id: invoice.id }, data: { issuedAt: invoiceDate(req.body.issuedAt, invoice.issuedAt), dueAt, contractSubtotal, materialSubtotal, subtotal, cargoLossAmount, tax, discount, total, notes: req.body.notes?.trim() || null, manualData: { ...(invoice.manualData && typeof invoice.manualData === "object" ? invoice.manualData : {}), ...(repriced && { orderLoads: repriced }), receipt: String(req.body.receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate, invoice.manualData?.receiptDate || null), taxRate, pph23Rate, claim } }, include: invoiceInclude });
+      return tx.invoice.update({ where: { id: invoice.id, status: "DRAFT" }, data: { issuedAt: invoiceDate(req.body.issuedAt, invoice.issuedAt), dueAt, contractSubtotal, materialSubtotal, subtotal, cargoLossAmount, tax, discount, total, notes: req.body.notes?.trim() || null, manualData: { ...(invoice.manualData && typeof invoice.manualData === "object" ? invoice.manualData : {}), ...(repriced && { orderLoads: repriced }), receipt: String(req.body.receipt || "").trim(), receiptDate: receiptDate(req.body.receiptDate, invoice.manualData?.receiptDate || null), taxRate, pph23Rate, claim } }, include: invoiceInclude });
     });
     res.json({ ok: true, invoice: summarize(saved) });
   } catch (error) { res.status(400).json({ error: error.message || "Gagal menyimpan harga invoice" }); }
@@ -1208,7 +1227,7 @@ router.patch("/invoices/:id/send", async (req, res) => {
     if (current.total <= 0) return res.status(400).json({ error: "Lengkapi harga di Detail Invoice sebelum mengirim" });
     const invoiceId = await prisma.$transaction(async tx => {
       const updated = await tx.invoice.update({
-        where: { id: current.id },
+        where: { id: current.id, status: "DRAFT" },
         data: { status: "SENT", sentAt: new Date() },
         select: { id: true, number: true, total: true, sentAt: true },
       });

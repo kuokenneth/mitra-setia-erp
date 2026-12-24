@@ -6,14 +6,29 @@ const wennyAccount = "cmu29xdj8007nhm2c8dntadr4";
 
 function pageAccess(user) {
   if (user.role === "STAFF" && user.id === wennyAccount) return { canApproveSupplierPayments: true };
+  // Erwin's supplier billing account. Apply the same restrictions even if the workshop page limit is removed.
+  if (user.email?.trim().toLowerCase() === "mitra.setiaa40@gmail.com" &&
+      ["SPAREPART_ADMIN", "STAFF"].includes(user.role)) {
+    const access = { receivablesDraftOnly: true };
+    if (user.id === workshopAccount) {
+      return { ...access, allowedPages: [...pages, "/receivables"], canViewFleetProfitability: false, canViewPriceAnalytics: false };
+    }
+    return access;
+  }
   return user.id === workshopAccount
     ? { allowedPages: pages, canViewFleetProfitability: false, canViewPriceAnalytics: false }
     : {};
 }
 
 function allowsRequest(user, req) {
-  if (!user.allowedPages) return true;
   const base = req.baseUrl.toLowerCase();
+  if (base === "/receivables" && user.receivablesDraftOnly) {
+    if (req.method === "PATCH") return /^\/(?:manual-)?invoices\/[^/]+\/draft$/.test(req.path);
+    if (req.method === "POST" && ["/invoices", "/manual-invoices"].includes(req.path)) return true;
+    return req.method === "GET" || (req.method === "POST" &&
+      /^\/(invoice-handover|invoices\/[^/]+)\/print$/.test(req.path));
+  }
+  if (!user.allowedPages) return true;
   if (["/material-stock", "/inventory", "/maintenance", "/purchasing", "/api/uploads"].includes(base)) return true;
   if (req.method !== "GET") return false;
   // Only the list lookups required by workshop and material forms.
