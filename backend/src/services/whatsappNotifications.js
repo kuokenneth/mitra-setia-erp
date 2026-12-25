@@ -1,13 +1,21 @@
+const { readProof } = require("./notificationProof");
 const REQUIRED_CONFIG = [
   "WHATSAPP_ACCESS_TOKEN",
   "WHATSAPP_PHONE_NUMBER_ID",
-  "WHATSAPP_OWNER_NUMBER",
   "WHATSAPP_OWNER_TEMPLATE",
   "WHATSAPP_GRAPH_VERSION",
 ];
 
-function cleanPhone(value) {
-  return String(value || "").replace(/\D/g, "");
+function recipients({ kennethOnly } = {}) {
+  const list = process.env.WHATSAPP_OWNER_NUMBERS?.trim() || process.env.WHATSAPP_OWNER_NUMBER || "";
+  const values = kennethOnly ? [process.env.WHATSAPP_KENNETH_NUMBER || ""] : list.split(/[,;\n]/);
+  return [...new Set(values.map(value => value.trim().replace(/^\+/, ""))
+    .filter(phone => /^[1-9]\d{7,14}$/.test(phone)))];
+}
+
+function templateText(value, limit) {
+  const text = String(value || "").replace(/[\r\n]+/g, " · ").replace(/\s+/g, " ").trim() || "-";
+  return text.length > limit ? text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…" : text;
 }
 
 function frontendLink(path) {
@@ -16,18 +24,57 @@ function frontendLink(path) {
   return `${base}${String(path || "").startsWith("/") ? "" : "/"}${path || ""}`;
 }
 
-function whatsappOwnerConfigured() {
-  return process.env.WHATSAPP_ENABLED === "true" && REQUIRED_CONFIG.every(key => String(process.env[key] || "").trim());
+function whatsappOwnerConfigured(payload) {
+  return process.env.WHATSAPP_ENABLED === "true" && recipients(payload).length > 0 && REQUIRED_CONFIG.every(key => String(process.env[key] || "").trim());
 }
 
-async function notifyOwner({ event, title, details, path }) {
-  if (!whatsappOwnerConfigured()) return { sent: false, reason: "disabled" };
-
+function graphBase() {
   const graphVersion = String(process.env.WHATSAPP_GRAPH_VERSION).trim();
   const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID).trim();
-  const endpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
+  return `https://graph.facebook.com/${graphVersion}/${phoneNumberId}`;
+}
+
+async function uploadProof(proof) {
+  if (!proof || !process.env.WHATSAPP_OWNER_IMAGE_TEMPLATE?.trim()) return null;
+  const data = await readProof(proof);
+  if (!data || data.content.length > 5000000) return null;
+  const type = data.file.mimeType;
+  if (!["image/jpeg", "image/png"].includes(type)) return null;
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("file", new Blob([data.content], { type }), type === "image/png" ? "proof.png" : "proof.jpg");
+  const response = await fetch(graphBase() + "/media", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` },
+    signal: AbortSignal.timeout(15000),
+    body: form,
+  });
+  if (!response.ok) throw new Error("Upload failed");
+  return (await response.json()).id || null;
+}
+
+async function sendOwnerWhatsapp(payload) {
+  if (!whatsappOwnerConfigured(payload)) return { sent: false, reason: "disabled" };
+
+  const imageId = await uploadProof(payload.proof).catch(() => {
+    console.warn("Upload foto WhatsApp gagal, menggunakan teks");
+    return null;
+  });
+  const results = await Promise.allSettled(recipients(payload).map(to => sendTemplate(to, payload, imageId)));
+  const failures = results.filter(result => result.status === "rejected");
+  if (failures.length === results.length) throw failures[0].reason;
+  if (failures.length) console.error("WhatsApp gagal untuk %d dari %d penerima", failures.length, results.length);
+  return { sent: true, accepted: results.length - failures.length, failed: failures.length };
+}
+
+async function sendTemplate(to, payload, imageId) {
+  const claim = payload.claim;
+
+  const { event, title, details, path } = payload;
+  const endpoint = graphBase() + "/messages";
   const response = await fetch(endpoint, {
     method: "POST",
+    signal: AbortSignal.timeout(8000),
     headers: {
       Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
       "Content-Type": "application/json",
@@ -35,37 +82,34 @@ async function notifyOwner({ event, title, details, path }) {
     body: JSON.stringify({
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to: cleanPhone(process.env.WHATSAPP_OWNER_NUMBER),
+      to,
       type: "template",
       template: {
-        name: String(process.env.WHATSAPP_OWNER_TEMPLATE).trim(),
+        name: (claim ? process.env.WHATSAPP_CLAIM_TEMPLATE : imageId ? process.env.WHATSAPP_OWNER_IMAGE_TEMPLATE : process.env.WHATSAPP_OWNER_TEMPLATE).trim(),
         language: { code: String(process.env.WHATSAPP_TEMPLATE_LANGUAGE || "id").trim() },
-        components: [{
+        components: [
+          ...(imageId ? [{ type: "header", parameters: [{ type: "image", image: { id: imageId } }] }] : []),
+          {
           type: "body",
-          parameters: [event, title, details, frontendLink(path)].map(text => ({
+          parameters: [templateText(event, 90), templateText(title, 140), templateText(details, 600), frontendLink(path)].map(text => ({
             type: "text",
-            text: String(text || "-").slice(0, 1000),
+            text,
           })),
-        }],
+        },
+        ...(claim ? [{ type: "button", sub_type: "quick_reply", index: "0",
+          parameters: [{ type: "payload", payload: claim }] }] : [])],
       },
     }),
   });
 
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`WhatsApp API ${response.status}: ${body.slice(0, 300)}`);
+  if (imageId && response.status === 400) {
+    console.warn("Template foto WhatsApp ditolak, menggunakan teks");
+    return sendTemplate(to, payload, null);
   }
+  if (!response.ok) throw new Error(`WhatsApp API ${response.status}`);
+  const result = await response.json();
+  if (!result.messages?.[0]?.id) throw new Error("WhatsApp API tidak mengembalikan ID pesan");
   return { sent: true };
 }
 
-async function notifyOwnerSafely(payload) {
-  try {
-    return await notifyOwner(payload);
-  } catch (error) {
-    // Notifications must never roll back or interrupt the ERP transaction.
-    console.error("Owner WhatsApp notification failed:", error.message);
-    return { sent: false, reason: "provider_error" };
-  }
-}
-
-module.exports = { notifyOwnerSafely, whatsappOwnerConfigured };
+module.exports = { graphBase, recipients, sendTemplate, sendOwnerWhatsapp, whatsappOwnerConfigured };

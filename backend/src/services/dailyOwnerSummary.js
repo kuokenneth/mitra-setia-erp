@@ -1,5 +1,5 @@
 const { prisma } = require("../prisma");
-const { emailOwnerConfigured, sendOwnerEmail } = require("./emailNotifications");
+const { ownerConfigured, sendOwnerNotification } = require("./ownerNotifications");
 
 const JAKARTA_UTC_OFFSET_HOURS = 7;
 const SUMMARY_HOUR = 18;
@@ -122,8 +122,8 @@ async function buildDailyOwnerSummary(now = new Date()) {
 }
 
 async function sendDailyOwnerSummary() {
-  if (!emailOwnerConfigured()) return { sent: false, reason: "disabled" };
-  return sendOwnerEmail(await buildDailyOwnerSummary());
+  if (!ownerConfigured()) return { sent: false, reason: "disabled" };
+  return sendOwnerNotification(await buildDailyOwnerSummary());
 }
 
 function scheduleNextSummary() {
@@ -143,7 +143,7 @@ function scheduleNextSummary() {
 function startDailyOwnerSummary() {
   if (process.env.DAILY_OWNER_SUMMARY_ENABLED === "false") return;
   scheduleNextSummary();
-  console.log("Daily owner email summary scheduled for 18:00 WIB");
+  console.log("Daily owner summary scheduled for 18:00 WIB");
 }
 
 module.exports = { buildDailyOwnerSummary, nextRunDelay, sendDailyOwnerSummary, startDailyOwnerSummary };

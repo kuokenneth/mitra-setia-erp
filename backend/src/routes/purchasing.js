@@ -1,7 +1,10 @@
+const claims = require("../services/orderClaims");
 const { splitBossServices, bossLine } = require("../utils/bossServiceShare");
 const { refreshAllocatedMovementCosts } = require("../utils/refreshAllocatedMovementCosts");
 const { parseJakartaDate, supplierPaymentDate, statementDateKey } = require("../utils/supplierPaymentDate");
 const { roundUnitPrice } = require("../utils/unitPrice");
+const { addedPpnFor } = require("../utils/supplierBillPpn");
+const { randomUUID } = require("node:crypto");
 const express = require("express");
 const ExcelJS = require("exceljs");
 const { prisma } = require("../prisma");
@@ -9,7 +12,7 @@ const { authRequired } = require("../middleware/authRequired");
 const { requireRole } = require("../middleware/requireRole");
 const { SYSTEM_ACCOUNTS, cashCode, postJournal } = require("../services/accounting");
 const { esc, num: fmtNum, money, date: fmtDate, documentHtml, sendPrintable } = require("../utils/printDocument");
-const { notifyOwnerSafely } = require("../services/emailNotifications");
+const { notifyOwnerSafely } = require("../services/ownerNotifications");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const router = express.Router();
 const { isRepairService, allocateServices } = require("../utils/serviceAllocation");
@@ -252,12 +255,7 @@ router.get("/overview", async (req, res) => {
       delete receipt.bossPurchaseReceipt;
     }
   }
-  const billsWithPrintAmounts = bills.map(bill => ({ ...bill, printAmounts: {
-    shown: bill.amount,
-    hidden: bill.amount,
-    exclusive: exclusivePpnTotal(bill.amount),
-  } }));
-  res.json({ ok: true, requests, orders, suppliers, locations, items: items.filter(item => !isRepairService(item)), retreadingUnits, repairingUnits, bills: billsWithPrintAmounts, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
+  res.json({ ok: true, requests, orders, suppliers, locations, items: items.filter(item => !isRepairService(item)), retreadingUnits, repairingUnits, bills, trucks, nonSerializedRepairQueue, directRetreadReceipts: directRetreadReceiptRows, repairBillCandidates, canEditSupplierBillPrices: canEditSupplierBillPrices(req.user) });
 });
 
 const repairReceiptProofFields = { id: true, fileName: true, mimeType: true };
@@ -556,17 +554,13 @@ router.get("/receipts/monthly/print", async (req, res) => {
   }));
 });
 function exclusivePpnRows(total) {
-  const totalWithPpn = exclusivePpnTotal(total);
+  const ppn = addedPpnFor(total);
   return [
     ["Jumlah harga", total],
     ["DPP Nilai Lain (11/12 × Jumlah Harga)", total * 11 / 12],
-    ["PPN (12% × DPP Nilai Lain)", totalWithPpn - total],
-    ["Total akhir", totalWithPpn],
+    ["PPN (12% × DPP Nilai Lain)", ppn],
+    ["Total akhir", total + ppn],
   ];
-}
-
-function exclusivePpnTotal(total) {
-  return total + Math.round(total * 11 / 100);
 }
 
 function receiptTotalRows(rows) {
@@ -681,6 +675,9 @@ router.post("/bills/:id/receipt-print", printSupplierBill);
 
 async function printSupplierBill(req, res) {
   const save = req.method === "POST";
+  if (save && !["OWNER", "ADMIN"].includes(req.user.role) && !canEditSupplierBillPrices(req.user)) {
+    return res.status(403).json({ error: "Anda tidak memiliki akses untuk mengubah nominal tagihan supplier." });
+  }
   const requestedMode = save ? req.body?.ppn : req.query?.ppn;
   if ((save || requestedMode !== undefined) && !["shown", "hidden", "exclusive"].includes(requestedMode)) {
     return res.status(400).json({ error: "Pilih format PPN yang tersedia." });
@@ -700,6 +697,7 @@ async function printSupplierBill(req, res) {
         },
       },
       repairItems: { include: { movement: { include: { item: true, maintenance: { include: { truck: true } } } } } },
+      payments: { select: { amount: true, status: true } },
     },
   });
   if (!bill) return res.status(404).json({ error: "Tagihan supplier tidak ditemukan" });
@@ -710,12 +708,16 @@ async function printSupplierBill(req, res) {
   const repairRows = bill.repairItems.map((line, index) => `<tr><td class="center">${goodsRows.length + index + 1}</td><td>Jasa perbaikan<br><span class="muted">${esc(line.movement.maintenance?.number || "-")}</span></td><td>${esc(line.movement.item.sku)}</td><td>${esc(line.movement.item.name)}${line.movement.maintenance?.truck?.plateNumber ? `<br><span class="muted">${esc(line.movement.maintenance.truck.plateNumber)}</span>` : ""}</td><td class="right">${fmtNum(line.qty)}</td><td>${esc(line.movement.item.unit)}</td><td class="right">${money(line.unitPrice)}</td><td class="right">${money(line.amount)}</td></tr>`);
   const rows = [...goodsRows, ...repairRows].join("");
   const ppnMode = requestedMode ?? bill.printPpnMode;
-  const taxableTotal = bill.includesPpn === true ? bill.amount : bill.includesPpn === false ? 0 : selectedRows.reduce((sum, { line, receiptItem }) =>
+  const previousPpn = bill.addedPpn || 0;
+  const baseAmount = bill.amount - previousPpn;
+  const addedPpn = ppnMode === "exclusive" ? addedPpnFor(baseAmount) : 0;
+  const total = baseAmount + addedPpn;
+  const taxableTotal = bill.includesPpn === true ? baseAmount : bill.includesPpn === false ? 0 : selectedRows.reduce((sum, { line, receiptItem }) =>
     sum + (receiptItem.includesPpn !== false ? line.amount : 0), 0);
   const includedPpn = Math.round(taxableTotal * 11 / 111);
-  const totals = ppnMode === "exclusive" ? exclusivePpnRows(bill.amount) : [
-    ...(ppnMode === "shown" && taxableTotal > 0 ? [["Harga sebelum PPN", bill.amount - includedPpn], ["PPN", includedPpn]] : []),
-    ["Total faktur", bill.amount],
+  const totals = ppnMode === "exclusive" ? exclusivePpnRows(baseAmount) : [
+    ...(ppnMode === "shown" && taxableTotal > 0 ? [["Harga sebelum PPN", baseAmount - includedPpn], ["PPN", includedPpn]] : []),
+    ["Total faktur", baseAmount],
   ];
   const html = documentHtml({
     title: "FAKTUR PEMBELIAN",
@@ -730,11 +732,38 @@ async function printSupplierBill(req, res) {
       <div class="signatures"><div>Pengirim / Supplier</div><div>Penerima</div><div>Diperiksa oleh</div></div>`,
   });
   if (save) {
-    const updated = await prisma.supplierBill.updateMany({
-      where: { id: bill.id, updatedAt: bill.updatedAt },
-      data: { printPpnMode: ppnMode },
-    });
-    if (!updated.count) return res.status(409).json({ error: "Tagihan sudah berubah. Muat ulang lalu coba cetak kembali." });
+    if (bill.status === "VOID") {
+      return res.status(409).json({ error: "Tagihan sudah dibatalkan. Muat ulang untuk mencetak salinannya." });
+    }
+    const paid = bill.payments.filter(payment => payment.status === "PAID").reduce((sum, payment) => sum + payment.amount, 0);
+    const pending = bill.payments.filter(payment => payment.status === "WAITING_PAYMENT_APPROVAL").reduce((sum, payment) => sum + payment.amount, 0);
+    if (pending > 0 && total < paid + pending) {
+      return res.status(409).json({ error: "Selesaikan pengajuan pembayaran yang masih menunggu sebelum mengurangi nominal tagihan." });
+    }
+    if (total > 2147483647) return res.status(400).json({ error: "Total tagihan melebihi batas nominal." });
+    const status = pending > 0 ? "WAITING_PAYMENT_APPROVAL" : paid >= total ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "OPEN";
+    const difference = addedPpn - previousPpn;
+    try {
+      const applied = await prisma.$transaction(async tx => {
+        const updated = await tx.supplierBill.updateMany({
+          where: { id: bill.id, updatedAt: bill.updatedAt },
+          data: { printPpnMode: ppnMode, addedPpn, amount: total, status },
+        });
+        if (!updated.count) return false;
+        if (difference) {
+          const [debitCode, creditCode] = difference > 0 ? [SYSTEM_ACCOUNTS.EXPENSE, SYSTEM_ACCOUNTS.AP] : [SYSTEM_ACCOUNTS.AP, SYSTEM_ACCOUNTS.EXPENSE];
+          await postJournal(tx, {
+            description: `Penyesuaian PPN tagihan ${bill.number}`, sourceType: "SUPPLIER_BILL_PPN", sourceId: randomUUID(), createdById: req.user.id,
+            lines: [{ code: debitCode, debit: Math.abs(difference) }, { code: creditCode, credit: Math.abs(difference) }],
+          });
+        }
+        return true;
+      }, { isolationLevel: "Serializable" });
+      if (!applied) return res.status(409).json({ error: "Tagihan sudah berubah. Muat ulang lalu coba cetak kembali." });
+    } catch (error) {
+      if (["P2034", "P2002"].includes(error.code)) return res.status(409).json({ error: "Tagihan sedang berubah. Muat ulang lalu coba cetak kembali." });
+      return res.status(400).json({ error: error.message || "Gagal menyimpan nominal tagihan." });
+    }
   }
   res.set("Cache-Control", "no-store");
   sendPrintable(res, html);
@@ -1038,12 +1067,17 @@ router.patch("/requests/:id/approval", requireRole("OWNER", "ADMIN"), async (req
     }
   }
   const result = await prisma.$transaction(async tx => {
+    const pending = await tx.$queryRaw`SELECT status::text AS status FROM "PurchaseRequest" WHERE id = ${req.params.id} FOR UPDATE`;
+    if (pending[0]?.status !== "WAITING_APPROVAL") return null;
     for (const [id, qty] of Object.entries(quantities)) {
       const item = await tx.purchaseRequestItem.findUnique({ where: { id } });
       await tx.purchaseRequestItem.update({ where: { id }, data: { approvedQty: item?.tireRetreadId || item?.partRepairId ? 1 : Number(qty) } });
     }
     return tx.purchaseRequest.update({ where: { id: req.params.id }, data: { status: approved ? "APPROVED" : "REJECTED", approvedById: req.user.id, approvedAt: new Date(), approvalNotes: notes } });
-  }); res.json({ ok: true, request: result });
+  });
+  if (!result) return res.status(409).json({ error: "Permintaan sudah diproses atau tidak tersedia" });
+  if (approved) claims.background(() => claims.announce(result.id, "Disetujui · pilih Saya yang pesan sebelum menghubungi supplier", true));
+  res.json({ ok: true, request: result });
 });
 router.post("/orders", async (req, res) => {
   try {
@@ -1064,7 +1098,11 @@ router.post("/orders", async (req, res) => {
     });
     const wrongSupplier = request.items.find(row => row.tireRetread?.supplierId && row.tireRetread.supplierId !== supplierId);
     if (wrongSupplier) throw new Error("Supplier PO harus sama dengan vendor yang dipilih saat Lepas & Masak");
-    const po = await prisma.$transaction(async tx => tx.purchaseOrder.create({ data: { number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId, supplierId, status: "SENT_TO_SUPPLIER", tax: Number(tax), shippingCost: Number(shippingCost), discount: Number(discount), paymentTerms, deliveryAddress, estimatedArrival: estimatedArrival ? new Date(estimatedArrival) : null, createdById: req.user.id, items: { create: poItems } }, include: includePO }));
+    const po = await prisma.$transaction(async tx => {
+      await claims.guardOrders(tx, [requestId], req.user.id);
+      return tx.purchaseOrder.create({ data: { number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId, supplierId, status: "SENT_TO_SUPPLIER", tax: Number(tax), shippingCost: Number(shippingCost), discount: Number(discount), paymentTerms, deliveryAddress, estimatedArrival: estimatedArrival ? new Date(estimatedArrival) : null, createdById: req.user.id, items: { create: poItems } }, include: includePO });
+    });
+    claims.background(() => claims.announce(requestId, "PO " + po.number + " dibuat oleh " + (req.user.name || "pengguna ERP") + " · jangan pesan ulang"));
     await prisma.partRepair.updateMany({ where: { id: { in: request.items.map(row => row.partRepairId).filter(Boolean) } }, data: { supplierId } });
     res.json({ ok: true, order: po });
   } catch (e) { res.status(500).json({ error: e.message || "Gagal membuat Purchase Order" }); }
@@ -1099,6 +1137,7 @@ router.post("/orders/bulk", async (req, res) => {
     const routingKeys = new Set(prepared.map(({ request }) => request.directUse || request.purpose === "MAINTENANCE_STOCK_REQUEST" ? `MAINTENANCE:${request.maintenanceId || ""}` : request.purpose === "TRUCK" ? `TRUCK:${request.truckId || ""}` : request.purpose === "OPERATIONAL" ? "OPERATIONAL" : "STOCK"));
     if (routingKeys.size > 1) throw new Error("Permintaan dengan tujuan stok, operasional, mobil, atau pekerjaan bengkel yang berbeda tidak dapat digabung dalam satu PO");
     const created = await prisma.$transaction(async tx => {
+      await claims.guardOrders(tx, requestIds, req.user.id);
       const order = await tx.purchaseOrder.create({
         data: {
           number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId: prepared[0].request.id,
@@ -1113,6 +1152,7 @@ router.post("/orders/bulk", async (req, res) => {
       await tx.partRepair.updateMany({ where: { id: { in: prepared.flatMap(entry => entry.request.items.map(item => item.partRepairId).filter(Boolean)) } }, data: { supplierId: supplier.id } });
       return order;
     });
+    for (const id of requestIds) claims.background(() => claims.announce(id, "PO " + created.number + " dibuat oleh " + (req.user.name || "pengguna ERP") + " · jangan pesan ulang"));
     res.json({ ok: true, order: created, orders: [created] });
   } catch (error) {
     res.status(400).json({ error: error.message || "Gagal membuat beberapa Purchase Order" });

@@ -2,8 +2,7 @@ const { createHash } = require("node:crypto");
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const SEND_TIMEOUT_MS = 8000;
 const jwt = require("jsonwebtoken");
-const { prisma } = require("../prisma");
-const { getObject } = require("./r2Storage");
+const { readProof } = require("./notificationProof");
 
 function clean(value) {
   return String(value || "").trim();
@@ -45,29 +44,10 @@ function emailOwnerConfigured() {
     && recipients().length > 0;
 }
 
-async function streamToBuffer(stream) {
-  if (typeof stream?.transformToByteArray === "function") {
-    return Buffer.from(await stream.transformToByteArray());
-  }
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  return Buffer.concat(chunks);
-}
-
 async function inlineProofAttachment(proof) {
-  const match = String(proof?.url || "").match(/^\/api\/uploads\/([^/?#]+)/);
-  if (!match || !String(proof?.mimeType || "").startsWith("image/")) return null;
-  const file = await prisma.storedFile.findUnique({ where: { id: match[1] } });
-  if (!file) return null;
-  let content;
-  if (file.storageProvider === "R2" && file.storageKey) {
-    const object = await getObject(file.storageKey);
-    if (!object.Body) return null;
-    content = await streamToBuffer(object.Body);
-  } else if (file.data) {
-    content = Buffer.from(file.data);
-  }
-  if (!content?.length) return null;
+  const data = await readProof(proof);
+  if (!data) return null;
+  const { file, content } = data;
   return {
     fileId: file.id,
     attachment: {
@@ -144,18 +124,4 @@ async function sendOwnerEmail({ event, title, details, path, actionLabel, proof,
   }
 }
 
-// Pengiriman dilakukan setelah pekerjaan utama masuk event loop. Kegagalan email
-// tidak boleh memperlambat atau membatalkan transaksi operasional ERP.
-async function notifyOwnerSafely(payload) {
-  if (!emailOwnerConfigured()) return { sent: false, reason: "disabled" };
-  setImmediate(() => {
-    sendOwnerEmail(payload)
-      .then(result => console.log("Owner email notification sent:", result.deliveries || []))
-      .catch(error => {
-        console.error("Owner email notification failed:", error.message);
-      });
-  });
-  return { sent: false, queued: true };
-}
-
-module.exports = { notifyOwnerSafely, sendOwnerEmail, emailOwnerConfigured };
+module.exports = { sendOwnerEmail, emailOwnerConfigured };

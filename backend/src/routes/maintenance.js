@@ -10,7 +10,7 @@ const { assertRetreadTarget } = require("../utils/tireRetread");
 
 const router = express.Router();
 const OIL_CHANGE_INTERVAL_KM = 8500;
-const { notifyOwnerSafely } = require("../services/emailNotifications");
+const { notifyOwnerSafely } = require("../services/ownerNotifications");
 
 function canWrite(user) {
   return ["OWNER", "ADMIN", "STAFF", "SPAREPART_ADMIN"].includes(user?.role);

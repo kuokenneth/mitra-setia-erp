@@ -1,5 +1,5 @@
 const { prisma } = require("../prisma");
-const { emailOwnerConfigured, sendOwnerEmail } = require("./emailNotifications");
+const { ownerConfigured, sendOwnerNotification } = require("./ownerNotifications");
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -22,7 +22,7 @@ async function remindPurchaseRequest(request) {
   if (!claim.count) return false;
   try {
     const items = request.items.map(row => `${row.item.name} · ${row.originalQty} ${row.item.unit}`).join(", ");
-    await sendOwnerEmail({
+    await sendOwnerNotification({
       event: "Pengajuan sparepart belum disetujui selama 1 jam",
       title: request.maintenance?.truck?.plateNumber
         ? `${request.number} · ${request.maintenance.truck.plateNumber}`
@@ -40,7 +40,7 @@ async function remindPurchaseRequest(request) {
 }
 
 async function checkApprovalReminders(now = new Date()) {
-  if (!emailOwnerConfigured()) return { sent: 0, reason: "disabled" };
+  if (!ownerConfigured()) return { sent: 0, reason: "disabled" };
   if (checkInProgress) return { sent: 0, reason: "running" };
   checkInProgress = true;
   try {
@@ -71,7 +71,7 @@ function startApprovalReminderEmails() {
     checkApprovalReminders().catch(error => console.error("Approval reminder check failed:", error.message));
   }, CHECK_INTERVAL_MS);
   reminderInterval.unref?.();
-  console.log("Approval reminder emails scheduled for pending items older than 1 hour");
+  console.log("Approval reminders scheduled for pending items older than 1 hour");
 }
 
 module.exports = { checkApprovalReminders, startApprovalReminderEmails };

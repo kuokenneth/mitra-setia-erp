@@ -73,6 +73,7 @@ app.use(cors(corsOptions));
 // ✅ Handle preflight for all routes
 app.options(/.*/, cors(corsOptions));
 
+app.use("/webhooks/whatsapp", require("./routes/whatsapp"));
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(morgan("dev"));
@@ -164,4 +165,6 @@ app.listen(port, () => {
   startGpsEventRetention();
   startDailyOwnerSummary();
   startApprovalReminderEmails();
+  const claims = require("./services/orderClaims");
+  setInterval(() => claims.background(claims.remind), 5 * 60 * 1000).unref();
 });

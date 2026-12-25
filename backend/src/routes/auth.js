@@ -4,7 +4,7 @@ const bcrypt = require("bcrypt");
 const { prisma } = require("../prisma");
 const { signToken, requireAuth } = require("../auth");
 const { rateLimit } = require("../middleware/rateLimit");
-const { notifyOwnerSafely } = require("../services/emailNotifications");
+const { notifyOwnerSafely } = require("../services/ownerNotifications");
 
 const router = express.Router();
 

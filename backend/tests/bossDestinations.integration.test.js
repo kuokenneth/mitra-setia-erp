@@ -10,7 +10,7 @@ test("Boss approval splits repeated SKUs, serialized goods and services across d
   process.env.DATABASE_URL = url;
   const { prisma: db } = require("../src/prisma");
   t.after(() => db.$disconnect());
-  t.mock.method(require("../src/services/emailNotifications"), "notifyOwnerSafely", async () => {});
+  t.mock.method(require("../src/services/ownerNotifications"), "notifyOwnerSafely", async () => {});
   const router = require("../src/routes/purchasing");
   const name = randomUUID();
   const user = await db.user.create({ data: { email: name+"@example.test", password: "unused", role: "OWNER" } });

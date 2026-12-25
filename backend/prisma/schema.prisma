@@ -321,6 +321,14 @@ model Supplier {
 }
 
 model PurchaseRequest {
+  buyerId String?
+  buyerName String?
+  claimedAt DateTime?
+  orderedAt DateTime?
+  claimReminderAt DateTime?
+  claimVersion Int @default(0)
+
+  @@index([claimedAt])
   id                     String                       @id @default(cuid())
   number                 String                       @unique
   status                 PurchaseRequestStatus        @default(DRAFT)
@@ -502,6 +510,7 @@ model GoodsReceipt {
 model SupplierBill {
   includesPpn Boolean? // null follows receipt items
   printPpnMode  String?
+  addedPpn      Int                      @default(0)
   id            String                   @id @default(cuid())
   number        String                   @unique
   supplierId    String

@@ -5,6 +5,7 @@ const express = require("express");
 const { prisma } = require("../prisma");
 const { nextDailyNumber } = require("../utils/documentNumber");
 const { planReturn } = require("../utils/purchaseReturn");
+const { addedPpnFor } = require("../utils/supplierBillPpn");
 const { SYSTEM_ACCOUNTS, postJournal } = require("../services/accounting");
 const router = express.Router();
 const includeItems = {
@@ -108,13 +109,22 @@ router.post("/returns", async (req, res) => {
         }
       }
       let creditAmount = 0;
+      let ppnReduction = 0;
       for (const { bill, amount } of billChanges.values()) {
         const paid = bill.payments.filter(payment => payment.status === "PAID").reduce((sum, payment) => sum + payment.amount, 0);
-        const next = Math.max(0, bill.amount - amount);
+        const oldPpn = bill.addedPpn || 0;
+        const base = Math.max(0, bill.amount - oldPpn - amount);
+        const addedPpn = oldPpn > 0 ? addedPpnFor(base) : 0;
+        const next = base + addedPpn;
+        ppnReduction += oldPpn - addedPpn;
         creditAmount += Math.max(0, paid - next) - Math.max(0, paid - bill.amount);
-        await tx.supplierBill.update({ where: { id: bill.id }, data: { amount: next, status: paid >= next ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "OPEN" } });
+        await tx.supplierBill.update({ where: { id: bill.id }, data: { amount: next, addedPpn, status: paid >= next ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "OPEN" } });
       }
-      const created = await tx.purchaseReturn.create({ data: { number, supplierId: records[0].receipt.purchaseOrder.supplierId, returnDate: date, reason: String(reason).trim(), notes: notes || null, proofUrl: proof?.url || "", proofFileName: proof?.fileName || null, proofMimeType: proof?.mimeType || "", totalAmount: value, creditAmount, createdById: req.user.id, items: { create: lines } }, include: { items: true } });
+      const created = await tx.purchaseReturn.create({ data: { number, supplierId: records[0].receipt.purchaseOrder.supplierId, returnDate: date, reason: String(reason).trim(), notes: notes || null, proofUrl: proof?.url || "", proofFileName: proof?.fileName || null, proofMimeType: proof?.mimeType || "", totalAmount: value + ppnReduction, creditAmount, createdById: req.user.id, items: { create: lines } }, include: { items: true } });
+      if (ppnReduction > 0) await postJournal(tx, {
+        date, description: `Penyesuaian PPN retur pembelian ${number}`, sourceType: "PURCHASE_RETURN_PPN", sourceId: created.id, createdById: req.user.id,
+        lines: [{ code: SYSTEM_ACCOUNTS.AP, debit: ppnReduction }, { code: SYSTEM_ACCOUNTS.EXPENSE, credit: ppnReduction }],
+      });
       if (serviceExpense > 0) await postJournal(tx, {
         date, description: `Jasa barang yang diretur ${number}`, sourceType: "PURCHASE_RETURN_SERVICE", sourceId: created.id, createdById: req.user.id,
         lines: [{ code: SYSTEM_ACCOUNTS.EXPENSE, debit: serviceExpense }, { code: SYSTEM_ACCOUNTS.INVENTORY, credit: serviceExpense }],

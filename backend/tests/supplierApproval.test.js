@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { pageAccess } = require("../src/pageAccess");
 const { prisma } = require("../src/prisma");
-const notifications = require("../src/services/emailNotifications");
+const notifications = require("../src/services/ownerNotifications");
 const messages = [];
 notifications.notifyOwnerSafely = async payload => messages.push(payload);
 const router = require("../src/routes/purchasing");
@@ -48,6 +48,6 @@ test("no broadcast if Kenneth's address is missing", async t => {
   Object.assign(process.env, { EMAIL_NOTIFICATIONS_ENABLED: "true", RESEND_API_KEY: "mock",
     EMAIL_FROM: "erp@example.com", OWNER_NOTIFICATION_EMAIL: "other@example.com" });
   const fetch = t.mock.method(global, "fetch", async () => { throw Error("unexpected delivery"); });
-  await assert.rejects(notifications.sendOwnerEmail({ kennethOnly: true }), /Kenneth/);
+  await assert.rejects(require("../src/services/emailNotifications").sendOwnerEmail({ kennethOnly: true }), /Kenneth/);
   assert.equal(fetch.mock.callCount(), 0);
 });

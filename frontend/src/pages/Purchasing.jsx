@@ -173,6 +173,7 @@ const requestProgress = (request, orders) => {
   if (request.status === "WAITING_APPROVAL") return { text: "Menunggu persetujuan", className: "WAITING_APPROVAL" };
   if (request.status === "DRAFT") return { text: "Draft", className: "DRAFT" };
   const activeOrders = activeOrdersForRequest(request.id, orders);
+  if (!activeOrders.length && request.buyerId) return { text: (request.orderedAt ? "Sudah dipesan · PO belum dicatat" : "Sedang ditangani") + " · " + request.buyerName, className: "APPROVED" };
   if (!activeOrders.length) return { text: "Disetujui · siap dibuat PO", className: "APPROVED" };
   if (activeOrders.every(order => order.status === "FULLY_RECEIVED")) return { text: "Barang sudah tiba", className: "FULLY_RECEIVED", orderNumber: activeOrders.map(order => order.number).join(", ") };
   if (activeOrders.some(order => order.status === "PARTIALLY_RECEIVED" || order.status === "FULLY_RECEIVED")) return { text: "Diterima sebagian", className: "PARTIALLY_RECEIVED", orderNumber: activeOrders.map(order => order.number).join(", ") };
@@ -611,6 +612,9 @@ export default function Purchasing() {
     }
   }
   function openPoForm(request) {
+    if (request.buyerId && request.buyerId !== user?.id) {
+      return alertDialog({ message: request.number + " ditangani " + request.buyerName + ". Jangan pesan ulang.", tone: "warning" });
+    }
     setPoRequest(request); setFormError(""); setNewSupplier(!data.suppliers.length);
     const retreadSupplierId = request.items.find(i => i.tireRetread?.supplierId)?.tireRetread?.supplierId;
     setPoRequestIds([request.id]);
@@ -724,15 +728,19 @@ export default function Purchasing() {
     }
   }
 
-  async function printSupplierBill(billId, ppnMode) {
+  async function printSupplierBill(bill, ppnMode) {
     setFormError("");
+    const canChangeAmount = (owner || data.canEditSupplierBillPrices) && bill.status !== "VOID";
+    const path = `/purchasing/bills/${encodeURIComponent(bill.id)}/receipt-print`;
     try {
-      await openPrintDocument(`/purchasing/bills/${encodeURIComponent(billId)}/receipt-print`, null, {
+      await openPrintDocument(canChangeAmount ? path : `${path}?ppn=${ppnMode}`, null, {
         writeToPopup: true,
-        printData: { ppn: ppnMode },
+        ...(canChangeAmount && { printData: { ppn: ppnMode } }),
       });
-      const overview = await api("/purchasing/overview");
-      setData(current => ({ ...current, bills: overview.bills }));
+      if (canChangeAmount) {
+        const overview = await api("/purchasing/overview");
+        setData(current => ({ ...current, bills: overview.bills }));
+      }
     } catch (error) {
       setFormError(error.message);
     }
@@ -1237,32 +1245,26 @@ export default function Purchasing() {
       </form>
       <div className="supplier-bill-list">{pagedBills.map(bill => {
         const paid = bill.payments.filter(row => row.status === "PAID").reduce((sum, row) => sum + row.amount, 0);
-        const printAmount = bill.printAmounts?.[bill.printPpnMode] ?? bill.amount;
-        const remaining = printAmount - paid;
-        const postedBalance = bill.amount - paid;
-        const differsFromBill = printAmount !== bill.amount;
+        const remaining = bill.amount - paid;
         const waiting = bill.payments.filter(row => row.status === "WAITING_PAYMENT_APPROVAL");
         const approvals = bill.payments.filter(pay => pay.status === "PAID" && pay.approvedBy?.name);
         return <article className="supplier-bill-card" key={bill.id}><header className="supplier-bill-head"><div className="supplier-bill-mark"><FiFileText/></div><div className="supplier-bill-identity"><div><span className={`status ${bill.status}`}>{label(bill.status)}</span><time>{new Date(bill.invoiceDate).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}</time></div><h3>{bill.invoiceNumber||"Tanpa nomor invoice"}</h3><p>{bill.supplier.name}</p></div></header>
         <div className="supplier-bill-values" aria-live="polite">
-          <div><small>{differsFromBill ? "Total sesuai cetakan" : "Total tagihan"}</small><strong>{money(printAmount)}</strong>
-            {differsFromBill && <small className="bill-posted-amount">Total tercatat {money(bill.amount)}</small>}
-          </div>
+          <div><small>Total tagihan</small><strong>{money(bill.amount)}</strong></div>
           <div><small>Sudah dibayar</small><strong>{money(paid)}</strong></div>
           <div className={remaining > 0 ? "has-balance" : "is-settled"}>
-            <small>{differsFromBill ? (remaining < 0 ? "Kredit sesuai cetakan" : "Sisa sesuai cetakan") : (remaining < 0 ? "Kredit supplier" : "Sisa tagihan")}</small>
+            <small>{remaining < 0 ? "Kredit supplier" : "Sisa tagihan"}</small>
             <strong>{money(Math.abs(remaining))}</strong>
-            {differsFromBill && <small className="bill-posted-amount">{postedBalance < 0 ? "Kredit tercatat" : "Sisa untuk pembayaran"} {money(Math.abs(postedBalance))}</small>}
           </div>
         </div>
         <div className="supplier-bill-meta"><span><FiPackage/><b>{bill.receipts.length}</b> penerimaan</span><span><FiCheck/><b>{(bill.items?.length || 0) + (bill.repairItems?.length || 0)}</b> item dicocokkan</span></div>
         <SupplierBillItems bill={bill}/>
         {approvals.length>0&&<div className="supplier-bill-approvals">{approvals.map(pay=><span key={pay.id}><FiCheck/> {money(pay.amount)}{pay.method === "GIRO" && pay.reference && ` · Giro ${pay.reference}`}{giroDueLabel(pay)} disetujui oleh <b>{pay.approvedBy.name}</b></span>)}</div>}<footer className="supplier-bill-actions"><div className="receipt-print-actions" role="group" aria-label="Cetak Faktur Pembelian">
         {billPrintModes.map(([mode, name]) => <button key={mode} type="button" className="bill-print"
-          aria-pressed={bill.printPpnMode === mode} onClick={() => printSupplierBill(bill.id, mode)}>
+          aria-pressed={bill.printPpnMode === mode && (mode !== "exclusive" || bill.addedPpn > 0)} onClick={() => printSupplierBill(bill, mode)}>
           <FiPrinter aria-hidden="true" /> Cetak {name}
         </button>)}
-      </div>{bill.status!=="PAID"&&!waiting.length&&<button className="bill-pay" onClick={()=>openPaymentForm(bill)}>Ajukan pembayaran</button>}{waiting.map(pay=>owner || user?.canApproveSupplierPayments ?<div className="payment-approval-proof" key={pay.id}>{pay.proofUrl&&<ProtectedFilePreview url={pay.proofUrl} mimeType={pay.proofMimeType} fileName={pay.proofFileName||"Bukti pembayaran"} imageStyle={{width:72,height:48,objectFit:"cover",borderRadius:7}} onError={e=>setFormError(e.message)}/>}<span className="field-help">{pay.method === "GIRO" && pay.reference && `Giro ${pay.reference} · `}Tanggal rekening koran: {pay.paidAt?new Date(pay.paidAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta"}):"Belum tercatat"}{giroDueLabel(pay)}</span><button className="bill-pay" disabled={busy} onClick={()=>approvePayment(pay)}><FiCheck/> Setujui {money(pay.amount)}</button></div>:null)}</footer></article>})}{!filteredBills.length&&<Empty icon={<FiShoppingCart/>} text={normalizedQuery?"Tagihan tidak ditemukan":"Belum ada tagihan dari supplier"}/>}</div></div>}
+      </div>{!["PAID", "VOID"].includes(bill.status)&&!waiting.length&&<button className="bill-pay" onClick={()=>openPaymentForm(bill)}>Ajukan pembayaran</button>}{waiting.map(pay=>owner || user?.canApproveSupplierPayments ?<div className="payment-approval-proof" key={pay.id}>{pay.proofUrl&&<ProtectedFilePreview url={pay.proofUrl} mimeType={pay.proofMimeType} fileName={pay.proofFileName||"Bukti pembayaran"} imageStyle={{width:72,height:48,objectFit:"cover",borderRadius:7}} onError={e=>setFormError(e.message)}/>}<span className="field-help">{pay.method === "GIRO" && pay.reference && `Giro ${pay.reference} · `}Tanggal rekening koran: {pay.paidAt?new Date(pay.paidAt).toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta"}):"Belum tercatat"}{giroDueLabel(pay)}</span><button className="bill-pay" disabled={busy} onClick={()=>approvePayment(pay)}><FiCheck/> Setujui {money(pay.amount)}</button></div>:null)}</footer></article>})}{!filteredBills.length&&<Empty icon={<FiShoppingCart/>} text={normalizedQuery?"Tagihan tidak ditemukan":"Belum ada tagihan dari supplier"}/>}</div></div>}
       <ListPager total={currentTotal} page={listPages[activeListKey]||1} pageSize={PAGE_SIZE} onPage={page=>setListPages(current=>({...current,[activeListKey]:page}))}/>
     </section>
     {modal==="supplier"&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>!busy&&setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal" onSubmit={createStandaloneSupplier} onMouseDown={event=>event.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Master supplier & vendor</span><h2>Tambah Supplier / Vendor</h2><p>Supplier ini tersedia untuk PO, masak ban, dan perbaikan sparepart.</p></div><div className="po-form-body"><label>Nama supplier / vendor<input required autoFocus value={supplierForm.name} onChange={event=>setSupplierForm(form=>({...form,name:event.target.value}))} placeholder="Contoh: Bengkel Pump ABC"/></label><div className="grid2"><label>Nomor telepon<input value={supplierForm.phone} onChange={event=>setSupplierForm(form=>({...form,phone:event.target.value}))} placeholder="0812..."/></label><label>Email<input type="email" value={supplierForm.email} onChange={event=>setSupplierForm(form=>({...form,email:event.target.value}))} placeholder="supplier@email.com"/></label></div><label>Alamat<textarea rows="3" value={supplierForm.address} onChange={event=>setSupplierForm(form=>({...form,address:event.target.value}))} placeholder="Alamat supplier atau tempat perbaikan"/></label>{formError&&<div className="form-error">{formError}</div>}</div><div className="ms-dialog-foot modal-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy}>{busy?"Menyimpan...":"Simpan Supplier"}</button></div></form></div>}
@@ -1321,7 +1323,7 @@ export default function Purchasing() {
     {modal==="po"&&poRequest&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal po-modal" onSubmit={createPurchaseOrder} onMouseDown={e=>e.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Konsolidasi pesanan</span><h2>Buat satu PO</h2><p>Gabungkan beberapa permintaan untuk supplier yang sama ke dalam satu nomor PO.</p></div><div className="po-form-body">
       <div className="item-mode"><button type="button" className={!newSupplier?"selected":""} onClick={()=>setNewSupplier(false)}>Supplier terdaftar</button><button type="button" className={newSupplier?"selected":""} onClick={()=>setNewSupplier(true)}><FiPlus/> Supplier baru</button></div>
       {!newSupplier?<label>Supplier<select required value={poForm.supplierId} onChange={e=>setPoForm({...poForm,supplierId:e.target.value})}><option value="">Pilih supplier</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>:<div className="new-item-box"><label>Nama supplier<input required value={supplierForm.name} onChange={e=>setSupplierForm({...supplierForm,name:e.target.value})} placeholder="Nama perusahaan / toko"/></label><div className="grid2"><label>Telepon<input value={supplierForm.phone} onChange={e=>setSupplierForm({...supplierForm,phone:e.target.value})} placeholder="08..."/></label><label>Email<input type="email" value={supplierForm.email} onChange={e=>setSupplierForm({...supplierForm,email:e.target.value})} placeholder="supplier@email.com"/></label></div></div>}
-      <section className="bulk-po-requests"><header><span><strong>Pilih permintaan</strong><small>{selectedPoRequests.length?"1 PO akan dibuat":"Pilih minimal 1 permintaan"}</small></span></header><div className="bulk-po-scroll" role="region" aria-label="Daftar permintaan pembelian" tabIndex="0">{poCandidates.map(request=><label key={request.id} className={poRequestIds.includes(request.id)?"selected":""}><input type="checkbox" checked={poRequestIds.includes(request.id)} onChange={()=>setPoRequestIds(current=>current.includes(request.id)?current.filter(id=>id!==request.id):[...current,request.id])}/><span><b>{request.number}</b><small>{request.items.map(item=>item.item.name).join(", ")}</small></span></label>)}</div></section>
+      <section className="bulk-po-requests"><header><span><strong>Pilih permintaan</strong><small>{selectedPoRequests.length?"1 PO akan dibuat":"Pilih minimal 1 permintaan"}</small></span></header><div className="bulk-po-scroll" role="region" aria-label="Daftar permintaan pembelian" tabIndex="0">{poCandidates.map(request=><label key={request.id} className={poRequestIds.includes(request.id)?"selected":""}><input type="checkbox" disabled={Boolean(request.buyerId && request.buyerId !== user?.id)} checked={poRequestIds.includes(request.id)} onChange={()=>setPoRequestIds(current=>current.includes(request.id)?current.filter(id=>id!==request.id):[...current,request.id])}/><span><b>{request.number}</b>{request.buyerId && <small>{request.orderedAt ? "Sudah dipesan" : "Ditangani"} · {request.buyerName} · Jangan pesan ulang</small>}<small>{request.items.map(item=>item.item.name).join(", ")}</small></span></label>)}</div></section>
       <div className="po-price-list" role="region" aria-label="Daftar barang yang dipesan" tabIndex="0"><div className="section-label">BARANG YANG DIPESAN · {selectedPoRequests.flatMap(request=>request.items).length} ITEM</div>{selectedPoRequests.flatMap(request=>request.items.map(i=><div className="po-price-row" key={i.id}><div><strong>{i.item.name}</strong><small>{request.number} · {i.item.sku}</small></div>{request.purpose==="STOCK"&&!i.tireRetreadId&&!i.partRepairId?<label>Jumlah PO<input required min="0.01" step="0.01" inputMode="decimal" type="number" value={poForm.quantities[i.id]??""} onChange={e=>setPoForm({...poForm,quantities:{...poForm.quantities,[i.id]:e.target.value}})} placeholder="Masukkan jumlah"/><small>{i.item.unit}</small></label>:<b>{i.approvedQty??i.originalQty} {i.item.unit}</b>}{!i.tireRetreadId&&!i.partRepairId&&<PurchasePriceWarning itemId={i.itemId||i.item.id} unit={i.item.unit} supplierId={poForm.supplierId} referenceOnly/>}</div>))}</div>
       <div className="approval-note"><span className="approval-note-icon"><FiFileText/></span><span><strong>Harga menyusul dari tagihan supplier</strong><small>PO mencatat barang dan jumlah. Harga dicocokkan per barang setelah invoice supplier datang.</small></span></div>
       <div className="grid2"><label>Termin pembayaran<input value={poForm.paymentTerms} onChange={e=>setPoForm({...poForm,paymentTerms:e.target.value})} placeholder="Contoh: 30 hari"/></label><label>Estimasi tiba<input type="date" value={poForm.estimatedArrival} onChange={e=>setPoForm({...poForm,estimatedArrival:e.target.value})}/></label></div><label>Alamat pengiriman<textarea rows="2" value={poForm.deliveryAddress} onChange={e=>setPoForm({...poForm,deliveryAddress:e.target.value})} placeholder="Alamat bengkel / gudang"/></label>
