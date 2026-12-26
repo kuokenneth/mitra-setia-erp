@@ -1,0 +1,31 @@
+.ms-privacy { background:#fff; color:#304942; font:16px/1.7 system-ui,sans-serif; overflow-wrap:anywhere; }
+.ms-privacy * { box-sizing:border-box; }
+.ms-privacy .privacy-wrap { width:min(1100px,90%); margin-inline:auto; }
+.ms-privacy :is(header,footer) .privacy-wrap,.ms-privacy .privacy-brand { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.ms-privacy :is(header,footer) { padding:18px 0; font-size:14px; }
+.ms-privacy footer { background:#f1f6f3; }
+.ms-privacy a { color:#096440; text-underline-offset:4px; }
+.ms-privacy .privacy-brand { font-weight:750; font-size:18px; color:#103f32; text-decoration:none; line-height:1.2; }
+.ms-privacy .privacy-brand img { object-fit:contain; }
+.ms-privacy .privacy-hero { background:#093e31; padding:clamp(36px,6vw,76px) 0; color:#e6f3eb; }
+.ms-privacy .privacy-hero :is(a,small) { color:#b2f2cb; font-size:14px; }
+.ms-privacy h1,.ms-privacy h2 { line-height:1.16; letter-spacing:-.035em; font-weight:700; }
+.ms-privacy h1 { margin:14px 0; color:white; font-size:clamp(34px,5vw,60px); }
+.ms-privacy .privacy-hero p { max-width:690px; font-size:clamp(16px,2vw,19px); margin:0 0 22px; }
+.ms-privacy .privacy-body { display:grid; grid-template-columns:240px minmax(0,1fr); gap:7%; align-items:start; padding:56px 0; }
+.ms-privacy nav { display:grid; gap:10px; position:sticky; top:30px; font-size:15px; }
+.ms-privacy nav a { text-decoration:none; }
+.ms-privacy nav a:hover { text-decoration:underline; }
+.ms-privacy section { scroll-margin-top:24px; }
+.ms-privacy section+section { margin-top:34px; border-top:1px solid #d8e4df; padding-top:34px; }
+.ms-privacy h2 { color:#113c32; font-size:clamp(23px,3vw,30px); margin:0 0 16px; }
+.ms-privacy article p { margin:14px 0; }
+.ms-privacy :is(ul,ol) { padding-left:22px; }
+.ms-privacy li { margin:10px 0; }
+.ms-privacy .privacy-contact { display:inline-block; border-radius:8px; background:#096440; color:white; font-weight:600; padding:10px 16px; text-decoration:none; }
+@media(max-width:800px) {
+  .ms-privacy .privacy-body { grid-template-columns:1fr; gap:34px; padding:30px 0; }
+  .ms-privacy nav { position:static; gap:6px; }
+  .ms-privacy header a:last-child { text-align:right; font-size:13px; }
+}
+@media print { .ms-privacy nav,.ms-privacy footer {display:none} .ms-privacy .privacy-body {display:block} .ms-privacy .privacy-hero * {color:black!important} }

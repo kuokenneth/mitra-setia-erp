@@ -13,6 +13,7 @@ import AppLayout from "./layouts/AppLayout";
 import PublicLayout from "./layouts/PublicLayout";
 import AuthLayout from "./components/AuthLayout";
 
+import PrivacyPolicy from "./pages/PrivacyPolicy";
 import Guide from "./pages/Guide";
 import { guides } from "./pages/landing/guides";
 import Landing from "./pages/Landing"; // or PublicHome
@@ -63,6 +64,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         <Routes>
 
           {/* 🌍 PUBLIC WEBSITE */}
+          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
           <Route element={<PublicLayout />}>
             <Route path="/" element={<Landing />} />
             {guides.map(guide => (

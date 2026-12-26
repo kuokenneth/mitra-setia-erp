@@ -277,6 +277,7 @@ export default function Landing() {
             <a href="#services">Layanan</a>
             <a href="#fleet">Armada</a>
             <a href="#contact">Hubungi Kami</a>
+            <a href="/privacy-policy/">Kebijakan Privasi</a>
           </nav>
           <address className="ft-col">
             <h2>Kontak</h2>

@@ -25,7 +25,22 @@ try {
   await writeFile("dist/index.html", html.replace(root, () => `<div id="root">${body}</div>`));
   const { default: Guide } = await server.ssrLoadModule("/src/pages/Guide.jsx");
   const base = "https://mitrasetia.co.id/";
-  const urls = [base];
+  const privacyUrl = base + "privacy-policy/";
+  const urls = [base, privacyUrl];
+  // Serve the notice independently of portal authentication, scripts and external fonts.
+  const { default: PrivacyPolicy } = await server.ssrLoadModule("/src/pages/PrivacyPolicy.jsx");
+  const privacyCss = await readFile("src/pages/PrivacyPolicy.css", "utf8");
+  await mkdir("dist/privacy-policy", { recursive: true });
+  await writeFile("dist/privacy-policy/index.html", `<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan Privasi | CV. Mitra Setia</title>
+<meta name="description" content="Penggunaan dan pelindungan data pribadi di CV. Mitra Setia, termasuk WhatsApp, Mitra AI, dan cara meminta penghapusan data.">
+<link rel="canonical" href="${privacyUrl}">
+<link rel="icon" href="/logo3.png">
+<style>body{margin:0}${privacyCss}</style>
+</head><body>${renderToString(createElement(PrivacyPolicy))}</body></html>`);
   const escape = text => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
   for (const guide of guides) {
     const { slug, intro } = guide;
