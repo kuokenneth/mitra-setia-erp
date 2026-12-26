@@ -446,6 +446,18 @@ export default function TripDetail() {
   const arrivalWeight = currentStatus === "ARRIVED" ? null : materialWeight ?? (trip?.qtyActual == null ? null : Number(trip.qtyActual));
   const cargoDifference = plannedWeight == null || arrivalWeight == null ? null : Math.max(0, plannedWeight - arrivalWeight);
   const weightUnit = trip?.unitSnap || order?.unit || "TON";
+  function editWeightButton(allocation) {
+    const previousWeight = allocation?.actualWeightKg ?? arrivalWeight;
+    if (!canWrite || currentStatus !== "COMPLETED" || previousWeight == null ||
+        !["DELIVERY", "SINGLE_TRIP"].includes(trip.purpose) ||
+        [trip.cargoCategorySnap, order?.cargoCategory, ...(trip.orderAllocations || []).map(a => a.order?.cargoCategory)].includes("MATERIAL") ||
+        (!allocation && trip.orderAllocations?.length > 1)) return null;
+    return <button type="button" style={{ ...btnGhost, marginLeft: 8, color: "#107948", padding: "5px 10px" }}
+      disabled={saving} onClick={() => {
+        setSaveErr("");
+        setArrivalEntry({ weightOnly: true, needsWeight: true, allocation, previousWeight, qtyActual: String(previousWeight) });
+      }}>Ubah berat</button>;
+  }
   const loadingProofs = (trip?.arrivalProofs || []).filter((proof) => proof.proofType === "LOADING");
   const arrivalProofs = (trip?.arrivalProofs || []).filter((proof) => proof.proofType !== "LOADING");
 
@@ -540,10 +552,11 @@ export default function TripDetail() {
     const qtyActual = needsWeight ? Number(arrivalEntry.qtyActual) : null;
     if (needsWeight && (!Number.isFinite(qtyActual) || qtyActual <= 0)) return setSaveErr("Berat tiba harus lebih dari nol");
     if (arrivalEntry.weightOnly) {
+      if (qtyActual === arrivalEntry.previousWeight) return setSaveErr("Berat belum berubah.");
       setSaving(true);
       setSaveErr("");
       try {
-        await api(`/trips/${id}/arrival-weight`, { method: "PATCH", body: JSON.stringify({ qtyActual }) });
+        await api(`/trips/${id}/arrival-weight`, { method: "PATCH", body: JSON.stringify({ qtyActual, previousWeight: arrivalEntry.previousWeight, allocationId: entryDO?.id }) });
         setArrivalEntry(null);
         await load();
       } catch (error) {
@@ -922,10 +935,10 @@ export default function TripDetail() {
                         setArrivalEntry({ weightOnly: true, needsWeight: true, qtyActual: "" });
                       }}>Masukkan berat tiba</button> : "Berat belum dicatat"
                   ) : "Belum tiba"
-                ) : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} /></> : <>
+                ) : <>{arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{editWeightButton()}</>} /></> : <>
                 <InfoRow label="Muatan rencana" icon={FiPackage} value={plannedWeight == null ? "Belum diisi" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 {usesSacks() && trip.receivedSackCount != null && <InfoRow label="Jumlah sak tiba" icon={FiPackage} value={`${trip.receivedSackCount.toLocaleString("id-ID")} sak`} />}
-                <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? (currentStatus === "ARRIVED" ? "Diisi saat Selesaikan Trip" : "Belum dicatat") : `${arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
+                <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? (currentStatus === "ARRIVED" ? "Diisi saat Selesaikan Trip" : "Belum dicatat") : <>{arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{editWeightButton()}</>} />
                 <InfoRow label="Selisih muatan" icon={FiActivity} value={cargoDifference == null ? "Menunggu berat tiba" : <span style={{ color: cargoDifference > 0 ? "#B45309" : "#107948", fontWeight: 700 }}>{cargoDifference.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{cargoDifference > 0 ? " · kehilangan tercatat" : " · sesuai"}</span>} />
               </>}
               <InfoRow label="Direncanakan" icon={FiClock} value={fmtDateTime(trip.plannedDepartAt)} />
@@ -984,7 +997,7 @@ export default function TripDetail() {
                     (currentStatus === "COMPLETED" || (perDO && allocation.actualWeightKg != null && allocation.destinationCompletedAt)) &&
                     <ReceivedSacks trip={trip} allocation={allocation} onSaved={load} />}
                   {perDO && allocation.actualWeightKg != null ? (
-                    <span className="completed" style={{ fontSize: 12 }}>Tiba {allocation.actualWeightKg.toLocaleString("id-ID")} kg{usesSacks(allocation) && allocation.receivedSackCount != null && ` · ${allocation.receivedSackCount.toLocaleString("id-ID")} sak`} · Selesai {fmtDateTime(allocation.destinationCompletedAt)}</span>
+                    <span className="completed" style={{ fontSize: 12 }}>Tiba {allocation.actualWeightKg.toLocaleString("id-ID")} kg{usesSacks(allocation) && allocation.receivedSackCount != null && ` · ${allocation.receivedSackCount.toLocaleString("id-ID")} sak`} · Selesai {fmtDateTime(allocation.destinationCompletedAt)}{editWeightButton(allocation)}</span>
                   ) : perDO && openDOs.length > 0 ? (
                     (canWrite || isDriver) && (currentStatus === "ARRIVED" || (currentStatus === "DISPATCHED" && (role === "OWNER" || allocation.destinationArrivedAt)))
                       ? <button type="button" style={{ fontSize: 12 }} disabled={saving} onClick={() => finishDO(allocation)}>
@@ -1232,10 +1245,15 @@ export default function TripDetail() {
             <div className="ms-dialog-overlay trip-arrival-overlay" onMouseDown={(event) => event.target === event.currentTarget && !saving && setArrivalEntry(null)} style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 18, background: "rgba(15,21,36,.58)" }}>
               <form className="ms-dialog trip-arrival-modal" role="dialog" aria-modal="true" aria-labelledby="trip-arrival-title" onSubmit={saveArrivalEntry}>
                 <header className="ms-dialog-head">
-                  <div><div style={{ color: "#107948", fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>Barang tiba</div><h2 id="trip-arrival-title" style={{ margin: "5px 0", fontSize: 22 }}>{entryDO ? `Selesaikan DO · ${entryDO.order?.deliveryOrderNo || entryDO.order?.orderNo}` : arrivalEntry.nextStatus === "COMPLETED" ? "Selesaikan Trip" : "Masukkan Berat Tiba"}</h2><p style={{ margin: 0, color: "#65758c", fontSize: 13 }}>{truck?.plateNumber || trip.plateNumberSnap} · Muatan rencana {entryPlan ?? "—"} {entryUnit}</p></div>
+                  <div><div style={{ color: "#107948", fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>Barang tiba</div><h2 id="trip-arrival-title" style={{ margin: "5px 0", fontSize: 22 }}>{arrivalEntry.previousWeight != null ? "Ubah berat tiba" : entryDO ? `Selesaikan DO · ${entryDO.order?.deliveryOrderNo || entryDO.order?.orderNo}` : arrivalEntry.nextStatus === "COMPLETED" ? "Selesaikan Trip" : "Masukkan Berat Tiba"}</h2><p style={{ margin: 0, color: "#65758c", fontSize: 13 }}>{truck?.plateNumber || trip.plateNumberSnap} · Muatan rencana {entryPlan ?? "—"} {entryUnit}</p></div>
                   <button type="button" onClick={() => setArrivalEntry(null)} disabled={saving} aria-label="Tutup" style={{ ...btnGhost, width: 36, height: 36, padding: 0 }}><FiX/></button>
                 </header>
                 <div className="ms-dialog-body trip-arrival-body">
+                {arrivalEntry.previousWeight != null && <p style={{ fontSize: 14, color: "#36455b" }}>
+                  {entryDO && <>DO {entryDO.order?.deliveryOrderNo || entryDO.order?.orderNo} · </>}
+                  Berat sebelumnya <strong>{arrivalEntry.previousWeight.toLocaleString("id-ID")} {entryUnit}</strong>.
+                  {" "}Pemilik akan diberi tahu setelah perubahan disimpan.
+                </p>}
                 {arrivalEntry.needsWeight && <label style={{ display: "grid", gap: 7, marginTop: 0, color: "#36455b", fontSize: 13, fontWeight: 650 }}>Berat aktual di tujuan
                   <div style={{ display: "flex", alignItems: "center", border: "1px solid #c9d3e0", borderRadius: 9, overflow: "hidden" }}><input autoFocus required type="number" min="0.001" step="0.001" value={arrivalEntry.qtyActual} onChange={(event) => setArrivalEntry((value) => ({ ...value, qtyActual: event.target.value }))} inputMode="decimal" placeholder={entryDO ? "Berat DO ini" : trip.unitSnap === "KG" ? "Contoh: 30000" : "Masukkan berat tiba"} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, padding: "12px 13px", font: "inherit" }}/><span style={{ padding: "12px 13px", background: "#f3f6f9", color: "#506786" }}>{entryUnit}</span></div>
                 </label>}
@@ -1264,7 +1282,7 @@ export default function TripDetail() {
                 {arrivalEntry.needsWeight && arrivalEntry.qtyActual && entryPlan != null && Number(arrivalEntry.qtyActual) < Number(entryPlan) && <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, background: "#FFF7E6", color: "#9A5B00", fontSize: 13 }}><strong>Selisih muatan: {(Number(entryPlan) - Number(arrivalEntry.qtyActual)).toLocaleString("id-ID", { maximumFractionDigits: 3 })} {entryUnit}</strong><span style={{ display: "block", marginTop: 4 }}>Dicatat sebagai kehilangan pada tagihan/laporan. Order tetap dipenuhi berdasarkan muatan rencana.</span></div>}
                 {saveErr && <div style={{ marginTop: 12, color: "#B42318", fontSize: 13 }}>{saveErr}</div>}
                 </div>
-                <footer className="ms-dialog-foot"><button type="button" style={btnGhost} disabled={saving} onClick={() => setArrivalEntry(null)}>Batal</button><button disabled={saving} style={{ ...btnGhost, border: 0, borderRadius: 9, background: "#107948", color: "white" }}>{saving ? "Menyimpan…" : entryDO ? (openDOs.length === 1 ? "Selesaikan DO & trip" : "Simpan DO") : arrivalEntry.weightOnly ? "Simpan berat tiba" : arrivalEntry.nextStatus === "COMPLETED" ? "Simpan & Selesaikan" : "Simpan & Tandai Tiba"}</button></footer>
+                <footer className="ms-dialog-foot"><button type="button" style={btnGhost} disabled={saving} onClick={() => setArrivalEntry(null)}>Batal</button><button disabled={saving} style={{ ...btnGhost, border: 0, borderRadius: 9, background: "#107948", color: "white" }}>{saving ? "Menyimpan…" : arrivalEntry.previousWeight != null ? "Simpan perubahan" : entryDO ? (openDOs.length === 1 ? "Selesaikan DO & trip" : "Simpan DO") : arrivalEntry.weightOnly ? "Simpan berat tiba" : arrivalEntry.nextStatus === "COMPLETED" ? "Simpan & Selesaikan" : "Simpan & Tandai Tiba"}</button></footer>
               </form>
             </div>, document.body
           )}

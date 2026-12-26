@@ -1,3 +1,5 @@
+const { correctWeight, WeightConflict } = require("../services/arrivalWeight");
+const { notifyOwnerSafely } = require("../services/ownerNotifications");
 const { allocationStatus } = require("../utils/orderProgress");
 const { separateDOs, finishDO } = require("../utils/doCompletion");
 const { canFinishStops } = require("../utils/tripCompletion");
@@ -962,6 +964,11 @@ router.patch("/:id/arrival-weight", authRequired, async (req, res) => {
     return res.status(400).json({ error: "Berat tiba harus lebih dari nol" });
   }
   try {
+    if (req.body.previousWeight != null) {
+      const notice = await prisma.$transaction(tx => correctWeight(tx, req.params.id, req.body, req.user));
+      if (notice) await notifyOwnerSafely(notice);
+      return res.json({ ok: true });
+    }
     const result = await prisma.trip.updateMany({
       where: {
         id: req.params.id, purpose: "SINGLE_TRIP", status: "COMPLETED",
@@ -971,7 +978,8 @@ router.patch("/:id/arrival-weight", authRequired, async (req, res) => {
     });
     if (!result.count) return res.status(409).json({ error: "Berat sudah diisi atau trip tidak memenuhi syarat. Muat ulang halaman." });
     res.json({ ok: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof WeightConflict) return res.status(409).json({ error: error.message });
     res.status(500).json({ error: "Gagal menyimpan berat tiba" });
   }
 });

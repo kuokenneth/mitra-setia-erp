@@ -45,4 +45,4 @@ async function finishDO(tx, trip, allocationId, kg, time, owner, receivedSackCou
     completedAt: new Date(Math.max(time, ...others.map(a => a.destinationCompletedAt))) };
 }
 
-module.exports = { separateDOs, finishDO };
+module.exports = { separateDOs, finishDO, orderQuantity };
