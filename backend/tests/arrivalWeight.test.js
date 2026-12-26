@@ -145,3 +145,21 @@ test("sent or paid invoices and concurrent draft edits block the correction", as
   tx.invoice.updateMany = async () => ({ count: 0 });
   await assert.rejects(save(29990), /sudah berubah/);
 });
+
+test("fertilizer bills full dispatch weight even above tolerance and after a final-weight print setting", async () => {
+  const { invoice, trip, save } = draftFixture();
+  trip.order.cargoCategory = "FERTILIZER";
+  trip.orderAllocations[0].qtyPlanned = 200000;
+  invoice.tolerancePercent = 0.3;
+  invoice.ratePerKg = 636;
+  invoice.manualData.taxRate = 0;
+  invoice.manualData.freightWeightBasis = "final";
+  await save(198990);
+  assert.equal(invoice.billableQuantity, 200000);
+  assert.equal(invoice.deliveredQuantity, 198990);
+  assert.equal(invoice.manualData.orderLoads[0].quantityKg, 200000);
+  assert.equal(invoice.manualData.orderLoads[0].basis.lossKg, 1010);
+  assert.equal(invoice.total, 127200000);
+  assert.equal(invoice.cargoLossAmount, 0);
+  assert.equal(invoice.manualData.freightWeightBasis, "initial");
+});

@@ -13,7 +13,10 @@ async function syncDraftWeights(tx, invoices, trip, orderId) {
   let loads;
   for (const invoice of invoices) {
     if (invoice.status !== "DRAFT") continue;
-    const meta = invoice.manualData || {};
+    const fertilizer = invoice.sourceType === "ORDER"
+      ? (trip.orderAllocations.find(a => a.orderId === orderId)?.order || trip.order)?.cargoCategory === "FERTILIZER"
+      : trip.cargoCategorySnap === "FERTILIZER";
+    const meta = fertilizer ? { ...invoice.manualData, freightWeightBasis: "initial" } : invoice.manualData || {};
     const tolerance = invoice.tolerancePercent ?? 0;
     const rate = invoice.ratePerKg ?? 0;
     let data;
@@ -51,7 +54,7 @@ async function syncDraftWeights(tx, invoices, trip, orderId) {
       const updated = invoice.singleTripLines.map(line => line.tripId === trip.id ? { ...line, actualWeightKg: kg } : line);
       const group = priceTripGroup(updated, tolerance, trip.cargoCategorySnap === "CANGKANG", rate, meta.freightWeightBasis);
       lines = updated.map((line, i) => ({ id: line.id, data: { actualWeightKg: line.actualWeightKg, ...group.prices[i] } }));
-      data = { deliveredQuantity: updated.reduce((sum, line) => sum + line.actualWeightKg, 0),
+      data = { ...(fertilizer && { manualData: meta }), deliveredQuantity: updated.reduce((sum, line) => sum + line.actualWeightKg, 0),
         billableQuantity: group.billableQuantity, cargoLossQuantity: group.cargoLossQuantity,
         subtotal: group.subtotal, contractSubtotal: group.subtotal, cargoLossAmount: 0 };
     } else if (invoice.sourceType === "SINGLE_TRIP") {

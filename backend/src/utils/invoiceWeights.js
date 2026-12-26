@@ -35,12 +35,14 @@ function orderCompletedLoads(order) {
     plannedKg: loads.reduce((sum, row) => sum + row.plannedKg, 0),
     lossKg: loads.reduce((sum, row) => sum + Math.max(0, row.plannedKg - row.actualKg), 0),
   };
-  return priceOrderLoads(loads, basis, order.customer?.cargoLossTolerancePercent || 0);
+  return priceOrderLoads(loads, basis, order.customer?.cargoLossTolerancePercent || 0, order.cargoCategory);
 }
 
 // Pool tolerance across completed allocations before filtering billed/selected trucks.
 // Share only the excess among trucks with losses, keeping overweight capped at plan.
-function priceOrderLoads(loads, basis, tolerance) {
+function priceOrderLoads(loads, basis, tolerance, category) {
+  // Fertilizer customers settle losses separately, even above tolerance.
+  if (category === "FERTILIZER") return loads.map(load => ({ ...load, basis, quantityKg: load.plannedKg }));
   const excess = Math.max(0, basis.lossKg - basis.plannedKg * tolerance / 100);
   const fraction = basis.lossKg ? excess / basis.lossKg : 0;
   return loads.map(load => ({
@@ -104,7 +106,7 @@ function priceOrderDraft(invoice, ratePerKg, requestedTolerance) {
   const tolerancePercent = requestedTolerance;
   const savedLoads = invoice.manualData?.orderLoads;
   const basis = savedLoads?.[0]?.basis;
-  const freightBasis = invoice.manualData?.freightWeightBasis;
+  const freightBasis = invoice.order?.cargoCategory === "FERTILIZER" ? "initial" : invoice.manualData?.freightWeightBasis;
   const billAtInitialWeight = !freightBasis && invoice.sourceType === "ORDER" && invoice.manualData?.billAtInitialWeight === true;
   if (freightBasis && savedLoads?.length) {
     repriced = printOptions.orderLoadsForFreightBasis(savedLoads, freightBasis);
@@ -113,7 +115,7 @@ function priceOrderDraft(invoice, ratePerKg, requestedTolerance) {
       ? savedLoads.map(load => ({ ...load, quantityKg: load.plannedKg }))
       : priceOrderLoads(savedLoads, basis, tolerancePercent);
   }
-  const billable = billAtInitialWeight ? plannedKg
+  const billable = billAtInitialWeight || freightBasis === "initial" ? plannedKg
     : repriced ? repriced.reduce((sum, row) => sum + row.quantityKg, 0) : Number(invoice.billableQuantity ?? actualKg);
   const billing = { billable, claimableLoss: freightBasis ? 0 : Math.max(0, plannedKg - billable) };
   const subtotal = Math.round(billing.billable * ratePerKg);

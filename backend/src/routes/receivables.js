@@ -26,7 +26,7 @@ router.use(authRequired, (req, res, next) =>
 
 
 const invoiceInclude = {
-  order: { select: { id: true, customerId: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
+  order: { select: { id: true, customerId: true, cargoCategory: true, orderNo: true, deliveryOrderNo: true, spkNo: true, cargoName: true, customerName: true, customer: { select: { name: true, cargoLossTolerancePercent: true } }, qty: true, unit: true, fromText: true, toText: true, trips: { where: { status: "COMPLETED" }, include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } }, tripAllocations: { where: completedAllocationWhere, include: { trip: { include: { _count: { select: { orderAllocations: true } }, truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } } } }, materialInvoices: { select: { billingCustomerName: true, lines: { select: { totalAmount: true } } } } } },
   customer: true,
   singleTrip: { include: { truck: true, dispatchLetter: true, arrivalProofs: { orderBy: { createdAt: "asc" } } } },
   singleTripLines: {
@@ -734,7 +734,8 @@ router.post("/invoices", async (req, res) => {
           if (actualWeightKg <= 0) throw new Error(`${trip.tripNo || "Trip"} belum memiliki berat aktual dalam TON/KG`);
           return { tripId: trip.id, actualWeightKg, plannedWeightKg: weightKg(trip, "qtyPlanned") || actualWeightKg };
         });
-        const group = priceTripGroup(weights, tolerancePercent, category === "CANGKANG");
+        if (category === "FERTILIZER") adjustmentMeta.freightWeightBasis = "initial";
+        const group = priceTripGroup(weights, tolerancePercent, category === "CANGKANG", 0, adjustmentMeta.freightWeightBasis);
         const lines = weights.map((line, i) => ({ ...line, ...group.prices[i] }));
         const subtotal = 0;
         const total = 0;
@@ -747,7 +748,7 @@ router.post("/invoices", async (req, res) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
         select: {
-          id: true, status: true, qty: true, unit: true, customerId: true,
+          id: true, status: true, qty: true, unit: true, customerId: true, cargoCategory: true,
           customer: { select: { cargoLossTolerancePercent: true } },
           invoices: { where: { sourceType: "ORDER", status: { not: "VOID" } }, select: { sourceType: true, status: true, billableQuantity: true, deliveredQuantity: true, manualData: true } },
           trips: { where: { status: "COMPLETED" }, include: { truck: true } },
@@ -765,7 +766,8 @@ router.post("/invoices", async (req, res) => {
       if (deliveredKg <= 0.000001) throw new Error("Belum ada muatan selesai yang belum ditagih");
       const plannedKg = selectedLoads.reduce((sum, load) => sum + load.plannedKg, 0);
       const tolerancePercent = requestedTolerance ?? Number(order.customer?.cargoLossTolerancePercent || 0);
-      const orderLoads = priceOrderLoads(selectedLoads, selectedLoads[0].basis, tolerancePercent);
+      if (order.cargoCategory === "FERTILIZER") adjustmentMeta.freightWeightBasis = "initial";
+      const orderLoads = priceOrderLoads(selectedLoads, selectedLoads[0].basis, tolerancePercent, order.cargoCategory);
       const billable = orderLoads.reduce((sum, row) => sum + row.quantityKg, 0);
       const billing = { billable, claimableLoss: Math.max(0, plannedKg - billable) };
       const subtotal = 0;
@@ -814,6 +816,7 @@ router.patch("/invoices/:id/draft", async (req, res) => {
       let subtotal = 0;
       let cargoLossAmount = 0;
       let repriced = null;
+      if (isFertilizer(invoice)) invoice.manualData = { ...invoice.manualData, freightWeightBasis: "initial" };
       const isCangkang = invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "CANGKANG";
       const requestedTolerance = Number(req.body.tolerancePercent ?? invoice.tolerancePercent ?? invoice.customer?.cargoLossTolerancePercent ?? 0);
       if (!Number.isFinite(requestedTolerance) || requestedTolerance < 0 || requestedTolerance > 100) throw new Error("Toleransi susut harus antara 0 sampai 100 persen");
@@ -888,6 +891,11 @@ router.post("/invoice-handover/print", async (req, res) => {
 
 router.get("/invoices/:id/print", printInvoice);
 router.post("/invoices/:id/print", printInvoice);
+function isFertilizer(invoice) {
+  return (invoice.sourceType === "ORDER" && invoice.order?.cargoCategory === "FERTILIZER") ||
+    (invoice.sourceType === "SINGLE_TRIP_GROUP" && invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "FERTILIZER");
+}
+
 async function printInvoice(req, res) {
   try {
     const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id }, include: invoiceInclude });
@@ -933,7 +941,7 @@ async function printInvoice(req, res) {
         unloadedKg: load?.actualKg ?? (entry.qtyActual == null ? null : actualKg),
         sentPackages: entry.sackCount,
         receivedPackages: entry.receivedSackCount,
-        billableKg: load?.basis ? load.quantityKg : billingWeight(load?.plannedKg ?? plannedKg, load?.actualKg ?? actualKg, invoice.tolerancePercent || 0).billable,
+        billableKg: invoice.manualData?.freightWeightBasis === "initial" ? (load?.plannedKg ?? plannedKg) : load?.basis ? load.quantityKg : billingWeight(load?.plannedKg ?? plannedKg, load?.actualKg ?? actualKg, invoice.tolerancePercent || 0).billable,
         unit: "kg",
         rate: invoice.ratePerKg,
       }];
@@ -1057,7 +1065,9 @@ async function printInvoice(req, res) {
       });
     }
     if (req.method === "POST") {
-      prepared = printOptions.prepare(req.body, detailRows, header);
+      // Never let a saved customer print template override the recorded fertilizer fare.
+      const input = isFertilizer(invoice) ? { ...req.body, profile: { ...req.body.profile, freightWeightBasis: "" } } : req.body;
+      prepared = printOptions.prepare(input, detailRows, header);
       profile = prepared.settings;
       Object.assign(header, prepared.saved.header);
     }

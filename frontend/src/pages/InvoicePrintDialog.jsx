@@ -160,7 +160,8 @@ export default function InvoicePrintDialog({ invoice, onClose, onFreightSaved })
         placeholder="Opsional" onChange={e => setValues({ ...values, header: { ...values.header, [key]: e.target.value } })}/>
     </label>;
   }
-  const canUseFreightWeight = data?.rows.length > 0 &&
+  const fertilizer = invoice.order?.cargoCategory === "FERTILIZER" || invoice.singleTripLines?.[0]?.trip?.cargoCategorySnap === "FERTILIZER";
+  const canUseFreightWeight = !fertilizer && data?.rows.length > 0 &&
     data.rows.every(row => row.unit?.toLowerCase() === "kg" && Number.isFinite(Number(row.rate)) && Number(row.rate) > 0);
   const freightWeightBasis = canUseFreightWeight ? profile?.freightWeightBasis || "" : "";
   const canSaveFreight = invoice.status === "DRAFT" && ["ORDER", "SINGLE_TRIP_GROUP"].includes(invoice.sourceType) && !invoice.materialInvoices?.length;
