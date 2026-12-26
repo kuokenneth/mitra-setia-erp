@@ -1261,7 +1261,7 @@ export default function TripDetail() {
                 {arrivalEntry.previousWeight != null && <p style={{ fontSize: 14, color: "#36455b" }}>
                   {entryDO && <>DO {entryDO.order?.deliveryOrderNo || entryDO.order?.orderNo} · </>}
                   Berat sebelumnya <strong>{arrivalEntry.previousWeight.toLocaleString("id-ID")} {entryUnit}</strong>.
-                  {" "}Pemilik akan diberi tahu setelah perubahan disimpan.
+                  {" "}Invoice draft terkait akan dihitung ulang dan pemilik akan diberi tahu. Berat terkunci setelah invoice dikirim.
                 </p>}
                 {arrivalEntry.needsWeight && <label style={{ display: "grid", gap: 7, marginTop: 0, color: "#36455b", fontSize: 13, fontWeight: 650 }}>Berat aktual di tujuan
                   <div style={{ display: "flex", alignItems: "center", border: "1px solid #c9d3e0", borderRadius: 9, overflow: "hidden" }}><input autoFocus required type="number" min="0.001" step="0.001" value={arrivalEntry.qtyActual} onChange={(event) => setArrivalEntry((value) => ({ ...value, qtyActual: event.target.value }))} inputMode="decimal" placeholder={entryDO ? "Berat DO ini" : trip.unitSnap === "KG" ? "Contoh: 30000" : "Masukkan berat tiba"} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, padding: "12px 13px", font: "inherit" }}/><span style={{ padding: "12px 13px", background: "#f3f6f9", color: "#506786" }}>{entryUnit}</span></div>
