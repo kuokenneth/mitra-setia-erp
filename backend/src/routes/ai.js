@@ -214,10 +214,20 @@ router.get("/settings", ownerOnly, async (req, res) => {
     select: { id: true, name: true }, orderBy: { name: "asc" },
   });
   const linked = require("../services/whatsappAi").identities();
+  const whatsappOwners = await Promise.all(owners.map(async owner => {
+    const identity = linked.find(row => row.userId === owner.id);
+    if (!identity) return { ...owner, suffix: null };
+    // Outbound notifications do not prove that inbound webhooks are working.
+    const lastInbound = await prisma.whatsappAiEvent.findFirst({
+      where: { scope: identity.scope, state: { not: "NOTICE" } },
+      orderBy: { id: "desc" }, select: { state: true, createdAt: true },
+    }).catch(() => ({ state: "UNAVAILABLE" }));
+    return { ...owner, suffix: identity.phone.slice(-4), lastInbound };
+  }));
   res.json({
     whatsapp: {
       webhookConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.WHATSAPP_APP_SECRET),
-      owners: owners.map(owner => ({ ...owner, suffix: linked.find(row => row.userId === owner.id)?.phone.slice(-4) || null })),
+      owners: whatsappOwners,
     },
     settings, roles: S.ROLES,
     provider: { configured: Boolean(providerConfig().apiKey), store: providerConfig().store, defaultModel: S.DEFAULTS.model },

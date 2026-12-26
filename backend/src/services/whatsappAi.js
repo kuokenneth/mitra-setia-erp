@@ -243,7 +243,10 @@ async function processJob(job, identity) {
   const user = await activeUser(identity);
   const claim = { id: job.id, state: "RUNNING", attempts: job.attempts + 1 };
   const finish = (state) => repo.updateMany({ where: claim, data: { state, text: "" } });
-  if (!user || job.createdAt < ago(23 * 60 * minute)) return finish("IGNORED");
+  if (!user || job.createdAt < ago(23 * 60 * minute)) {
+    console.warn("[WA AI] ***%s %s", identity.phone.slice(-4), user ? "expired" : "active OWNER not found");
+    return finish("IGNORED");
+  }
   let reply;
   try {
     reply = await answerQuestion(job, user);
@@ -316,13 +319,19 @@ function wake(identity) {
 async function receive(message) {
   if (message.type !== "text" || message.group_id || !message.id || !message.text?.body?.trim()) return false;
   const identity = identities().find((item) => item.phone === message.from);
-  if (!identity) return false;
+  if (!identity) {
+    console.warn("[WA AI] sender not mapped to WHATSAPP_AI_OWNERS and WHATSAPP_OWNER_NUMBERS");
+    return false;
+  }
   const { scope } = identity;
   const repo = prisma.whatsappAiEvent;
   const recent = await repo.count({
     where: { scope, state: { not: "NOTICE" }, createdAt: { gte: ago(minute) } },
   });
-  if (recent >= 12) return true;
+  if (recent >= 12) {
+    console.warn("[WA AI] rate limit reached");
+    return true;
+  }
   const inserted = await repo.createMany({
     data: [
       {
@@ -335,6 +344,7 @@ async function receive(message) {
     ],
     skipDuplicates: true,
   });
+  console.info("[WA AI] ***%s %s", identity.phone.slice(-4), inserted.count ? "queued" : "duplicate");
   if (inserted.count) wake(identity);
   return true;
 }
@@ -344,6 +354,7 @@ function start() {
     if (process.env.WHATSAPP_AI_OWNERS?.trim()) console.warn("Konfigurasi nomor Mitra AI WhatsApp tidak valid");
     return;
   }
+  console.info("[WA AI] configured owners:", identities().length);
   const tick = () => identities().forEach(wake);
   tick();
   setInterval(tick, 60000).unref();

@@ -7,6 +7,12 @@ import { formatValue, rupiah } from "../mitra/format";
 import { useAuth } from "../AuthContext";
 import "../mitra/mitra.css";
 
+const inboundLabels = {
+  QUEUED: "Dalam antrean", RUNNING: "Sedang diproses", SENDING: "Mengirim balasan",
+  DONE: "Jawaban diterima API WhatsApp", RESET: "Balasan percakapan baru diterima API WhatsApp",
+  INFO: "Balasan informasi diterima API WhatsApp", FAILED: "Gagal diproses atau dikirim, cek log Render",
+  IGNORED: "Dilewati, cek izin akun atau usia pesan", UNAVAILABLE: "Antrean tidak dapat dibaca, cek migrasi database",
+};
 const ROLE_LABELS = { OWNER: "Pemilik", ADMIN: "Admin", STAFF: "Staf", SPAREPART_ADMIN: "Admin Sparepart", DRIVER: "Pengemudi" };
 const FIELDS = [
   ["dailyRequestLimit", "Batas permintaan per hari", "Seluruh pengguna, dihitung per jawaban."],
@@ -110,6 +116,10 @@ export default function MitraAISettings() {
               <strong>{owner.name || "Pemilik"}</strong>
               <code>{owner.id}</code>
               <Badge tone={owner.suffix ? "success" : "neutral"}>{owner.suffix ? "Nomor •••• " + owner.suffix : "Belum dipasangkan"}</Badge>
+              {owner.suffix && <small style={{flexBasis: "100%"}}>
+                {owner.lastInbound?.createdAt && <>Pesan terakhir · {when(owner.lastInbound.createdAt)} WIB · </>}
+                {owner.lastInbound ? inboundLabels[owner.lastInbound.state] || owner.lastInbound.state : "Belum ada pesan masuk tercatat dalam 30 hari. Periksa webhook dan langganan akun bisnis di Meta."}
+              </small>}
             </div>
           ))}
           <details className="mitra-note">

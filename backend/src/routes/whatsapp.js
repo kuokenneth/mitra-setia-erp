@@ -17,16 +17,31 @@ router.get("/", (req, res) => {
   res.type("text/plain").send(String(req.query["hub.challenge"] || ""));
 });
 
-router.post("/", express.raw({ type: "application/json", limit: "1mb" }), async (req, res) => {
-  const secret = process.env.WHATSAPP_APP_SECRET;
-  if (!secret || !Buffer.isBuffer(req.body)) return res.sendStatus(403);
+// Mounted ahead of Morgan. Never log the verify token, signature or message body.
+router.post("/", (req, res, next) => {
+  res.once("finish", () => console.info("[WA webhook] POST /webhooks/whatsapp status=%d", res.statusCode));
+  next();
+}, express.raw({ type: "application/json", limit: "1mb" }), async (req, res) => {
+  const secret = process.env.WHATSAPP_APP_SECRET?.trim();
+  if (!secret || !Buffer.isBuffer(req.body)) {
+    console.warn("[WA webhook]", !secret ? "WHATSAPP_APP_SECRET missing" : "expected JSON");
+    return res.sendStatus(403);
+  }
   const signature = "sha256=" + createHmac("sha256", secret).update(req.body).digest("hex");
-  if (!matches(req.get("x-hub-signature-256"), signature)) return res.sendStatus(403);
+  if (!matches(req.get("x-hub-signature-256"), signature)) {
+    console.warn("[WA webhook] invalid signature");
+    return res.sendStatus(403);
+  }
   try {
     const body = JSON.parse(req.body.toString());
     if (body.object === "whatsapp_business_account") {
       for (const entry of body.entry || []) for (const change of entry.changes || []) {
-        if (change.field !== "messages" || change.value?.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
+        if (change.field !== "messages") continue;
+        const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+        if (!phoneId || change.value?.metadata?.phone_number_id !== phoneId) {
+          console.warn("[WA webhook] phone_number_id mismatch");
+          continue;
+        }
         for (const update of change.value.statuses || []) {
           logDelivery(update.recipient_id, update.status, update.errors?.[0]?.code);
         }
@@ -38,8 +53,8 @@ router.post("/", express.raw({ type: "application/json", limit: "1mb" }), async 
       }
     }
     res.sendStatus(200);
-  } catch {
-    console.error("WhatsApp callback failed");
+  } catch (error) {
+    console.error("[WA webhook] callback failed", error.code || error.name);
     res.sendStatus(500);
   }
 });
