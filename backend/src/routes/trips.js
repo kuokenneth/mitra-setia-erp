@@ -314,7 +314,7 @@ const shellTripFilter = {
 
 router.get("/", authRequired, async (req, res) => {
   try {
-    if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
+    if (!canWrite(req.user) && !req.user.operationsWeightOnly) return res.status(403).json({ error: "Forbidden" });
 
     const status = str(req.query.status);
     const q = str(req.query.q);
@@ -376,7 +376,7 @@ router.get("/", authRequired, async (req, res) => {
       ...(take ? { skip, take } : {}),
       include: {
         truck: true,
-        driverUser: true,
+        driverUser: { select: { id: true, name: true, phone: true } },
         order: { select: { id: true, orderNo: true, deliveryOrderNo: true, customerName: true, cargoName: true, cargoCategory: true, unit: true, fromText: true, toText: true, status: true, trips: { select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } },
         dispatchLetter: true,
         _count: { select: { arrivalProofs: true, expenses: true } },
@@ -692,13 +692,13 @@ router.post("/empty-return", authRequired, async (req, res) => {
  */
 router.get("/control-center", authRequired, async (req, res) => {
   try {
-    if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
+    if (!canWrite(req.user) && !req.user.operationsWeightOnly) return res.status(403).json({ error: "Forbidden" });
     const trips = await prisma.trip.findMany({
       where: { status: { in: ACTIVE_TRIP_STATUSES }, ...(req.query.cargoCategory === "CANGKANG" && shellTripFilter) },
       orderBy: [{ plannedDepartAt: "asc" }, { createdAt: "asc" }],
       include: {
         truck: true,
-        driverUser: true,
+        driverUser: { select: { id: true, name: true, phone: true } },
         order: { select: { id: true, orderNo: true, customerName: true, fromText: true, toText: true, status: true } },
         serviceStops: { where: { endedAt: null }, include: { location: true }, take: 1 },
         operationalActions: {
@@ -958,7 +958,9 @@ router.patch("/:id/received-sacks", authRequired, async (req, res) => {
 });
 
 router.patch("/:id/arrival-weight", authRequired, async (req, res) => {
-  if (!canWrite(req.user)) return res.status(403).json({ error: "Forbidden" });
+  if (!canWrite(req.user) && !req.user.operationsWeightOnly) return res.status(403).json({ error: "Forbidden" });
+  if (req.user.operationsWeightOnly && req.body?.previousWeight == null)
+    return res.status(403).json({ error: "Hanya koreksi berat yang sudah tercatat yang diizinkan." });
   const qtyActual = req.body?.qtyActual;
   if (!Number.isFinite(qtyActual) || qtyActual <= 0) {
     return res.status(400).json({ error: "Berat tiba harus lebih dari nol" });
@@ -1089,7 +1091,7 @@ router.get("/:id", authRequired, async (req, res) => {
       where: { id },
       include: {
         truck: true,
-        driverUser: true,
+        driverUser: { select: { id: true, name: true, phone: true } },
         order: {
           include: {
             customer: true,

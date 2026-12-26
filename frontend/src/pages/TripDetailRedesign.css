@@ -185,3 +185,49 @@ div.trip-cost-heading { padding-top: 14px; border-top: 1px solid #e1eae6; }
   .trip-cost-line, .trip-cost-line:has(button) { grid-template-columns: minmax(0, 1fr) auto; }
   .trip-cost-line label:first-child, .trip-cost-line label:last-child { grid-column: 1 / -1; }
 }
+
+.trip-weight-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding-block: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.trip-weight-value > :first-child { white-space: nowrap; }
+button.trip-weight-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  color: #08734a;
+  background: #eaf8f1;
+  line-height: 1.25;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .15s ease;
+}
+button.trip-weight-edit:hover { background: #d5f2e3; }
+button.trip-weight-edit:focus-visible { outline: 2px solid #11845b; outline-offset: 2px; }
+button.trip-weight-edit:disabled { opacity: .55; cursor: wait; }
+.trip-allocation-value button.trip-weight-edit { margin-inline-start: 8px; }
+.trip-weight-status {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #08734a;
+  background: #eaf8f1;
+}
+.trip-weight-status.has-loss { color: #974809; background: #fff4df; }
+@media (pointer: coarse) {
+  button.trip-weight-edit { min-height: 34px; }
+}

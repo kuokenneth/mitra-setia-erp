@@ -17,9 +17,9 @@ function basePageAccess(user) {
   // Erwin's supplier billing account. Apply the same restrictions even if the workshop page limit is removed.
   if (user.email?.trim().toLowerCase() === "mitra.setiaa40@gmail.com" &&
       ["SPAREPART_ADMIN", "STAFF"].includes(user.role)) {
-    const access = { receivablesDraftOnly: true };
+    const access = { receivablesDraftOnly: true, operationsWeightOnly: true };
     if (user.id === workshopAccount) {
-      return { ...access, allowedPages: [...pages, "/receivables"], canViewFleetProfitability: false, canViewPriceAnalytics: false };
+      return { ...access, allowedPages: [...pages, "/receivables", "/orders", "/trips"], canViewFleetProfitability: false, canViewPriceAnalytics: false };
     }
     return access;
   }
@@ -35,6 +35,11 @@ function allowsRequest(user, req) {
     if (req.method === "POST" && ["/invoices", "/manual-invoices"].includes(req.path)) return true;
     return req.method === "GET" || (req.method === "POST" &&
       /^\/(invoice-handover|invoices\/[^/]+)\/print$/.test(req.path));
+  }
+  if (user.operationsWeightOnly && ["/orders", "/trips"].includes(base)) {
+    if (req.method === "PATCH") return base === "/trips" && /^\/[^/]+\/arrival-weight\/?$/.test(req.path);
+    if (req.method !== "GET" || /^\/(export|my)\/?$/i.test(req.path)) return false;
+    return req.path === "/" || /^\/[^/]+(?:\/material-invoices\/print)?\/?$/.test(req.path);
   }
   if (!user.allowedPages) return true;
   if (["/material-stock", "/inventory", "/maintenance", "/purchasing", "/api/uploads"].includes(base)) return true;

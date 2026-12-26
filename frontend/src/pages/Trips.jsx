@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../AuthContext";
 import { useNavigate } from "react-router-dom";
 import { FiActivity, FiAlertTriangle, FiCalendar, FiCheckCircle, FiChevronDown, FiChevronLeft, FiChevronRight, FiClock, FiDollarSign, FiExternalLink, FiMapPin, FiMessageSquare, FiNavigation, FiPackage, FiPhone, FiPlus, FiSearch, FiTool, FiTruck, FiUser, FiX } from "react-icons/fi";
 import { api } from "../api";
@@ -157,6 +158,8 @@ function dateTime(value) {
 }
 export default function Trips({ shellOnly = false }) {
   const nav = useNavigate();
+  const { user } = useAuth();
+  const weightOnly = user?.operationsWeightOnly;
   const [items, setItems] = useState([]);
   const [controlTrips, setControlTrips] = useState([]);
   const [controlLoading, setControlLoading] = useState(true);
@@ -506,7 +509,7 @@ export default function Trips({ shellOnly = false }) {
       </div>
       <div className="trip-create-actions">
         <b>{pagination.total} total trip</b>
-        <div
+        {!weightOnly && <div
           className="trip-create-menu"
           ref={createTripMenuRef}
           onKeyDown={event => {
@@ -537,7 +540,7 @@ export default function Trips({ shellOnly = false }) {
               <FiChevronRight className="trip-create-option-arrow" aria-hidden="true" />
             </button>}
           </div>}
-        </div>
+        </div>}
       </div>
     </header>
     <section className="trips-v3-summary"><article><FiActivity /><small>Aktif</small><strong>{summary.active}</strong><span>Planned sampai tiba</span></article><article><FiTruck /><small>Dalam perjalanan</small><strong>{summary.moving}</strong><span>Status dispatched</span></article><article><FiMapPin /><small>Sudah tiba</small><strong>{summary.arrived}</strong><span>Menunggu penyelesaian</span></article><article><FiCheckCircle /><small>Selesai</small><strong>{summary.completed}</strong><span>Pada halaman ini</span></article></section>
@@ -548,7 +551,7 @@ export default function Trips({ shellOnly = false }) {
           return <article className={`trip-control-lane ${stage.warning ? "warning" : ""}`} key={stage.key}><div className="trip-control-lane-head"><span><Icon /></span><div><strong>{stage.label}</strong><small>{stage.note}</small></div><b>{rows.length}</b></div><div className="trip-control-cards">{rows.slice(0, 5).map(({
                 trip,
                 warning
-              }) => <button type="button" key={trip.id} className={warning ? warning.level : ""} onClick={() => warning ? openActionCenter(trip, warning) : nav(`/trips/${trip.id}`)}><div><strong>{trip.truck?.plateNumber || trip.plateNumberSnap || "Tanpa armada"}</strong><span>{trip.order?.orderNo || (trip.purpose === "EMPTY_RETURN" ? "Kembali kosong" : trip.purpose === "SINGLE_TRIP" ? trip.tripNo || "Trip tanpa pesanan" : "Trip operasional")}</span></div><p><FiMapPin /> {stage.key === "TO_PICKUP" ? trip.fromText : stage.key === "AT_PICKUP" ? trip.fromText : stage.key === "SERVICE_AT_BASE" ? trip.serviceStops?.[0]?.location?.name || "Base" : trip.toText}</p>{warning ? <em><FiAlertTriangle /> {warning.text}</em> : <small>{trip.driverUser?.name || trip.driverNameSnap || "Tanpa pengemudi"}</small>}<FiChevronRight /></button>)}{!rows.length && <div className="trip-control-empty">Tidak ada trip</div>}{rows.length > 5 && <div className="trip-control-more">+{rows.length - 5} trip lainnya</div>}</div></article>;
+              }) => <button type="button" key={trip.id} className={warning ? warning.level : ""} onClick={() => warning && !weightOnly ? openActionCenter(trip, warning) : nav(`/trips/${trip.id}`)}><div><strong>{trip.truck?.plateNumber || trip.plateNumberSnap || "Tanpa armada"}</strong><span>{trip.order?.orderNo || (trip.purpose === "EMPTY_RETURN" ? "Kembali kosong" : trip.purpose === "SINGLE_TRIP" ? trip.tripNo || "Trip tanpa pesanan" : "Trip operasional")}</span></div><p><FiMapPin /> {stage.key === "TO_PICKUP" ? trip.fromText : stage.key === "AT_PICKUP" ? trip.fromText : stage.key === "SERVICE_AT_BASE" ? trip.serviceStops?.[0]?.location?.name || "Base" : trip.toText}</p>{warning ? <em><FiAlertTriangle /> {warning.text}</em> : <small>{trip.driverUser?.name || trip.driverNameSnap || "Tanpa pengemudi"}</small>}<FiChevronRight /></button>)}{!rows.length && <div className="trip-control-empty">Tidak ada trip</div>}{rows.length > 5 && <div className="trip-control-more">+{rows.length - 5} trip lainnya</div>}</div></article>;
         })}</div>}</section>
     <section className={`trips-v3-tools ${viewTab !== "LIST" ? "trip-view-hidden" : ""}`}><label><FiSearch /><input value={filters.q} onChange={e => setFilters(f => ({
           ...f,

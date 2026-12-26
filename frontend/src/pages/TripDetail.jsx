@@ -15,6 +15,7 @@ import {
   FiCheckCircle,
   FiClock,
   FiDollarSign,
+  FiEdit2,
   FiDownload,
   FiFileText,
   FiFlag,
@@ -292,7 +293,8 @@ export default function TripDetail() {
   const { user } = useAuth();
   const role = user?.role || "UNKNOWN";
 
-  const canWrite = ["OWNER", "ADMIN", "STAFF"].includes(role);
+  const canWrite = !user?.operationsWeightOnly && ["OWNER", "ADMIN", "STAFF"].includes(role);
+  const canEditWeight = canWrite || user?.operationsWeightOnly;
   const isDriver = role === "DRIVER";
 
   const [loading, setLoading] = useState(true);
@@ -335,7 +337,7 @@ export default function TripDetail() {
       setLoading(true);
       const [data, locationData, customerData] = await Promise.all([
         api(`/trips/${id}`),
-        api("/operational-locations").catch(() => ({ items: [] })),
+        user?.operationsWeightOnly ? { items: [] } : api("/operational-locations").catch(() => ({ items: [] })),
         canWrite ? api("/customers").catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       ]);
       setTrip(data);
@@ -448,15 +450,15 @@ export default function TripDetail() {
   const weightUnit = trip?.unitSnap || order?.unit || "TON";
   function editWeightButton(allocation) {
     const previousWeight = allocation?.actualWeightKg ?? arrivalWeight;
-    if (!canWrite || currentStatus !== "COMPLETED" || previousWeight == null ||
+    if (!canEditWeight || currentStatus !== "COMPLETED" || previousWeight == null ||
         !["DELIVERY", "SINGLE_TRIP"].includes(trip.purpose) ||
         [trip.cargoCategorySnap, order?.cargoCategory, ...(trip.orderAllocations || []).map(a => a.order?.cargoCategory)].includes("MATERIAL") ||
         (!allocation && trip.orderAllocations?.length > 1)) return null;
-    return <button type="button" style={{ ...btnGhost, marginLeft: 8, color: "#107948", padding: "5px 10px" }}
+    return <button type="button" className="trip-weight-edit" aria-label="Ubah berat tiba"
       disabled={saving} onClick={() => {
         setSaveErr("");
         setArrivalEntry({ weightOnly: true, needsWeight: true, allocation, previousWeight, qtyActual: String(previousWeight) });
-      }}>Ubah berat</button>;
+      }}><FiEdit2 size={13} aria-hidden="true" /> Ubah</button>;
   }
   const loadingProofs = (trip?.arrivalProofs || []).filter((proof) => proof.proofType === "LOADING");
   const arrivalProofs = (trip?.arrivalProofs || []).filter((proof) => proof.proofType !== "LOADING");
@@ -935,11 +937,18 @@ export default function TripDetail() {
                         setArrivalEntry({ weightOnly: true, needsWeight: true, qtyActual: "" });
                       }}>Masukkan berat tiba</button> : "Berat belum dicatat"
                   ) : "Belum tiba"
-                ) : <>{arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{editWeightButton()}</>} /></> : <>
+                ) : <span className="trip-weight-value"><span>{arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}</span>{editWeightButton()}</span>} /></> : <>
                 <InfoRow label="Muatan rencana" icon={FiPackage} value={plannedWeight == null ? "Belum diisi" : `${plannedWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} ${weightUnit}`} />
                 {usesSacks() && trip.receivedSackCount != null && <InfoRow label="Jumlah sak tiba" icon={FiPackage} value={`${trip.receivedSackCount.toLocaleString("id-ID")} sak`} />}
-                <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? (currentStatus === "ARRIVED" ? "Diisi saat Selesaikan Trip" : "Belum dicatat") : <>{arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{editWeightButton()}</>} />
-                <InfoRow label="Selisih muatan" icon={FiActivity} value={cargoDifference == null ? "Menunggu berat tiba" : <span style={{ color: cargoDifference > 0 ? "#B45309" : "#107948", fontWeight: 700 }}>{cargoDifference.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}{cargoDifference > 0 ? " · kehilangan tercatat" : " · sesuai"}</span>} />
+                <InfoRow label="Berat tiba" icon={FiPackage} value={arrivalWeight == null ? (currentStatus === "ARRIVED" ? "Diisi saat Selesaikan Trip" : "Belum dicatat") : <span className="trip-weight-value"><span>{arrivalWeight.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}</span>{editWeightButton()}</span>} />
+                <InfoRow label="Selisih muatan" icon={FiActivity} value={cargoDifference == null ? "Menunggu berat tiba" : (
+                  <span className="trip-weight-value">
+                    <span>{cargoDifference.toLocaleString("id-ID", { maximumFractionDigits: 3 })} {weightUnit}</span>
+                    <span className={`trip-weight-status${cargoDifference > 0 ? " has-loss" : ""}`}>
+                      {cargoDifference > 0 ? "Kehilangan tercatat" : "Sesuai"}
+                    </span>
+                  </span>
+                )} />
               </>}
               <InfoRow label="Direncanakan" icon={FiClock} value={fmtDateTime(trip.plannedDepartAt)} />
               <InfoRow label="Berangkat" icon={FiTruck} value={fmtDateTime(trip.dispatchedAt)} />

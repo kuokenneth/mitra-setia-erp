@@ -310,7 +310,7 @@ export default function OrderDetail() {
   const nav = useNavigate();
   const { user } = useAuth();
   const role = user?.role || "UNKNOWN";
-  const canWrite = role === "OWNER" || role === "ADMIN" || role === "STAFF";
+  const canWrite = !user?.operationsWeightOnly && ["OWNER", "ADMIN", "STAFF"].includes(role);
 
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -354,7 +354,7 @@ export default function OrderDetail() {
     try {
       setErr("");
       setLoading(true);
-      const [data, locationData, customerData] = await Promise.all([api(`/orders/${id}`), api("/operational-locations"), api("/customers")]);
+      const [data, locationData, customerData] = await Promise.all([api(`/orders/${id}`), user?.operationsWeightOnly ? { items: [] } : api("/operational-locations"), api("/customers")]);
       setOrder(data);
       setMaterialDestinations((locationData?.items || []).filter((location) => location.isActive));
       setMaterialCustomers(customerData?.items || []);

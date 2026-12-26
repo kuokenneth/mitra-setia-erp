@@ -10,6 +10,11 @@ export function buildNavigation(role, access, mitra) {
   const isOwnerAdmin = role === "OWNER" || role === "ADMIN";
   const isStaff = role === "STAFF";
   const canManageDrivers = isOwnerAdmin || isStaff;
+  const operations = [
+      { to: "/orders", label: "Pesanan", icon: FiFileText },
+      { to: "/trips", label: "Perjalanan", icon: FiNavigation },
+      { to: "/trips-cangkang", label: "Perjalanan Cangkang", icon: FiPackage, permissionPath: "/trips" },
+  ];
   const workshop = [
     { to: "/inventory", label: "Persediaan", icon: FiBox },
     { to: "/maintenance", label: "Servis", icon: FiTool },
@@ -19,6 +24,7 @@ export function buildNavigation(role, access, mitra) {
   ];
   if (role === "DRIVER") return [{ label: "Pengemudi", icon: FiClipboard, items: [{ to: "/driver/jobs", label: "Tugas Saya", icon: FiClipboard }] }];
   if (role === "SPAREPART_ADMIN") return [...(mitra?.allowed && !access?.allowedPages ? [{ to: "/mitra-ai", label: "Mitra AI", icon: LuSparkles }] : []), { label: "Bengkel & Pembelian", icon: FiTool, items: workshop },
+    ...(access?.operationsWeightOnly ? [{ label: "Operasional", icon: FiTruck, items: operations }] : []),
     ...(access?.receivablesDraftOnly ? [{ label: "Keuangan", icon: FiDollarSign, items: [
       { to: "/receivables", label: "Piutang", icon: FiCreditCard },
     ] }] : []),
@@ -31,9 +37,7 @@ export function buildNavigation(role, access, mitra) {
       { to: "/fleet-map", label: "Peta Armada", icon: FiMap },
       { to: "/operational-locations", label: "Master Lokasi", icon: FiMapPin },
       { to: "/material-stock", label: "Ambang / Material", icon: FiLayers },
-      { to: "/orders", label: "Pesanan", icon: FiFileText },
-      { to: "/trips", label: "Perjalanan", icon: FiNavigation },
-      { to: "/trips-cangkang", label: "Perjalanan Cangkang", icon: FiPackage, permissionPath: "/trips" },
+      ...operations,
     ] },
     { label: "Bengkel & Pembelian", icon: FiTool, items: workshop },
     { label: "Keuangan", icon: FiDollarSign, items: [

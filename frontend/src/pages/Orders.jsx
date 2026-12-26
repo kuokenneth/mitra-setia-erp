@@ -291,7 +291,7 @@ function Modal({ open, title, subtitle, onClose, children, width = 860, classNam
 export default function Orders() {
   const { user } = useAuth();
   const role = user?.role || "UNKNOWN";
-  const allowed = role === "OWNER" || role === "ADMIN" || role === "STAFF";
+  const allowed = !user?.operationsWeightOnly && ["OWNER", "ADMIN", "STAFF"].includes(role);
   const nav = useNavigate();
 
   const [items, setItems] = useState([]);
@@ -412,7 +412,7 @@ export default function Orders() {
   }, [q, status, customer, dateFrom, dateTo]);
   useEffect(() => {
     let active = true;
-    Promise.all([api("/operational-locations"), api("/customers")]).then(([locationData, customerData]) => { if (active) { setLocations((locationData.items || []).filter((location) => location.isActive)); setCustomers(customerData.items || []); } }).catch((error) => { if (active) setErr(error.message || "Gagal memuat data master"); });
+    Promise.all([user?.operationsWeightOnly ? { items: [] } : api("/operational-locations"), api("/customers")]).then(([locationData, customerData]) => { if (active) { setLocations((locationData.items || []).filter((location) => location.isActive)); setCustomers(customerData.items || []); } }).catch((error) => { if (active) setErr(error.message || "Gagal memuat data master"); });
     return () => { active = false; };
   }, []);
   useLiveRefresh(load);

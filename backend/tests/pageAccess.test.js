@@ -45,3 +45,26 @@ test("Erwin can create and edit drafts but cannot send, void or record payments"
     assert.equal(pageAccess({ ...user, email: "other@example.com" }).receivablesDraftOnly, undefined);
   }
 });
+
+test("Erwin can inspect orders and trips and correct weights without creating trips", () => {
+  for (const role of ["STAFF", "SPAREPART_ADMIN"]) {
+    const user = pageAccess({ id: "cmsir027x0000gg1uwxtqubdq", role, email: "mitra.setiaa40@gmail.com" });
+    assert.equal(user.operationsWeightOnly, true);
+    const allowed = (baseUrl, method, path) => allowsRequest(user, { baseUrl, method, path });
+    for (const base of ["/orders", "/trips"]) {
+      assert.ok(user.allowedPages.includes(base));
+      assert.ok(allowed(base, "GET", "/"));
+      assert.ok(allowed(base, "GET", "/123"));
+      assert.equal(allowed(base, "PATCH", "/123"), false);
+      assert.equal(allowed(base, "POST", "/"), false);
+    }
+    assert.ok(allowed("/trips", "GET", "/control-center"));
+    assert.ok(allowed("/trips", "PATCH", "/123/arrival-weight"));
+    assert.equal(allowed("/orders", "POST", "/123/trips"), false);
+    for (const path of ["/single", "/empty-return", "/123/allocations", "/123/actions"])
+      assert.equal(allowed("/trips", "POST", path), false);
+    for (const path of ["/123/status", "/123/load", "/123/received-sacks"])
+      assert.equal(allowed("/trips", "PATCH", path), false);
+    assert.equal(allowed("/trips", "PATCH", "/123/arrival-weight/extra"), false);
+  }
+});
