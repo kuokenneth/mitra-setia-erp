@@ -2204,3 +2204,41 @@ model InvoicePrintSetting {
   data      Json
   updatedAt DateTime @updatedAt
 }
+
+// One transfer, many editable allocations. No ledger impact until confirmation.
+model WhatsappExpenseDraft {
+  id          String   @id @default(cuid())
+  messageId   String?  @unique
+  channel     String
+  status      String   @default("OPEN")
+  version     Int      @default(0)
+  sources     Json
+  form        Json
+  expenseIds  String[] @default([])
+  reviewedBy  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([status, createdAt])
+}
+
+model WhatsappPaymentKey {
+  key     String @id
+  draftId String
+}
+
+// Durable webhook inbox and recipient-scoped context for quoted notifications.
+model WhatsappAiEvent {
+  id             Int      @id @default(autoincrement())
+  messageId      String   @unique
+  scope          String
+  state          String
+  text           String
+  quotedId       String?
+  conversationId String?
+  attempts       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([scope, state, id])
+  @@index([state, createdAt])
+}

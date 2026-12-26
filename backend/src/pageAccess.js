@@ -5,6 +5,14 @@ const pages = ["/dashboard", "/material-stock", "/inventory", "/maintenance", "/
 const wennyAccount = "cmu29xdj8007nhm2c8dntadr4";
 
 function pageAccess(user) {
+  const access = basePageAccess(user);
+  if (user.role === "STAFF" && !access.allowedPages && process.env.WHATSAPP_EXPENSE_REVIEWERS?.split(",").map(s => s.trim()).includes(user.id)) {
+    return { ...access, canReviewWhatsappExpenses: true };
+  }
+  return access;
+}
+
+function basePageAccess(user) {
   if (user.role === "STAFF" && user.id === wennyAccount) return { canApproveSupplierPayments: true };
   // Erwin's supplier billing account. Apply the same restrictions even if the workshop page limit is removed.
   if (user.email?.trim().toLowerCase() === "mitra.setiaa40@gmail.com" &&

@@ -1,3 +1,4 @@
+import WhatsappDrafts from "./WhatsappDrafts";
 import { filterExpenses } from "./expenseSearch";
 // src/pages/Expenses.jsx - Corporate Minimalist Design
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -119,6 +120,8 @@ export default function Expenses() {
   const { user } = useAuth();
   const role = user?.role || "UNKNOWN";
   const allowed = role === "OWNER" || role === "ADMIN" || role === "STAFF";
+  const [showDrafts, setShowDrafts] = useState(false);
+  const canReview = role === "OWNER" || role === "ADMIN" || user?.canReviewWhatsappExpenses;
   const canUploadProof = role === "OWNER" || role === "ADMIN" || role === "STAFF";
   const canApprove = role === "OWNER";
 
@@ -768,6 +771,8 @@ export default function Expenses() {
     );
   }
 
+  if (showDrafts && canReview) return <WhatsappDrafts categories={EXPENSE_CATEGORIES} back={() => { setShowDrafts(false); load(); }} />;
+
   const showBankFields = form.paymentMethod === "BANK_TRANSFER";
   const showGiroFields = form.paymentMethod === "GIRO";
   const filteredExpenseTrucks = expenseTrucks.filter((truck) => {
@@ -818,6 +823,7 @@ export default function Expenses() {
               onChange={(e) => setReportMonth(e.target.value)}
             />
           </label>
+          {canReview && <button type="button" className="exp-btn" onClick={() => setShowDrafts(true)}><FiClipboard /> Draft WhatsApp</button>}
           <button type="button" className="exp-btn" onClick={openFinanceDebts} aria-expanded={financeDebtOpen}><FiTruck aria-hidden="true" /> <span>Utang Finance</span></button>
           <button type="button" className="exp-btn" onClick={openReturn} aria-expanded={returnOpen}><FiCornerUpLeft aria-hidden="true" /> <span>Retur Pengeluaran</span></button>
           <button type="button" className="exp-btn primary" onClick={() => setShowModal(true)}>

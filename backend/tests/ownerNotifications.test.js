@@ -77,3 +77,16 @@ for (const status of [200, 400]) {
     }
   });
 }
+
+test("mixed international recipients log masked API outcomes", async t => {
+  process.env.WHATSAPP_OWNER_NUMBERS = "61400001740,628111112706";
+  const logs = [];
+  for (const method of ["info", "error"]) t.mock.method(console, method, line => logs.push(line));
+  t.mock.method(global, "fetch", async (_, options) => JSON.parse(options.body).to.startsWith("61")
+    ? Response.json({ error: { code: 131026, message: "private" } }, { status: 400 })
+    : Response.json({ messages: [{ id: "ok" }] }));
+  assert.ok((await sendOwnerNotification(payload)).sent);
+  assert.ok(logs.includes("WhatsApp ***1740 status=rejected code=131026 http=400"));
+  assert.ok(logs.includes("WhatsApp ***2706 status=accepted code=- http=-"));
+  assert.doesNotMatch(logs.join(" "), /61400001740|628111112706|private/);
+});

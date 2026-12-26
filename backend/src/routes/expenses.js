@@ -71,6 +71,13 @@ function parseExpenseDate(value) {
   return Number(parts.year) === year && Number(parts.month) === month && Number(parts.day) === day ? date : null;
 }
 
+async function journalPayment(tx, paid, userId) {
+    const debitCode = paid.category === "EMPLOYEE_RECEIVABLE" ? SYSTEM_ACCOUNTS.AR : paid.category === "FINANCE_DEBT_PAYMENT" ? SYSTEM_ACCOUNTS.FINANCE_AP : SYSTEM_ACCOUNTS.EXPENSE;
+    await postJournal(tx, { date: paid.paidAt, description: paid.reason, sourceType: "EXPENSE_PAYMENT", sourceId: paid.id, createdById: userId, lines: [{ code: debitCode, debit: paid.amount }, { code: cashCode(paid.paymentMethod), credit: paid.amount }] });
+}
+
+router.use("/whatsapp-drafts", require("./whatsappDrafts")({ parseExpenseDate, journalPayment, categories: EXPENSE_CATEGORIES }));
+
 // Returns reduce the operating cost of their original allocation.
 router.get("/returns", authRequired, async (req, res) => {
   if (!ensureRole(req, res)) return;
@@ -986,8 +993,7 @@ async function markPaid(req, res, cashOnly) {
         approvedBy: { select: { id: true, name: true, email: true } },
       },
     });
-    const debitCode = paid.category === "EMPLOYEE_RECEIVABLE" ? SYSTEM_ACCOUNTS.AR : paid.category === "FINANCE_DEBT_PAYMENT" ? SYSTEM_ACCOUNTS.FINANCE_AP : SYSTEM_ACCOUNTS.EXPENSE;
-    await postJournal(tx, { date: paid.paidAt, description: paid.reason, sourceType: "EXPENSE_PAYMENT", sourceId: paid.id, createdById: req.user.id, lines: [{ code: debitCode, debit: paid.amount }, { code: cashCode(paid.paymentMethod), credit: paid.amount }] });
+    await journalPayment(tx, paid, req.user.id);
     return paid;
   });
 

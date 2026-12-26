@@ -288,3 +288,8 @@ html.erp-app .mitra-history .mitra-rename input { border: 1px solid var(--ms-pri
 .mitra-chat .mitra-followup { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 7px 12px; border: 1px solid var(--ms-primary-200); border-radius: var(--ms-radius-full); background: var(--ms-primary-50); color: var(--ms-primary-active, var(--ms-primary)); font: inherit; font-size: var(--ms-text-sm); line-height: 1.3; text-align: left; cursor: pointer; transition: background var(--ms-fast) var(--ms-ease), border-color var(--ms-fast) var(--ms-ease); }
 .mitra-chat .mitra-followup:hover { border-color: var(--ms-primary); background: var(--ms-primary-100, #d9efe3); }
 .mitra-followup svg { flex: none; width: 14px; height: 14px; }
+
+.mitra-wa-owner { display:flex; gap:8px 16px; align-items:center; flex-wrap:wrap; padding:8px 0; }
+.mitra-wa-owner code { flex:1; overflow-wrap:anywhere; user-select:all; }
+.mitra-wa-owner ~ details summary { cursor:pointer; }
+.mitra-wa-owner ~ details code { overflow-wrap:anywhere; }

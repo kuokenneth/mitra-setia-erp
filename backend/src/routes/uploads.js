@@ -104,25 +104,7 @@ router.post("/", authRequired, (req, res, next) => {
       return res.status(400).json({ error: "Isi file tidak sesuai dengan format PDF atau gambar yang dipilih" });
     }
     const useR2 = isR2Configured();
-    const out = await Promise.all(files.map(async (f) => {
-      const fileName = f.originalname || "bukti";
-      const mimeType = f.mimetype || "application/octet-stream";
-      if (!useR2) {
-        const stored = await prisma.storedFile.create({ data: { fileName, mimeType, size: f.size, data: f.buffer } });
-        return { url: `/api/uploads/${stored.id}`, fileName: stored.fileName, mimeType: stored.mimeType, size: stored.size };
-      }
-      const now = new Date();
-      const key = `proofs/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}`;
-      await putObject({ key, body: f.buffer, contentType: mimeType, metadata: { originalname: encodeURIComponent(fileName) } });
-      let stored;
-      try {
-        stored = await prisma.storedFile.create({ data: { fileName, mimeType, size: f.size, storageProvider: "R2", storageKey: key, data: null } });
-      } catch (error) {
-        await deleteObject(key).catch(cleanupError => console.error("R2 cleanup failed", cleanupError));
-        throw error;
-      }
-      return { url: `/api/uploads/${stored.id}`, fileName: stored.fileName, mimeType: stored.mimeType, size: stored.size };
-    }));
+    const out = await Promise.all(files.map(f => storeProof(f, useR2)));
     res.json({ items: out, storage: useR2 ? "r2" : "database" });
   } catch (e) {
     console.error(e);
@@ -130,4 +112,26 @@ router.post("/", authRequired, (req, res, next) => {
   }
 });
 
+async function storeProof(f, useR2 = isR2Configured()) {
+  if (!allowedTypes.has(f.mimetype) || !hasValidSignature(f) || f.size > 15 * 1024 * 1024) throw new Error("Bukti tidak valid");
+  const fileName = f.originalname || "bukti";
+  const mimeType = f.mimetype || "application/octet-stream";
+  if (!useR2) {
+    const stored = await prisma.storedFile.create({ data: { fileName, mimeType, size: f.size, data: f.buffer } });
+    return { url: `/api/uploads/${stored.id}`, fileName: stored.fileName, mimeType: stored.mimeType, size: stored.size };
+  }
+  const now = new Date();
+  const key = `proofs/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}`;
+  await putObject({ key, body: f.buffer, contentType: mimeType, metadata: { originalname: encodeURIComponent(fileName) } });
+  let stored;
+  try {
+    stored = await prisma.storedFile.create({ data: { fileName, mimeType, size: f.size, storageProvider: "R2", storageKey: key, data: null } });
+  } catch (error) {
+    await deleteObject(key).catch(cleanupError => console.error("R2 cleanup failed", cleanupError));
+    throw error;
+  }
+  return { url: `/api/uploads/${stored.id}`, fileName: stored.fileName, mimeType: stored.mimeType, size: stored.size };
+}
+
 module.exports = router;
+module.exports.storeProof = storeProof;

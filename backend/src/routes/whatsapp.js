@@ -1,6 +1,8 @@
+const { logDelivery } = require("../services/whatsappNotifications");
 const express = require("express");
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const claims = require("../services/orderClaims");
+const whatsappAi = require("../services/whatsappAi");
 const router = express.Router();
 
 function matches(value, expected) {
@@ -25,12 +27,19 @@ router.post("/", express.raw({ type: "application/json", limit: "1mb" }), async 
     if (body.object === "whatsapp_business_account") {
       for (const entry of body.entry || []) for (const change of entry.changes || []) {
         if (change.field !== "messages" || change.value?.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
-        for (const message of change.value.messages || []) await claims.handle(message);
+        for (const update of change.value.statuses || []) {
+          logDelivery(update.recipient_id, update.status, update.errors?.[0]?.code);
+        }
+        for (const message of change.value.messages || []) {
+          if (await whatsappAi.receive(message)) continue;
+          await claims.handle(message);
+          await require("../services/expenseIntake").inbound(message, change.value.contacts);
+        }
       }
     }
     res.sendStatus(200);
   } catch {
-    console.error("WhatsApp order callback failed");
+    console.error("WhatsApp callback failed");
     res.sendStatus(500);
   }
 });

@@ -209,7 +209,16 @@ router.get("/settings", ownerOnly, async (req, res) => {
   for (const m of recent) { const d = days.get(jakartaDay(m.createdAt)); if (!d) continue; d.requests += 1; d.tokens += m.inputTokens + m.outputTokens; d.costUsd += m.costMicroUsd / 1e6; if (m.status === "ERROR") d.errors += 1; }
   const users = await prisma.aiConversation.groupBy({ by: ["userId"], _sum: { inputTokens: true, outputTokens: true }, _count: { _all: true } });
   const names = await prisma.user.findMany({ where: { id: { in: users.map((u) => u.userId) } }, select: { id: true, name: true, role: true } });
+  const owners = await prisma.user.findMany({
+    where: { role: "OWNER", status: "ACTIVE", isActive: true },
+    select: { id: true, name: true }, orderBy: { name: "asc" },
+  });
+  const linked = require("../services/whatsappAi").identities();
   res.json({
+    whatsapp: {
+      webhookConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.WHATSAPP_APP_SECRET),
+      owners: owners.map(owner => ({ ...owner, suffix: linked.find(row => row.userId === owner.id)?.phone.slice(-4) || null })),
+    },
     settings, roles: S.ROLES,
     provider: { configured: Boolean(providerConfig().apiKey), store: providerConfig().store, defaultModel: S.DEFAULTS.model },
     usage, daily: [...days.values()].map((d) => ({ ...d, costUsd: Math.round(d.costUsd * 10000) / 10000 })),

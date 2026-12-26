@@ -68,6 +68,24 @@ async function sendOwnerWhatsapp(payload) {
 }
 
 async function sendTemplate(to, payload, imageId) {
+  try {
+    const result = await submitTemplate(to, payload, imageId);
+    logDelivery(to, "accepted");
+    return result;
+  } catch (error) {
+    logDelivery(to, "rejected", error.metaCode, error.httpStatus);
+    throw error;
+  }
+}
+
+function logDelivery(phone, status, code, http) {
+  const suffix = String(phone || "").replace(/\D/g, "").slice(-4);
+  const safeStatus = ["accepted", "rejected", "failed", "sent", "delivered", "read"].includes(status) ? status : "unknown";
+  const log = ["rejected", "failed"].includes(safeStatus) ? console.error : console.info;
+  log(`WhatsApp ***${suffix} status=${safeStatus} code=${Number.isInteger(code) ? code : "-"} http=${http || "-"}`);
+}
+
+async function submitTemplate(to, payload, imageId) {
   const claim = payload.claim;
 
   const { event, title, details, path } = payload;
@@ -104,12 +122,23 @@ async function sendTemplate(to, payload, imageId) {
 
   if (imageId && response.status === 400) {
     console.warn("Template foto WhatsApp ditolak, menggunakan teks");
-    return sendTemplate(to, payload, null);
+    return submitTemplate(to, payload, null);
   }
-  if (!response.ok) throw new Error(`WhatsApp API ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(`WhatsApp API ${response.status}`);
+    error.httpStatus = response.status;
+    try { error.metaCode = (await response.json()).error?.code; } catch { /* Non-JSON response */ }
+    throw error;
+  }
   const result = await response.json();
   if (!result.messages?.[0]?.id) throw new Error("WhatsApp API tidak mengembalikan ID pesan");
+  // A context storage failure must never trigger a duplicate notification.
+  if (process.env.WHATSAPP_AI_OWNERS?.trim()) {
+    await require("./whatsappAi").rememberNotification(to, result.messages[0].id, {
+      event: templateText(event, 90), title: templateText(title, 140), details: templateText(details, 600),
+    }).catch(() => console.warn("WhatsApp AI: konteks notifikasi tidak tersimpan"));
+  }
   return { sent: true };
 }
 
-module.exports = { graphBase, recipients, sendTemplate, sendOwnerWhatsapp, whatsappOwnerConfigured };
+module.exports = { logDelivery, graphBase, recipients, sendTemplate, sendOwnerWhatsapp, whatsappOwnerConfigured };

@@ -74,7 +74,9 @@ function auditTrail(req, res, next) {
           ...Object.fromEntries(Object.entries(req.query || {}).filter(([key]) =>
             ["month", "year", "period", "scope", "from", "to", "supplierId", "ids", "truckId", "locationId"].includes(key)
           )),
-        } : req.body || {}),
+        } : path.startsWith("/expenses/whatsapp-drafts")
+          ? { action: req.body?.action || "import", version: req.body?.version }
+          : req.body || {}),
         ipAddress,
         userAgent: String(req.headers["user-agent"] || "").slice(0, 500) || null,
       },

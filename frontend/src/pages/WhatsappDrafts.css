@@ -1,0 +1,135 @@
+.wa-drafts .wa-tools,
+.wa-drafts .wa-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wa-drafts .wa-tools {
+  margin: 12px 0;
+}
+.wa-drafts .wa-card {
+  background: white;
+  border: 1px solid var(--x-line);
+  padding: clamp(14px, 2vw, 22px);
+  border-radius: 12px;
+  margin: 0 0 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wa-drafts .wa-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr);
+  gap: 18px;
+  align-items: start;
+}
+.wa-drafts fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.wa-drafts .wa-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.wa-drafts .wa-wide {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.wa-drafts article {
+  padding: 14px 0;
+  border-top: 1px solid var(--x-line-soft);
+}
+.wa-drafts h2 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+.wa-drafts p {
+  margin: 10px 0;
+  white-space: pre-wrap;
+  color: var(--x-muted);
+}
+.wa-drafts small {
+  font-size: 12px;
+  color: var(--x-muted);
+}
+.wa-drafts summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--x-green-7);
+}
+.wa-drafts label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+.wa-drafts label.wa-check {
+  display: flex;
+  align-items: center;
+  margin: 12px 0;
+  cursor: pointer;
+}
+.wa-drafts :is(input:not([type="checkbox"]), select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--x-line);
+  border-radius: 7px;
+  padding: 9px 10px;
+  background: white;
+  color: var(--x-text);
+  font: inherit;
+}
+.wa-drafts label :is(input:not([type="checkbox"]), select),
+.wa-drafts textarea {
+  width: 100%;
+}
+.wa-drafts textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+.wa-drafts .wa-item {
+  width: 100%;
+  background: none;
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--x-line);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.wa-drafts .wa-item span:first-child {
+  flex: 1;
+  min-width: 140px;
+}
+.wa-drafts .wa-item:hover {
+  background: var(--x-green-50);
+}
+.wa-drafts [role="status"],
+.wa-drafts [role="alert"] {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--x-green-50);
+  color: var(--x-green-7);
+}
+.wa-drafts [role="alert"] {
+  background: #fff3de;
+  color: #943c0b;
+}
+@media (max-width: 850px) {
+  .wa-drafts .wa-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+@media (max-width: 560px) {
+  .wa-drafts .wa-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

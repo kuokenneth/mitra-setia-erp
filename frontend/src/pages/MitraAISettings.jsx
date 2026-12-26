@@ -103,6 +103,25 @@ export default function MitraAISettings() {
         <StatCard label="Estimasi biaya bulan ini" icon={<FiDollarSign />} tone="success" value={usd(usage.month.costUsd)} sub={`≈ ${rupiah(usage.month.costUsd * rate)} · hari ini ${usd(usage.today.costUsd)}`} />
       </div>
 
+      {data.whatsapp && (
+        <Card title="Mitra AI di WhatsApp" subtitle="Kirim pertanyaan lewat chat pribadi ke nomor notifikasi. Ketik /baru untuk mengganti topik.">
+          {data.whatsapp.owners.map(owner => (
+            <div className="mitra-wa-owner" key={owner.id}>
+              <strong>{owner.name || "Pemilik"}</strong>
+              <code>{owner.id}</code>
+              <Badge tone={owner.suffix ? "success" : "neutral"}>{owner.suffix ? "Nomor •••• " + owner.suffix : "Belum dipasangkan"}</Badge>
+            </div>
+          ))}
+          <details className="mitra-note">
+            <summary>Cara menghubungkan nomor pemilik</summary>
+            <p>Di Render, isi <code>WHATSAPP_AI_OWNERS</code> dengan pasangan nomor dan ID pemilik di atas. Gunakan nomor yang terdaftar di <code>WHATSAPP_OWNER_NUMBERS</code>, tanpa tanda + atau spasi.</p>
+            <pre className="mitra-code">{JSON.stringify({ "628111111111": "ID_PEMILIK_1", "61400000000": "ID_PEMILIK_2" })}</pre>
+            <p>Pastikan webhook Meta menerima <code>messages</code> di <code>/webhooks/whatsapp</code>. Simpan konfigurasi dan deploy ulang backend. Nomor yang dipasangkan memakai chat pribadi untuk pertanyaan AI.</p>
+            {!data.whatsapp.webhookConfigured && <p>Periksa WHATSAPP_VERIFY_TOKEN dan WHATSAPP_APP_SECRET di backend.</p>}
+          </details>
+        </Card>
+      )}
+
       <div className="mitra-settings-grid">
         <Card title="Akses & model">
           <label className="mitra-switch">
