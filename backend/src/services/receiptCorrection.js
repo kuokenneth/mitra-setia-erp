@@ -1,9 +1,77 @@
 const { randomUUID } = require("node:crypto");
+const { roundUnitPrice } = require("../utils/unitPrice");
 const accounting = require("./accounting");
 
 class CorrectionError extends Error {}
 function check(ok, message) {
   if (!ok) throw new CorrectionError(message);
+}
+
+// Reprice only the share of each movement that came from this receipt.
+async function repriceUsage(tx, batch, oldPrice, price, gr, userId, directExpense) {
+  const allocated = batch.consumptionAllocations;
+  const units = batch.stockUnits;
+  const linked = allocated.reduce((sum, a) => sum + a.qty, 0);
+  check(units.length || Math.abs(batch.receivedQty - batch.remainingQty - linked) < 1e-6,
+    "Riwayat pemakaian belum terhubung lengkap ke penerimaan ini.");
+  const affected = allocated.map(a => {
+    const m = a.movement;
+    const parts = m.batchAllocations;
+    check(m.type === "OUT" && m.itemId === batch.itemId && m.qty > 0 &&
+      Math.abs(parts.reduce((sum, p) => sum + p.qty, 0) - m.qty) < 1e-6 &&
+      parts.every(p => p.batch.unitPrice != null), "Rincian biaya mutasi belum lengkap.");
+    const cost = value => parts.reduce((sum, p) => sum + p.qty * (p.batchId === batch.id ? value : p.batch.unitPrice), 0);
+    check(Math.round(cost(oldPrice)) === m.totalCost, "Nilai pemakaian sudah berubah. Periksa mutasi stok.");
+    return { m, cost: cost(price) };
+  });
+  if (units.length) {
+    check(units.length === batch.receivedQty && units.every(u => u.purchasePrice === oldPrice && u.itemId === batch.itemId),
+      "Riwayat harga unit berseri tidak cocok.");
+    const unitIds = units.map(u => u.id);
+    const outputs = await tx.stockMovement.findMany({ where: {
+      stockUnitId: { in: unitIds }, type: "OUT", itemId: batch.itemId, createdAt: { gte: batch.createdAt },
+    } });
+    for (const m of outputs) {
+      if (affected.some(a => a.m.id === m.id)) continue;
+      check(m.qty === 1 && m.totalCost === oldPrice, "Biaya unit berseri tidak cocok.");
+      affected.push({ m, cost: price });
+    }
+    await tx.stockUnit.updateMany({ where: { id: { in: unitIds } }, data: { purchasePrice: price } });
+    await tx.truckSparePartAssignment.updateMany({ where: {
+      stockUnitId: { in: unitIds }, installedAt: { gte: batch.createdAt }, installCost: oldPrice,
+    }, data: { installCost: price } });
+  }
+  if (!affected.length) return;
+  const ids = affected.map(a => a.m.id);
+  const journals = await tx.journalEntry.findMany({ where: {
+    sourceType: "INVENTORY_USAGE", sourceId: { in: ids }, status: "POSTED",
+  }, select: { sourceId: true } });
+  const posted = new Set(journals.map(j => j.sourceId));
+  const { INVENTORY, EXPENSE } = accounting.SYSTEM_ACCOUNTS;
+  for (const { m, cost } of affected) {
+    const totalCost = Math.round(cost);
+    const diff = totalCost - m.totalCost;
+    await tx.stockMovement.update({ where: { id: m.id }, data: { unitPrice: roundUnitPrice(cost / m.qty), totalCost } });
+    // Only adjust a truck balance still attributable to this single issue.
+    const truckId = m.toTruckId || m.maintenance?.truckId;
+    if (truckId && !m.stockUnitId && (m.toTruckId || m.item?.category !== "OIL")) {
+      const later = await tx.stockMovement.count({ where: {
+        itemId: m.itemId, id: { not: m.id }, createdAt: { gte: m.createdAt },
+        OR: [{ toTruckId: truckId }, { fromTruckId: truckId }, { maintenance: { truckId } }],
+      } });
+      if (!later) await tx.truckPartStock.updateMany({
+        where: { truckId, itemId: m.itemId, qty: m.qty, unitPrice: m.unitPrice },
+        data: { unitPrice: roundUnitPrice(cost / m.qty) },
+      });
+    }
+    if (!diff || directExpense || !posted.has(m.id)) continue;
+    await accounting.postJournal(tx, {
+      date: m.createdAt, description: "Koreksi biaya pemakaian " + gr.number, createdById: userId,
+      sourceType: "INVENTORY_USAGE_PRICE_CORRECTION", sourceId: m.id + ":" + randomUUID(),
+      lines: [{ code: diff > 0 ? EXPENSE : INVENTORY, debit: Math.abs(diff) },
+              { code: diff > 0 ? INVENTORY : EXPENSE, credit: Math.abs(diff) }],
+    });
+  }
 }
 
 async function correctPrice(tx, gr, change, userId) {
@@ -26,9 +94,8 @@ async function correctPrice(tx, gr, change, userId) {
     qty === orderLine.qty && qty === orderLine.receivedQty && orderLine.purchaseOrderId === po.id &&
     !await tx.goodsReceiptItem.count({ where: { purchaseOrderItemId: orderLine.id, id: { not: line.id } } }),
     "Harga hanya bisa dikoreksi untuk penerimaan biasa tanpa retur, diskon, atau biaya tambahan.");
-  check(batch && batch.unitPrice === previousPrice && batch.receivedQty === qty && batch.remainingQty === qty &&
-    !batch._count.consumptionAllocations && !batch._count.stockUnits,
-    "Stok sudah dipakai, berpindah, atau memiliki nomor seri. Harga tidak diubah.");
+  check(batch && batch.unitPrice === previousPrice && batch.receivedQty === qty,
+    "Harga atau jumlah batch penerimaan tidak cocok.");
   const moves = await tx.stockMovement.findMany({ where: {
     type: "IN", itemId: orderLine.itemId, toLocationId: gr.locationId, stockUnitId: null,
     note: { startsWith: "Penerimaan", endsWith: " · " + po.number },
@@ -39,10 +106,13 @@ async function correctPrice(tx, gr, change, userId) {
     where: { sourceType_sourceId: { sourceType: "GOODS_RECEIPT", sourceId: gr.id } },
     include: { lines: { include: { account: true } } },
   });
-  const { INVENTORY, AP } = accounting.SYSTEM_ACCOUNTS;
+  const { INVENTORY, AP, EXPENSE } = accounting.SYSTEM_ACCOUNTS;
+  const directExpense = journal?.lines.some(l => l.account.code === EXPENSE && l.debit > 0n);
+  const account = directExpense ? EXPENSE : INVENTORY;
   check(journal?.status === "POSTED" && journal.lines.length === 2 &&
-    journal.lines.some(l => l.account.code === INVENTORY && l.debit > 0n) &&
+    journal.lines.some(l => l.account.code === account && l.debit > 0n) &&
     journal.lines.some(l => l.account.code === AP && l.credit > 0n), "Jurnal persediaan awal tidak sesuai.");
+  await repriceUsage(tx, batch, previousPrice, unitPrice, gr, userId, directExpense);
   await tx.goodsReceiptItem.update({ where: { id: line.id }, data: { originalAmount: amount, originalUnitPrice: unitPrice } });
   await tx.purchaseOrderItem.update({ where: { id: orderLine.id }, data: { unitPrice } });
   await tx.inventoryBatch.update({ where: { id: batch.id }, data: { unitPrice } });
@@ -51,8 +121,8 @@ async function correctPrice(tx, gr, change, userId) {
   await accounting.postJournal(tx, {
     date: gr.receivedAt, description: "Koreksi harga " + gr.number, createdById: userId,
     sourceType: "GOODS_RECEIPT_PRICE_CORRECTION", sourceId: gr.id + ":" + randomUUID(),
-    lines: [{ code: diff > 0 ? INVENTORY : AP, debit: Math.abs(diff) },
-            { code: diff > 0 ? AP : INVENTORY, credit: Math.abs(diff) }],
+    lines: [{ code: diff > 0 ? account : AP, debit: Math.abs(diff) },
+            { code: diff > 0 ? AP : account, credit: Math.abs(diff) }],
   });
 }
 
@@ -60,7 +130,13 @@ async function correctReceipt(tx, id, input, userId) {
   const gr = await tx.goodsReceipt.findUnique({ where: { id }, include: {
     purchaseOrder: true, _count: { select: { supplierBillLines: true } },
     items: { include: { purchaseOrderItem: true,
-      inventoryBatch: { include: { _count: { select: { consumptionAllocations: true, stockUnits: true } } } },
+      inventoryBatch: { include: {
+        stockUnits: { select: { id: true, itemId: true, purchasePrice: true } },
+        consumptionAllocations: { include: { movement: { include: {
+          maintenance: { select: { truckId: true } }, item: { select: { category: true } },
+          batchAllocations: { include: { batch: { select: { unitPrice: true } } } },
+        } } } },
+      } },
       _count: { select: { supplierBillItems: true, purchaseReturnItems: true } },
     } },
   } });

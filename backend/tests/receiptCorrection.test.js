@@ -18,7 +18,7 @@ const input = { previousNote: "C01/12", previousProof: "/api/uploads/old", deliv
 function fixture() {
   const line = { id: "line", qty: 1, condition: "GOOD", _count: {}, originalAmount: 250000,
     purchaseOrderItem: { id: "poi", purchaseOrderId: "p", unitPrice: 250000, receivedQty: 1, qty: 1 },
-    inventoryBatch: { id: "b", remainingQty: 1, receivedQty: 1, unitPrice: 250000, _count: {} } };
+    inventoryBatch: { id: "b", remainingQty: 1, receivedQty: 1, unitPrice: 250000, stockUnits: [], consumptionAllocations: [] } };
   const gr = { id: "gr", number: "GR-2026-26/12-0001", deliveryNote: "C01/12", deliveryNoteProofUrl: input.previousProof,
     items: [line], purchaseOrder: { id: "p", number: "PO-2026-23/12-0001" }, _count: {} };
   const writes = {};
@@ -55,7 +55,7 @@ test("proof alone leaves financial fields unchanged", async () => {
   assert.equal(writes.gr.deliveryNoteProofUrl, input.proofUrl);
 });
 
-test("reject stale, billed, consumed or invalid proof before any write", async () => {
+test("reject stale, billed, unlinked consumption or invalid proof before any write", async () => {
   for (const alter of [f => f.gr.deliveryNote = "changed", f => f.gr._count.supplierBillLines = 1,
     f => f.line.inventoryBatch.remainingQty = 0, f => f.tx.storedFile.findUnique = async () => null]) {
     const f = fixture();
@@ -63,4 +63,40 @@ test("reject stale, billed, consumed or invalid proof before any write", async (
     await assert.rejects(correctReceipt(f.tx, "gr", input, "owner"), {name:"Error"});
     assert.deepEqual(f.writes, {});
   }
+});
+
+test("owner corrects a fully consumed relay valve, including service, journal and photo", async t => {
+  const { tx, writes, line } = fixture();
+  const journal = t.mock.method(accounting, "postJournal", async () => {});
+  const batch = line.inventoryBatch;
+  batch.remainingQty = 0;
+  batch.consumptionAllocations.push({qty:1, movement: {
+    id:"used", type:"OUT", qty:1, totalCost:250000, unitPrice:250000,
+    maintenance:{truckId:"truck"}, batchAllocations:[{batchId:"b", qty:1, batch:{unitPrice:250000}}],
+  }});
+  tx.stockMovement.count = async () => 0;
+  tx.truckPartStock = { updateMany: async ({data}) => { writes.truck = data; } };
+  tx.journalEntry.findMany = async () => [{sourceId:"used"}];
+  tx.stockMovement.update = async ({where,data}) => {writes[where.id] = data;};
+  await correctReceipt(tx, "gr", input, "owner");
+  assert.deepEqual(writes.used, {unitPrice:275000, totalCost:275000});
+  assert.deepEqual(writes.truck, {unitPrice:275000});
+  assert.deepEqual(writes.batch, {unitPrice:275000});
+  assert.equal(writes.gr.deliveryNote,"B35/12");
+  assert.equal(writes.gr.deliveryNoteProofUrl,input.proofUrl);
+  assert.equal(journal.mock.callCount(),2);
+  assert.deepEqual(journal.mock.calls[0].arguments[1].lines,[{code:"5001",debit:25000},{code:"1201",credit:25000}]);
+});
+
+test("serialized unit updates purchase and installation costs without changing status", async t => {
+  const { tx, writes, line } = fixture();
+  t.mock.method(accounting, "postJournal", async () => {});
+  line.inventoryBatch.stockUnits.push({id:"unit",purchasePrice:250000});
+  tx.stockUnit = {updateMany:async ({data})=>{writes.unit=data;}};
+  tx.truckSparePartAssignment = {updateMany:async ({data})=>{writes.assignment=data;}};
+  const find = tx.stockMovement.findMany;
+  tx.stockMovement.findMany = async ({where}) => where.type === "IN" ? find() : [];
+  await correctReceipt(tx,"gr",input,"owner");
+  assert.deepEqual(writes.unit,{purchasePrice:275000});
+  assert.deepEqual(writes.assignment,{installCost:275000});
 });
