@@ -170,7 +170,7 @@ function readPurchaseRequestDraft() {
 const requestProgress = (request, orders) => {
   if (request.status === "CANCELLED") return { text: "Dibatalkan", className: "CANCELLED" };
   if (request.status === "REJECTED") return { text: "Ditolak", className: "REJECTED" };
-  if (request.status === "WAITING_APPROVAL") return { text: "Menunggu persetujuan", className: "WAITING_APPROVAL" };
+  if (request.status === "WAITING_APPROVAL") return { text: request.orderedAt ? `Sudah dipesan oleh ${request.buyerName} · Menunggu persetujuan` : "Menunggu persetujuan", className: "WAITING_APPROVAL" };
   if (request.status === "DRAFT") return { text: "Draft", className: "DRAFT" };
   const activeOrders = activeOrdersForRequest(request.id, orders);
   if (!activeOrders.length && request.buyerId) return { text: (request.orderedAt ? "Sudah dipesan · PO belum dicatat" : "Sedang ditangani") + " · " + request.buyerName, className: "APPROVED" };

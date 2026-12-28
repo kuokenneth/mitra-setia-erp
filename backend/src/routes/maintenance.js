@@ -282,6 +282,7 @@ router.post("/:id/purchase-requests", authRequired, async (req, res) => {
     });
     await notifyOwnerSafely({
       event: "Permintaan sparepart servis",
+      orderConfirmation: { id: request.id, version: request.claimVersion },
       title: `${request.number} · ${maintenance.truck?.plateNumber || "Armada"}`,
       details: `${request.items.map(row => `${row.item.name} · ${Number(row.originalQty).toLocaleString("id-ID")} ${row.item.unit}`).join(", ")} · ${request.reason}`,
       path: `/purchasing?approveRequest=${encodeURIComponent(request.id)}`,

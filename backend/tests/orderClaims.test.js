@@ -68,3 +68,58 @@ test("webhook rejects invalid signatures and ignores other phone IDs", async t =
   assert.equal(res.code, 200);
   assert.equal(mock.mock.callCount(), 1);
 });
+
+test("first notification and one-tap ordering before approval for mapped owners", async t => {
+  const { prisma } = require("../src/prisma");
+  const settings = {
+    WHATSAPP_ENABLED: "true", WHATSAPP_OWNER_NUMBERS: "628111111111,628222222222",
+    WHATSAPP_AI_OWNERS: '{"628111111111":"k","628222222222":"d"}', WHATSAPP_BUYERS: "",
+    WHATSAPP_ACCESS_TOKEN: "test", WHATSAPP_PHONE_NUMBER_ID: "test", WHATSAPP_GRAPH_VERSION: "test",
+    WHATSAPP_CLAIM_TEMPLATE: "claim", WHATSAPP_OWNER_TEMPLATE: "normal",
+    WHATSAPP_APP_SECRET: "test", WHATSAPP_VERIFY_TOKEN: "test",
+  };
+  const original = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(settings)) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  });
+  Object.assign(process.env, settings);
+  const findMany = prisma.user.findMany;
+  t.after(() => { prisma.user.findMany = findMany; });
+  prisma.user.findMany = async () => [me, dad];
+  t.mock.method(require("../src/services/whatsappAi"), "rememberNotification", async () => {});
+  const sent = [];
+  t.mock.method(global, "fetch", async (_, options) => {
+    sent.push(JSON.parse(options.body));
+    return Response.json({ messages: [{ id: "ok" }] });
+  });
+  const tx = fakeTx();
+  const read = tx.purchaseRequest.findFirst;
+  tx.purchaseRequest.findFirst = async ({ where }) =>
+    where.status.in?.includes("WAITING_APPROVAL") ? read() : null;
+  const row = await read();
+  Object.assign(row, { status: "WAITING_APPROVAL", items: [{ item: { name: "Relay" } }] });
+  const transaction = prisma.$transaction;
+  t.after(() => { prisma.$transaction = transaction; });
+  prisma.$transaction = async cb => cb(tx);
+  await wa.sendOwnerWhatsapp({ event: "PR", title: "PR1", orderConfirmation: { id: "req", version: 0 } });
+  assert.equal(sent.length, 2);
+  for (const msg of sent) assert.equal(msg.template.components[1].parameters[0].payload, "po:ordered:req:0");
+  const tap = from => claims.handle({ from, type: "button", button: { payload: "po:ordered:req:0" } });
+  await tap("628333333333");
+  assert.equal(sent.length, 2);
+  await tap("628111111111");
+  assert.equal((await read()).status, "WAITING_APPROVAL");
+  assert.ok((await read()).orderedAt);
+  await assert.rejects(claims.guardOrders(tx, ["req"], me.id), /belum disetujui/);
+  assert.equal(sent.length, 4);
+  const other = sent.slice(2).find(m => m.to === "628222222222");
+  assert.match(other.template.components[0].parameters[0].text, /Sudah dipesan oleh Kenneth/);
+  await tap("628222222222");
+  await tap("628111111111");
+  assert.equal((await read()).claimVersion, 1);
+  assert.match(sent[4].text.body, /Kenneth/);
+  assert.match(sent[5].text.body, /Kenneth/);
+});

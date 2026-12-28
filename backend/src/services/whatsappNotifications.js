@@ -60,7 +60,24 @@ async function sendOwnerWhatsapp(payload) {
     console.warn("Upload foto WhatsApp gagal, menggunakan teks");
     return null;
   });
-  const results = await Promise.allSettled(recipients(payload).map(to => sendTemplate(to, payload, imageId)));
+  const order = payload.orderConfirmation;
+  const owners = order ? await require("./orderClaims").buyers().catch(() => []) : [];
+  if (order && !owners.length) console.warn("WhatsApp tanpa tombol pemesanan, periksa konfigurasi pemilik dan template", payload.title);
+  const results = await Promise.allSettled(recipients(payload).map(async to => {
+    if (!owners.some(owner => owner.phone === to)) return sendTemplate(to, payload, imageId);
+    try {
+      await sendTemplate(to, {
+        ...payload, event: payload.event + " · Tekan setelah memesan semua barang ke supplier",
+        claim: `po:ordered:${order.id}:${order.version}`,
+      });
+    } catch (error) {
+      if (error.httpStatus !== 400) throw error;
+      console.warn("Template tombol ditolak, mengirim notifikasi biasa", payload.title);
+      return sendTemplate(to, payload, imageId);
+    }
+    if (imageId) await sendTemplate(to, { ...payload, event: "Foto pendukung permintaan" }, imageId)
+      .catch(() => console.warn("Foto pendukung gagal terkirim", payload.title));
+  }));
   const failures = results.filter(result => result.status === "rejected");
   if (failures.length === results.length) throw failures[0].reason;
   if (failures.length) console.error("WhatsApp gagal untuk %d dari %d penerima", failures.length, results.length);

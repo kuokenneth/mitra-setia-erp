@@ -955,6 +955,7 @@ router.post("/requests", async (req, res) => {
   if (request.status === "WAITING_APPROVAL") {
     await notifyOwnerSafely({
       event: "Permintaan pembelian baru",
+      orderConfirmation: { id: request.id, version: request.claimVersion },
       title: request.number,
       details: `${request.items.map(row => `${row.item.name} · ${purpose === "STOCK" && !row.tireRetreadId ? "jumlah ditentukan saat PO" : `${row.originalQty} ${row.item.unit}`}`).join(", ")} · ${reason}`,
       path: `/purchasing?approveRequest=${encodeURIComponent(request.id)}`,
@@ -1076,7 +1077,7 @@ router.patch("/requests/:id/approval", requireRole("OWNER", "ADMIN"), async (req
     return tx.purchaseRequest.update({ where: { id: req.params.id }, data: { status: approved ? "APPROVED" : "REJECTED", approvedById: req.user.id, approvedAt: new Date(), approvalNotes: notes } });
   });
   if (!result) return res.status(409).json({ error: "Permintaan sudah diproses atau tidak tersedia" });
-  if (approved) claims.background(() => claims.announce(result.id, "Disetujui · pilih Saya yang pesan sebelum menghubungi supplier", true));
+  if (approved) claims.background(() => claims.announce(result.id, "Disetujui · tekan Saya yang pesan setelah memesan ke supplier", true));
   res.json({ ok: true, request: result });
 });
 router.post("/orders", async (req, res) => {
