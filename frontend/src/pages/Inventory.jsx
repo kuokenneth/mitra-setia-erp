@@ -769,6 +769,29 @@ export default function Inventory() {
     loadItemFlow(item, 1);
   }
 
+  const [recovery, setRecovery] = useState(null);
+  const [recovering, setRecovering] = useState(false);
+  async function recoverTire(event) {
+    event.preventDefault();
+    if (recovering) return;
+    const locationId = new FormData(event.currentTarget).get("locationId");
+    setRecovering(true);
+    try {
+      await api(`/inventory/units/${recovery.id}/second`, {
+        method: "POST",
+        body: JSON.stringify({ locationId, recoverScrapped: true }),
+      });
+      setRecovery(null);
+      setErr("");
+      await Promise.all([loadItems(), loadUnits(), loadMovements()]);
+    } catch (error) {
+      if (recovery) setRecovery(current => current && ({ ...current, error: error.message }));
+      setErr(error.message);
+    } finally {
+      setRecovering(false);
+    }
+  }
+
   async function scrapUnit() {
     setErr("");
     try {
@@ -1441,6 +1464,7 @@ export default function Inventory() {
                   });
                   setOpenBarcode(true);
                 }}
+                onRecover={role === "OWNER" ? setRecovery : null}
                 onScrap={(unit) => {
                   setScrapForm({ unitId: unit.id, note: "" });
                   setOpenScrap(true);
@@ -1549,6 +1573,24 @@ export default function Inventory() {
             <footer><span>Stok berkurang setelah tombol kirim ditekan.</span><button type="button" onClick={() => setOpenEmergency(false)}>Batal</button><button disabled={emergencyPreparing || emergencyBusy || !emergencyForm.targetTruckId || !emergencyForm.carrierTruckId || !emergencyForm.itemId}>{emergencyBusy ? "Mengirim…" : emergencyPreparing ? "Menyiapkan data…" : "Keluarkan stok & kirim"}</button></footer>
           </form>
         </Modal>
+        {recovery && (
+          <Modal open title="Jadikan Ban Second" onClose={() => !recovering && setRecovery(null)}>
+            <form className="inventory-emergency-form" onSubmit={recoverTire}>
+              <p className="wide">Batalkan scrap ban <strong>{recovery.serialNumber || recovery.barcode}</strong> dan masukkan 1 unit {recovery.item.sku.replace(/_SECOND$/, "")}_SECOND ke stok. Riwayat masak tetap tersimpan.</p>
+              <label className="wide">Lokasi stok
+                <select required name="locationId">
+                  <option value="">Pilih gudang tujuan</option>
+                  {locations.map(loc => <option key={loc.id} value={loc.id}>{loc.name}</option>)}
+                </select>
+              </label>
+              {recovery.error && <span className="wide" role="alert">{recovery.error}</span>}
+              <footer>
+                <button type="button" disabled={recovering} onClick={() => setRecovery(null)}>Batal</button>
+                <button disabled={recovering}>{recovering ? "Menyimpan…" : "Masukkan ke stok"}</button>
+              </footer>
+            </form>
+          </Modal>
+        )}
         <Modal open={Boolean(installDispatch)} eyebrow="KONFIRMASI PEMASANGAN" title="Barang diterima dan dipasang" description={installDispatch ? `${installDispatch.item?.name} untuk ${installDispatch.targetTruck?.plateNumber}` : ""} onClose={() => setInstallDispatch(null)}><form className="inventory-emergency-form" onSubmit={confirmEmergencyInstall}><label className="wide">Sparepart lama yang diganti (opsional)<select value={installForm.oldStockUnitId} onChange={(e) => setInstallForm((f) => ({ ...f, oldStockUnitId:e.target.value }))}><option value="">Tidak mengganti unit berserial</option>{oldAssignments.map((assignment) => <option key={assignment.stockUnitId || assignment.id} value={assignment.stockUnitId}>{assignment.stockUnit?.item?.name} · {assignment.stockUnit?.serialNumber || assignment.stockUnit?.barcode}</option>)}</select></label>{installForm.oldStockUnitId && <label className="wide">Tindakan unit lama<select value={installForm.oldPartDisposition} onChange={(e) => setInstallForm((f) => ({ ...f, oldPartDisposition:e.target.value }))}><option value="SCRAPPED">Rusak / Scrap</option><option value="REPAIRING">Kirim untuk perbaikan</option><option value="LOST">Hilang / tidak kembali</option></select></label>}<label className="wide">Bukti pemasangan (foto/video)<input required type="file" accept="image/*,video/*" onChange={(e) => setInstallProof(e.target.files?.[0] || null)}/></label><label className="wide">Catatan pemasangan<input value={installForm.note} onChange={(e) => setInstallForm((f) => ({ ...f, note:e.target.value }))}/></label><footer><button type="button" onClick={() => setInstallDispatch(null)}>Batal</button><button disabled={emergencyBusy}>{emergencyBusy ? "Menyimpan…" : "Konfirmasi terpasang"}</button></footer></form></Modal>
         <Modal open={openBarcode} title="Set / Edit Unit Barcode" onClose={() => setOpenBarcode(false)}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
@@ -2247,6 +2289,7 @@ function UnitsTable({
   setUnitLocationId,
   onAssign,
   onBarcode,
+  onRecover,
   onScrap,
   onCompleteRetread,
   onApplyFilters,
@@ -2350,6 +2393,11 @@ function UnitsTable({
                         >
                           Barcode
                         </Btn>
+                        {onRecover && u.status === "SCRAPPED" && u.item?.category === "TIRE" && u.item.isSerialized && (
+                          <Btn style={{ ...btnPrimary, height: 30, padding: "0 10px", fontSize: 11 }} onClick={() => onRecover(u)}>
+                            Jadikan Second
+                          </Btn>
+                        )}
                         {u.status !== "SCRAPPED" && u.status !== "RETREADING" ? (
                           <Btn
                             style={{ ...btnDanger, height: 30, padding: "0 10px", fontSize: 11 }}

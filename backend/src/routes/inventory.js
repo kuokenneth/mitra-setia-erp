@@ -1408,7 +1408,7 @@ router.post(
   }
 );
 
-/** Remove an installed tire and reclassify the same serialized unit as its SECOND item. */
+/** Remove an installed tire or recover a scrapped tire and reclassify the same serialized unit as its SECOND item. */
 router.post(
   "/units/:unitId/second",
   authRequired,
@@ -1418,7 +1418,9 @@ router.post(
     const { unitId } = req.params;
     const { locationId, maintenanceId, notes } = req.body || {};
     if (!locationId) return res.status(400).json({ ok: false, error: "Lokasi stok Ban Second wajib dipilih" });
-    if (!maintenanceId) return res.status(400).json({ ok: false, error: "Servis aktif wajib dipilih" });
+    const recover = req.body?.recoverScrapped === true;
+    if (recover && req.user.role !== "OWNER") return res.status(403).json({ ok: false, error: "Hanya Owner dapat membatalkan scrap" });
+    if (!recover && !maintenanceId) return res.status(400).json({ ok: false, error: "Servis aktif wajib dipilih" });
 
     try {
       const result = await prisma.$transaction(async (tx) => {
@@ -1430,17 +1432,21 @@ router.post(
           },
         });
         if (!unit) throw new Error("Unit tidak ditemukan");
-        if (unit.status !== "ASSIGNED") throw new Error("Ban tidak sedang terpasang pada truk");
+        if (!recover && unit.status !== "ASSIGNED") throw new Error("Ban tidak sedang terpasang pada truk");
         if (!unit.item.isSerialized || unit.item.category !== "TIRE") throw new Error("Hanya Ban berserial yang dapat dijadikan Ban Second");
-        if (unit.item.sku.endsWith("_SECOND")) throw new Error("Unit ini sudah merupakan Ban Second");
+        if (!recover && unit.item.sku.endsWith("_SECOND")) throw new Error("Unit ini sudah merupakan Ban Second");
 
         const assignment = unit.assignments[0];
-        if (!assignment) throw new Error("Data pemasangan aktif tidak ditemukan");
-        const maintenance = await tx.truckMaintenance.findUnique({ where: { id: maintenanceId } });
-        if (!maintenance || maintenance.status !== "OPEN") throw new Error("Pekerjaan servis aktif tidak ditemukan");
-        if (maintenance.truckId !== assignment.truckId) throw new Error("Ban tidak terpasang pada truk servis ini");
+        if (recover) {
+          if (unit.status !== "SCRAPPED" || assignment || unit.locationId) throw new Error("Ban harus berstatus SCRAPPED tanpa lokasi atau pemasangan aktif");
+        } else {
+          if (!assignment) throw new Error("Data pemasangan aktif tidak ditemukan");
+          const maintenance = await tx.truckMaintenance.findUnique({ where: { id: maintenanceId } });
+          if (!maintenance || maintenance.status !== "OPEN") throw new Error("Pekerjaan servis aktif tidak ditemukan");
+          if (maintenance.truckId !== assignment.truckId) throw new Error("Ban tidak terpasang pada truk servis ini");
+        }
 
-        const secondSku = `${unit.item.sku}_SECOND`;
+        const secondSku = unit.item.sku.endsWith("_SECOND") ? unit.item.sku : `${unit.item.sku}_SECOND`;
         const secondItem = await tx.item.findUnique({ where: { sku: secondSku } });
         if (!secondItem) throw new Error(`Item tujuan ${secondSku} belum tersedia. Buat item tersebut terlebih dahulu.`);
         if (!secondItem.isSerialized || secondItem.category !== "TIRE") throw new Error(`Item ${secondSku} harus berupa Ban berserial`);
@@ -1448,7 +1454,7 @@ router.post(
         if (!location) throw new Error("Lokasi stok tidak ditemukan");
 
         const removedAt = new Date();
-        await tx.truckSparePartAssignment.update({
+        if (!recover) await tx.truckSparePartAssignment.update({
           where: { id: assignment.id },
           data: {
             removedAt,
@@ -1462,7 +1468,7 @@ router.post(
           data: { qty: { increment: 1 } },
         });
         const updatedUnit = await tx.stockUnit.update({
-          where: { id: unitId },
+          where: { id: unitId, status: unit.status, itemId: unit.itemId },
           data: { itemId: secondItem.id, locationId, inventoryBatchId: null, status: "IN_STOCK", scrappedAt: null },
           include: { item: true, location: true },
         });
@@ -1471,10 +1477,10 @@ router.post(
             type: "IN",
             itemId: secondItem.id,
             qty: 1,
-            note: `Ban dilepas dari ${assignment.truck.plateNumber} dan dijadikan ${secondSku}${notes ? ` · ${String(notes).trim()}` : ""}`,
+            note: recover ? `Koreksi SCRAPPED: ${unit.item.sku} → ${secondSku}` : `Ban dilepas dari ${assignment.truck.plateNumber} dan dijadikan ${secondSku}${notes ? ` · ${String(notes).trim()}` : ""}`,
             createdById,
             toLocationId: locationId,
-            maintenanceId,
+            maintenanceId: recover ? null : maintenanceId,
             stockUnitId: unitId,
           },
         });

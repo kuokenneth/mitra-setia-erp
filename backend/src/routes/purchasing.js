@@ -109,6 +109,20 @@ async function syncSupplierPaymentExpense(tx, paymentId, approvedById) {
 
 router.use(authRequired, requireRole("OWNER", "ADMIN", "STAFF", "SPAREPART_ADMIN"));
 router.use(require("./purchaseReturns"));
+
+router.patch("/receipts/:id/correction", requireRole("OWNER"), async (req, res) => {
+  const { correctReceipt, CorrectionError } = require("../services/receiptCorrection");
+  try {
+    const result = await prisma.$transaction(tx => correctReceipt(tx, req.params.id, req.body || {}, req.user.id),
+      { isolationLevel: "Serializable" });
+    res.json(result);
+  } catch (error) {
+    if (error instanceof CorrectionError) return res.status(400).json({ error: error.message });
+    if (error.code === "P2034") return res.status(409).json({ error: "Data berubah. Muat ulang penerimaan." });
+    console.error("Koreksi penerimaan gagal", error.code || error.name);
+    res.status(500).json({ error: "Koreksi gagal. Tidak ada perubahan yang disimpan." });
+  }
+});
 router.get("/receipts/proof-search", async (req, res) => {
   const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
   const offset = Number(req.query.offset ?? 0);

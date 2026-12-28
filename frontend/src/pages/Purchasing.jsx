@@ -238,7 +238,76 @@ function PurchaseDestination({ form, setForm, trucks, direct = false, repair = f
   );
 }
 
+function ReceiptCorrection({ entry, onClose, onSaved }) {
+  const { gr, po } = entry;
+  const line = gr.items.length === 1 ? gr.items[0] : null;
+  const previousPrice = line && receiptUnitPrice(line);
+  const allowPrice = line && previousPrice > 0 && !line.returnedQty && !line.discountBps &&
+    !line.priceSource?.startsWith("BOSS_PURCHASE") && !po.tax && !po.shippingCost && !po.discount && !gr.discount;
+  const [note, setNote] = useState(gr.deliveryNote || "");
+  const [price, setPrice] = useState(String(previousPrice ?? ""));
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const uploaded = useRef(null);
+  useEffect(() => {
+    if (!file) { setPreview(""); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  const changePrice = allowPrice && Number(price) !== previousPrice;
+  const changeNote = note.trim() !== (gr.deliveryNote || "");
+  async function submit(event) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const body = { previousNote: gr.deliveryNote ?? null, previousProof: gr.deliveryNoteProofUrl ?? null };
+      if (changeNote) body.deliveryNote = note.trim();
+      if (changePrice) body.price = { itemId: line.id, previousPrice, unitPrice: Number(price) };
+      if (file) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Pilih foto JPG, PNG atau WebP.");
+        if (!uploaded.current) uploaded.current = (await uploadFiles([file]))[0]?.url;
+        if (!uploaded.current) throw new Error("Foto gagal diunggah.");
+        body.proofUrl = uploaded.current;
+      }
+      await api(`/purchasing/receipts/${gr.id}/correction`, { method: "PATCH", body: JSON.stringify(body) });
+      onSaved();
+    } catch (err) { setError(err.message); setSaving(false); }
+  }
+  return <div className="ms-dialog-overlay overlay">
+    <form role="dialog" aria-modal="true" aria-labelledby="correct-gr" className="ms-dialog modal purchase-request-modal po-supplier-change-modal" onSubmit={submit}>
+      <div className="ms-dialog-head modal-heading">
+        <span className="eyebrow">{po.supplier.name}</span><h2 id="correct-gr">Koreksi penerimaan</h2>
+        <p>{gr.number} · {po.number}</p>
+      </div>
+      <div className="po-form-body" style={{overflowY:"auto"}}>
+        <label>Nomor surat jalan<input autoFocus disabled={saving} maxLength={120} required={changeNote} value={note} onChange={e=>setNote(e.target.value)} /></label>
+        {allowPrice ? <label>Harga satuan (Rp)
+          <small>{line.purchaseOrderItem?.item?.name} · {line.qty} {line.purchaseOrderItem?.item?.unit}</small>
+          <input type="number" min="1" step={changePrice ? 1 : "any"} required disabled={saving} value={price} onChange={e=>setPrice(e.target.value)} />
+          <small>Total {money(previousPrice * line.qty)}{changePrice && price && " → " + money(Number(price) * line.qty)}</small>
+        </label> : <small>Harga tidak dapat diubah untuk penerimaan ini.</small>}
+        <label>Ganti foto bukti (opsional)
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>{uploaded.current=null; setFile(e.target.files[0] || null);}} />
+          {!file && <small>Foto lama tetap tersimpan jika tidak diganti.</small>}
+        </label>
+        {preview && <img src={preview} alt="Pratinjau bukti baru" style={{width:"100%",maxHeight:220,objectFit:"contain"}}/>}
+        {error && <div role="alert" className="form-error">{error}</div>}
+      </div>
+      <div className="ms-dialog-foot modal-actions">
+        <button type="button" className="secondary-btn" disabled={saving} onClick={onClose}>Batal</button>
+        <button className="primary" disabled={saving || !(changePrice || changeNote || file)}>{saving ? "Menyimpan…" : "Simpan koreksi"}</button>
+      </div>
+    </form>
+  </div>;
+}
+
 export default function Purchasing() {
+  const [correction, setCorrection] = useState(null);
   const { user } = useAuth(); const owner = ["OWNER", "ADMIN"].includes(user?.role);
   const canCreateDirectOrder = user?.role === "OWNER";
   const [searchParams, setSearchParams] = useSearchParams();
@@ -246,7 +315,7 @@ export default function Purchasing() {
   const initialRequestDraft = useMemo(readPurchaseRequestDraft, []);
   const [data, setData] = useState({ requests: [], orders: [], items: [], suppliers: [], locations: [], retreadingUnits: [], repairingUnits: [], bills: [], trucks: [], nonSerializedRepairQueue: [], directRetreadReceipts: [], repairBillCandidates: [] });
   const [returnEntries, setReturnEntries] = useState(null);
-  const [returnFeedback, setReturnFeedback] = useState("");
+  const [receiptFeedback, setReceiptFeedback] = useState("");
   const [tab, setTab] = useState("requests"); const [modal, setModal] = useState(""); const [busy, setBusy] = useState(false);
   const [requestBusy, setRequestBusy] = useState(false);
   const [requestDamagePhotos, setRequestDamagePhotos] = useState([]);
@@ -1148,8 +1217,8 @@ export default function Purchasing() {
   }
 
   return <div className="purchasing" onWheelCapture={releaseNumberInputOnScroll}>
-    {returnFeedback && <p role="status" className="purchase-return-notice">{returnFeedback}</p>}
-    {returnEntries && <PurchaseReturnDialog entries={returnEntries} onClose={() => setReturnEntries(null)} onSaved={async record => { setReturnEntries(null); setReturnFeedback(`${record.number} berhasil dicatat.${record.creditAmount > 0 ? ` Kredit supplier ${money(record.creditAmount)} menunggu penyelesaian.` : ""}`); await load(); }} />}
+    {receiptFeedback && <p role="status" className="purchase-return-notice">{receiptFeedback}</p>}
+    {returnEntries && <PurchaseReturnDialog entries={returnEntries} onClose={() => setReturnEntries(null)} onSaved={async record => { setReturnEntries(null); setReceiptFeedback(`${record.number} berhasil dicatat.${record.creditAmount > 0 ? ` Kredit supplier ${money(record.creditAmount)} menunggu penyelesaian.` : ""}`); await load(); }} />}
     <header className="p-head"><div><div className="eyebrow">Bengkel & pembelian</div><h1>Pembelian</h1><p>Kelola permintaan, pemesanan, penerimaan, hingga tagihan supplier.</p></div><div className="p-head-actions"><BossPurchaseReceipts user={user} data={data} onApproved={load}
       pendingOrdersTarget={pendingOrdersTarget} orderQuery={listFilters.orders || ""}
       onSubmitted={() => {
@@ -1195,7 +1264,11 @@ export default function Purchasing() {
         <div className="receipt-card-body"><section className="receipt-goods"><header><span>Barang diterima</span><b>{allItems.length} barang · {activeEntries.length} GR</b></header><div className="receipt-goods-table"><div className="receipt-goods-heading"><span>Nama barang / Penerimaan</span><span>Harga satuan</span><span>Jumlah</span></div>{allItems.map(({item,gr,po})=><div className={`receipt-goods-row${Number(item.returnedQty||0)>=Number(item.qty)?" is-returned":""}`} key={item.id}><span><strong>{Number(item.returnedQty||0)>=Number(item.qty)?<s title="Barang sudah diretur seluruhnya">{item.purchaseOrderItem?.item?.name}</s>:item.purchaseOrderItem?.item?.name}</strong><small>{item.purchaseOrderItem?.item?.sku||"Tanpa SKU"} · {gr.number} · {po.number}{po.request?.purpose==="OPERATIONAL" ? " · Operasional umum" : bossDestination(item) && ` · ${bossDestination(item)}`}</small>{item.discountBps > 0 && <small>Setelah diskon {(item.discountBps / 100).toLocaleString("id-ID")}%</small>}{item.billingExclusionReason && <small>{item.billingExclusionReason}</small>}<AllocatedCost item={item}/></span><span className="receipt-unit-price">{receiptUnitPrice(item) != null ? money(receiptUnitPrice(item)) : "Harga belum tersedia"}</span><b className="receipt-goods-quantity">{item.returnedQty>0?<><s aria-label={`Jumlah awal ${item.qty}, diretur ${item.returnedQty}`}>{item.qty} {item.purchaseOrderItem?.item?.unit}</s>{Number(item.returnedQty)<Number(item.qty)&&<span className="receipt-remaining-quantity">Sisa {Number(item.qty)-Number(item.returnedQty)} {item.purchaseOrderItem?.item?.unit}</span>}</>:<>{item.qty} {item.purchaseOrderItem?.item?.unit}</>}</b></div>)}</div></section>
           <aside className="receipt-summary"><div className="receipt-summary-row"><span><small>Status tagihan</small><strong>{allItems.length > 0 && allItems.every(({item}) => item.billingExclusionReason) ? "Tidak ditagihkan lewat supplier" : allBilled?`${invoiceCount} invoice · lengkap`:someBilled?`${invoiceCount} invoice · sebagian`:"Belum ditagihkan"}</strong></span><FiFileText/></div><div className="receipt-summary-row"><span><small>Nilai penerimaan</small><strong>{totalValue>0?money(totalValue):"Harga belum tersedia"}</strong></span></div>{first.gr.deliveryNoteProofUrl&&<div className="receipt-proof"><div className="receipt-proof-preview"><ProtectedFilePreview url={first.gr.deliveryNoteProofUrl} mimeType={first.gr.deliveryNoteMimeType} fileName={first.gr.deliveryNoteFileName||"Bukti surat penerimaan"} imageStyle={{width:"100%",height:126,objectFit:"cover"}} onError={e=>setFormError(e.message)}/></div><span><small>Bukti penerimaan</small><strong title={first.gr.deliveryNoteFileName||"Foto tersimpan"}>{first.gr.deliveryNoteFileName||"Foto tersimpan"}</strong></span></div>}</aside>
         </div>
-        <footer className="receipt-card-foot">
+        <footer className="receipt-card-foot" style={{flexWrap:"wrap"}}>
+          {user?.role === "OWNER" && activeEntries.map(entry => !entry.gr.supplierBillLines?.length && entry.gr.items.every(i => !i.supplierBillItems?.length) &&
+            <button key={entry.gr.id} type="button" onClick={() => { setFormError(""); setReceiptFeedback(""); setCorrection(entry); }}>
+              Koreksi {activeEntries.length > 1 ? entry.gr.number : "penerimaan"}
+            </button>)}
           {!fullyReturned && <button type="button" onClick={() => { setFormError(""); setReturnEntries(activeEntries); }}><FiRefreshCw /> Retur Barang</button>}
           <span>{activeEntries.some(({ gr }) => gr.notes) && <em>{activeEntries.map(({ gr }) => gr.notes).filter(Boolean).join(" · ")}</em>}</span>
           <div className="receipt-print-actions" role="group" aria-label="Cetak penerimaan">
@@ -1329,6 +1402,12 @@ export default function Purchasing() {
       <div className="grid2"><label>Termin pembayaran<input value={poForm.paymentTerms} onChange={e=>setPoForm({...poForm,paymentTerms:e.target.value})} placeholder="Contoh: 30 hari"/></label><label>Estimasi tiba<input type="date" value={poForm.estimatedArrival} onChange={e=>setPoForm({...poForm,estimatedArrival:e.target.value})}/></label></div><label>Alamat pengiriman<textarea rows="2" value={poForm.deliveryAddress} onChange={e=>setPoForm({...poForm,deliveryAddress:e.target.value})} placeholder="Alamat bengkel / gudang"/></label>
       {formError&&<div className="form-error">{formError}</div>}</div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!selectedPoRequests.length}>{busy?"Membuat PO...":"Buat 1 PO"}</button></div></form></div>}
     {modal==="cancel-po"&&cancelPo&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal po-cancel-modal" onSubmit={cancelPurchaseOrder} onMouseDown={e=>e.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Pembatalan pesanan pembelian</span><h2>Batalkan {cancelPo.number}</h2><p>PO tetap tersimpan sebagai riwayat dan tidak akan dapat menerima barang.</p></div><div className="po-form-body"><div className="po-cancel-warning"><FiXCircle/><span><strong>{cancelPo.supplier?.name}</strong><small>{cancelPo.items?.map(item=>`${item.item?.name} · ${item.qty} ${item.item?.unit}`).join(", ")}</small></span></div><label>Alasan pembatalan<textarea required minLength="3" rows="4" value={cancellationReason} onChange={event=>setCancellationReason(event.target.value)} placeholder="Contoh: kebutuhan dibatalkan atau supplier tidak dapat memenuhi pesanan"/></label>{formError&&<div className="form-error">{formError}</div>}</div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" disabled={busy} onClick={()=>setModal("")}>Kembali</button><button className="danger-btn" disabled={busy||cancellationReason.trim().length<3}>{busy?"Membatalkan...":"Batalkan PO"}</button></div></form></div>}
+    {correction && user?.role === "OWNER" && <ReceiptCorrection entry={correction} onClose={()=>setCorrection(null)}
+      onSaved={() => {
+        setReceiptFeedback(`Koreksi ${correction.gr.number} berhasil disimpan.`);
+        setCorrection(null);
+        load().catch(() => setFormError("Koreksi tersimpan. Muat ulang halaman untuk melihat perubahan."));
+      }} />}
     {modal==="change-po-supplier"&&supplierChangePo&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal po-supplier-change-modal" onSubmit={changePurchaseOrderSupplier} onMouseDown={e=>e.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Perubahan supplier PO</span><h2>Ganti supplier {supplierChangePo.number}</h2><p>Nomor PO dan daftar barang tetap sama. PO berikutnya akan dicetak menggunakan supplier baru.</p></div><div className="po-form-body"><div className="po-supplier-change-summary"><FiRefreshCw/><span><small>Supplier saat ini</small><strong>{supplierChangePo.supplier?.name}</strong></span></div><label>Supplier baru<select required value={replacementSupplierId} onChange={event=>setReplacementSupplierId(event.target.value)}><option value="">Pilih supplier pengganti</option>{data.suppliers.filter(supplier=>supplier.id!==supplierChangePo.supplierId).map(supplier=><option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label><small className="po-supplier-change-note">Supplier hanya dapat diganti sebelum ada barang diterima atau pembayaran dibuat.</small>{formError&&<div className="form-error">{formError}</div>}</div><div className="ms-dialog-foot modal-actions"><button className="secondary-btn" type="button" disabled={busy} onClick={()=>setModal("")}>Batal</button><button className="primary" disabled={busy||!replacementSupplierId}>{busy?"Mengganti...":"Simpan Supplier Baru"}</button></div></form></div>}
     {modal==="receipt"&&receiptPo&&<div className="ms-dialog-overlay overlay" onMouseDown={()=>setModal("")}><form className="ms-dialog modal purchase-request-modal transaction-modal batch-receipt-modal" onSubmit={createReceipt} onMouseDown={e=>e.stopPropagation()}><div className="ms-dialog-head modal-heading"><span className="eyebrow">Penerimaan barang gabungan</span><h2>Terima barang dari {receiptPo.supplier.name}</h2><p>Pilih beberapa PO dari supplier yang sama. Satu surat jalan dan satu bukti dapat digunakan untuk seluruh penerimaan ini.</p></div><div className="po-form-body">
       <section className="batch-receipt-orders"><header><span><small>Pilih pesanan</small><strong>PO dalam pengiriman yang sama</strong></span><div className="batch-receipt-selection-actions"><button type="button" onClick={toggleAllReceiptOrders}>{receiptOrderOptions.length>0&&selectedReceiptOrders.length===receiptOrderOptions.length?"Batalkan semua":"Pilih semua"}</button><b>{selectedReceiptOrders.length} dipilih</b></div></header><div>{receiptOrderOptions.map(po=>{const selected=receiptPoIds.includes(po.id);const targetTruck=receiptTargetTruck(po,data.trucks);return <label key={po.id} className={selected?"selected":""}><input type="checkbox" checked={selected} onChange={()=>toggleReceiptOrder(po.id)}/><i>{selected&&<FiCheck/>}</i><span><strong>{po.number}{targetTruck?` · UNTUK ${targetTruck.plateNumber||"MOBIL"}`:""}</strong><small>{po.items.map(item=>`${item.item.name} · ${item.qty-item.receivedQty} ${item.item.unit}`).join(", ")}</small>{po.request?.purpose==="OPERATIONAL"&&<small>Otomatis keluar untuk operasional umum</small>}{targetTruck&&<small>Otomatis masuk ke stok mobil{po.request.maintenance?.title?`: ${po.request.maintenance.title}`:""}</small>}</span></label>})}</div></section>
