@@ -85,7 +85,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
     photoTask.current = null;
     setOpen(true);
     setSelectedEntryId(null);
-    setForm({ locationId: data.locations[0]?.id || "", supplierId: "", receivedDate: today(), deliveryNote: "", notes: "", photo: null, items: [newLine()] });
+    setForm({ locationId: data.locations[0]?.id || "", supplierId: "", receivedDate: today(), deliveryNote: "", notes: "", photo: null, items: [] });
     setError("");
     setEditing(true);
   }
@@ -118,6 +118,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
     setError("");
     try {
       if (!["image/jpeg", "image/png", "image/webp"].includes(form.photo?.type)) throw new Error("Lampirkan foto surat terima JPG, PNG, atau WEBP");
+      if (!form.items.length) throw new Error("Tambahkan minimal satu barang atau jasa.");
       if (form.items.some(line => line.kind === "SERVICE" ? !line.serviceName.trim() : !line.itemId)) throw new Error("Pilih barang atau isi nama jasa di setiap baris.");
       if (form.items.some(line => line.shared) && !form.items.some(line => line.kind === "GOODS")) throw new Error("Tambahkan barang untuk pembagian jasa.");
       const items = form.items.map(({ kind, shared, serviceName, truckId, itemId, qty, unitPrice, discount, serials }) => ({
@@ -248,7 +249,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
             </section>
             <section className="direct-order-card">
               <div className="direct-order-section-title">
-                <b>02</b><span><strong>Barang dan jasa</strong><small>Barang untuk truk langsung dicatat sebagai pemakaian setelah disetujui. Jasa tidak menambah stok.</small></span>
+                <b>02</b><span><strong>Barang dan jasa</strong><small>{form.items.length ? "Barang untuk truk langsung dicatat sebagai pemakaian setelah disetujui. Jasa tidak menambah stok." : "Pilih barang atau jasa untuk memulai. Pesanan boleh berisi jasa saja."}</small></span>
               </div>
             {form.items.map((line, index) => {
               const service = line.kind === "SERVICE";
@@ -318,13 +319,13 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
                 </div>
                 {item?.isSerialized && <label>Nomor seri ({line.truckId ? "wajib" : "opsional"}, satu per baris)<textarea required={!!line.truckId} value={line.serials} onChange={event => changeLine(line.key, { serials: event.target.value })} /></label>}
                 <div className="boss-purchase-line-foot"><strong>{money(lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)))}</strong>
-                  {form.items.length > 1 && <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus baris</button>}
+                  <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: form.items.filter(row => row.key !== line.key) })}>Hapus baris</button>
                 </div>
               </section>;
             })}
             <div className="grid2 boss-add-lines">
               <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine()] })}><FiPlus /> Tambah barang</button>
-              <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, newLine("SERVICE")] })}><FiPlus /> Tambah jasa</button>
+              <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, items: [...form.items, { ...newLine("SERVICE"), shared: form.items.some(row => row.kind === "GOODS") }] })}><FiPlus /> Tambah jasa</button>
             </div>
 
             <label>Catatan (opsional)<textarea rows={2} placeholder="Tambahkan keterangan untuk Owner" value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
@@ -332,7 +333,7 @@ export default function BossPurchaseReceipts({ user, data, onApproved, pendingOr
           </div>
           <footer className="ms-dialog-foot modal-actions boss-entry-footer">
             <div aria-live="polite"><small>Total setelah diskon</small><strong>{money(form.items.reduce((sum, line) => sum + lineTotal(line.qty, line.unitPrice, Math.round(Number(line.discount) * 100)), 0))}</strong></div>
-            <button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy}>{busy ? stage || "Mengirim…" : "Ajukan ke Owner"}</button></footer>
+            <button type="button" className="secondary-btn" disabled={busy} onClick={() => setOpen(false)}>Batal</button><button type="submit" className="primary" disabled={busy || !form.items.length}>{busy ? stage || "Mengirim…" : "Ajukan ke Owner"}</button></footer>
         </> : <>
           <div className="po-form-body">
             {error && <div className="form-error" role="alert">{error}</div>}

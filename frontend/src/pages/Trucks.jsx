@@ -1,6 +1,6 @@
 import { stockMovementNote } from "./stockMovementNote";
 // src/pages/Trucks.jsx - Corporate Minimalist Design
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import { useLiveRefresh } from "../liveUpdates";
@@ -64,8 +64,8 @@ export default function Trucks() {
   const [movTo, setMovTo] = useState("");
   const [movType, setMovType] = useState("ALL");
   const [movPage, setMovPage] = useState(1);
-  const [monthTotal, setMonthTotal] = useState(0);
-  const [monthCurrency, setMonthCurrency] = useState("IDR");
+  const [costs, setCosts] = useState(null);
+  const movementRequest = useRef(0);
   const [stnkRenewal, setStnkRenewal] = useState(null);
   const [stnkSaving, setStnkSaving] = useState(false);
   const [locationPreview, setLocationPreview] = useState(null);
@@ -201,7 +201,9 @@ export default function Trucks() {
 
   async function loadAssignments(truckId) {
     if (!truckId) return;
+    const request = ++movementRequest.current;
     setAsgLoading(true);
+    setCosts(null);
     setMovErr("");
     try {
       const params = new URLSearchParams();
@@ -210,15 +212,20 @@ export default function Trucks() {
       if (movTo) params.set("to", movTo);
 
       const r = await api(`/trucks/${truckId}/spareparts?${params.toString()}`);
+      if (request !== movementRequest.current) return;
       const rows = r.rows || r.items || [];
       setAssignments(rows);
-      setMonthTotal(Number(r.monthTotalCost || 0));
-      setMonthCurrency(r.monthCurrency || "IDR");
+      setCosts({
+        total: movFrom || movTo ? r.rangeTotalCost : r.monthTotalCost,
+        currency: r.monthCurrency || "IDR",
+        from: movFrom, to: movTo,
+      });
     } catch (e) {
+      if (request !== movementRequest.current) return;
       setMovErr(e.message || "Gagal memuat spareparts");
       setAssignments([]);
     } finally {
-      setAsgLoading(false);
+      if (request === movementRequest.current) setAsgLoading(false);
     }
   }
 
@@ -234,7 +241,7 @@ export default function Trucks() {
   useEffect(() => {
     if (!selectedTruck?.id) return;
     const timer = window.setTimeout(() => loadAssignments(selectedTruck.id), movQ.trim() ? 300 : 0);
-    return () => window.clearTimeout(timer);
+    return () => { movementRequest.current++; window.clearTimeout(timer); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [movQ, movFrom, movTo, selectedTruck?.id]);
 
@@ -348,6 +355,7 @@ export default function Trucks() {
   }
 
   function onPickTruck(truck) {
+    setCosts(null);
     setSelectedTruck(truck);
     setAssignments([]);
     setMovErr("");
@@ -675,14 +683,17 @@ export default function Trucks() {
             </div>
 
             <div style={s.movDates}>
-              <input type="date" style={s.dateInput} value={movFrom} onChange={(e) => { setMovFrom(e.target.value); setMovPage(1); }} />
-              <input type="date" style={s.dateInput} value={movTo} onChange={(e) => { setMovTo(e.target.value); setMovPage(1); }} />
+              <input type="date" aria-label="Tanggal awal (WIB)" style={s.dateInput} value={movFrom} onChange={(e) => { setMovFrom(e.target.value); setMovPage(1); }} />
+              <input type="date" aria-label="Tanggal akhir (WIB)" style={s.dateInput} value={movTo} onChange={(e) => { setMovTo(e.target.value); setMovPage(1); }} />
             </div>
 
-            <button style={s.ghostBtn} disabled={asgLoading} onClick={() => { setMovQ(""); setMovFrom(""); setMovTo(""); setMovType("ALL"); setMovPage(1); loadAssignments(selectedTruck.id); }}>Atur Ulang</button>
+            <button style={s.ghostBtn} disabled={asgLoading} onClick={() => { setMovQ(""); setMovFrom(""); setMovTo(""); setMovType("ALL"); setMovPage(1); }}>Atur Ulang</button>
 
-            <span style={s.monthBadge}>
-              Bulan ini: {fmtMoney(monthTotal, monthCurrency)}
+            <span style={s.monthBadge} aria-live="polite">
+              {movFrom || movTo ? "Total periode" : "Bulan ini"}: {movErr ? "—" :
+                costs?.from === movFrom && costs?.to === movTo
+                  ? (costs.total == null ? "—" : fmtMoney(costs.total, costs.currency))
+                  : "Memuat…"}
             </span>
           </div>
 

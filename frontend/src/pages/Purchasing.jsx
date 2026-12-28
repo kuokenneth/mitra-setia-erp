@@ -2,7 +2,7 @@ import { allocationOptions } from "./billAllocationOptions";
 import ServiceAllocation, { AllocatedCost } from "./ServiceAllocation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FiCheck, FiChevronDown, FiChevronLeft, FiChevronRight, FiDownload, FiFileText, FiPackage, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiShoppingCart, FiUploadCloud, FiXCircle } from "react-icons/fi";
+import { FiCheck, FiChevronDown, FiChevronLeft, FiChevronRight, FiDownload, FiEdit2, FiFileText, FiPackage, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiShoppingCart, FiUploadCloud, FiXCircle } from "react-icons/fi";
 import { API_BASE, api, getAccessToken, openPrintDocument, uploadFiles } from "../api";
 import { useAuth } from "../AuthContext";
 import { useLiveRefresh } from "../liveUpdates";
@@ -236,6 +236,26 @@ function PurchaseDestination({ form, setForm, trucks, direct = false, repair = f
       </label>}
     </>
   );
+}
+
+function CorrectionAction({ entries, onChoose }) {
+  const eligible = entries.filter(({ gr }) => !gr.supplierBillLines?.length &&
+    gr.items.every(item => !item.supplierBillItems?.length));
+  if (!eligible.length) return null;
+  const caption = <><FiEdit2 aria-hidden="true" /> Koreksi penerimaan</>;
+  if (entries.length === 1) {
+    return <button className="gr-correct" type="button" onClick={() => onChoose(eligible[0])}>{caption}</button>;
+  }
+  return <div className="gr-correct gr-chooser">
+    {caption}<FiChevronDown aria-hidden="true" />
+    <select aria-label="Pilih nomor GR untuk dikoreksi" value="" onChange={event => {
+      const selected = eligible.find(({ gr }) => gr.id === event.target.value);
+      if (selected) onChoose(selected);
+    }}>
+      <option value="" disabled>Pilih penerimaan</option>
+      {eligible.map(({ gr, po }) => <option key={gr.id} value={gr.id}>{gr.number} · {po.number}</option>)}
+    </select>
+  </div>;
 }
 
 function ReceiptCorrection({ entry, onClose, onSaved }) {
@@ -1282,10 +1302,9 @@ export default function Purchasing() {
         </div>
         <footer className="receipt-card-foot" style={{flexWrap:"wrap"}}>
           <div className="receipt-edit-actions" role="group" aria-label="Tindakan penerimaan">
-            {user?.role === "OWNER" && activeEntries.map(entry => !entry.gr.supplierBillLines?.length && entry.gr.items.every(i => !i.supplierBillItems?.length) &&
-              <button key={entry.gr.id} type="button" onClick={() => { setFormError(""); setReceiptFeedback(""); setCorrection(entry); }}>
-                Koreksi {activeEntries.length > 1 ? entry.gr.number : "penerimaan"}
-              </button>)}
+            {user?.role === "OWNER" && <CorrectionAction entries={activeEntries} onChoose={entry => {
+              setFormError(""); setReceiptFeedback(""); setCorrection(entry);
+            }} />}
             {!fullyReturned && <button type="button" onClick={() => { setFormError(""); setReturnEntries(activeEntries); }}><FiRefreshCw /> Retur Barang</button>}
           </div>
           <span>{activeEntries.some(({ gr }) => gr.notes) && <em>{activeEntries.map(({ gr }) => gr.notes).filter(Boolean).join(" · ")}</em>}</span>

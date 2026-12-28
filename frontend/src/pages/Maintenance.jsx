@@ -606,7 +606,7 @@ function DirectPurchases({ job, onLinked }) {
     }
   }
   return <details className="service-receipts">
-    <summary>Pesanan Bos · {job.truck?.plateNumber} ({rows.length} barang)</summary>
+    <summary>Pesanan Bos & PO langsung · {job.truck?.plateNumber} ({rows.length} barang)</summary>
     <p>Pilih barang yang dipakai untuk servis ini. Stok sudah keluar saat penerimaan.</p>
     <div>{rows.map(row => {
       const receipt = row.batchAllocations[0]?.batch.goodsReceipt;

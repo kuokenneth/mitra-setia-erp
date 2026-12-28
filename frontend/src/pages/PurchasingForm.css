@@ -1269,7 +1269,46 @@
   align-items: center;
   gap: 8px;
 }
-.purchasing .receipt-edit-actions:not(:has(button)) { display: none; }
+.purchasing .receipt-card-foot .receipt-edit-actions {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  flex: 0 1 auto;
+}
+.purchasing .receipt-card-foot .receipt-edit-actions:empty { display: none; }
+.purchasing .receipt-edit-actions > :is(button, .gr-chooser) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 11px;
+  min-height: 36px;
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.purchasing .receipt-card-foot .receipt-edit-actions .gr-correct {
+  position: relative;
+  color: #08754a;
+  background: #effaf4;
+  border: 1px solid #b8e1ca;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.purchasing .receipt-card-foot .receipt-edit-actions .gr-correct:hover { background: #def5e8; }
+.purchasing .receipt-edit-actions .gr-correct:focus-within { outline: 2px solid #138456; outline-offset: 2px; }
+.purchasing .receipt-edit-actions .gr-chooser select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  min-width: 0;
+  cursor: pointer;
+}
 .purchasing .receipt-price-editor { display: grid; gap: 12px; min-width: 0; }
 .purchasing .receipt-price-editor label { border-top: 1px solid #e5eaf1; padding-top: 10px; overflow-wrap: anywhere; }
 .purchasing .receipt-price-editor [role="status"] { color: #107948; font-size: 14px; }

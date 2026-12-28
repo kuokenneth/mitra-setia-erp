@@ -1,3 +1,4 @@
+const { openJobs, receiptMaintenance } = require("../utils/receiptMaintenance");
 const claims = require("../services/orderClaims");
 const { splitBossServices, bossLine } = require("../utils/bossServiceShare");
 const { refreshAllocatedMovementCosts } = require("../utils/refreshAllocatedMovementCosts");
@@ -1091,7 +1092,6 @@ router.patch("/requests/:id/approval", requireRole("OWNER", "ADMIN"), async (req
     return tx.purchaseRequest.update({ where: { id: req.params.id }, data: { status: approved ? "APPROVED" : "REJECTED", approvedById: req.user.id, approvedAt: new Date(), approvalNotes: notes } });
   });
   if (!result) return res.status(409).json({ error: "Permintaan sudah diproses atau tidak tersedia" });
-  if (approved) claims.background(() => claims.announce(result.id, "Disetujui · tekan Saya yang pesan setelah memesan ke supplier", true));
   res.json({ ok: true, request: result });
 });
 router.post("/orders", async (req, res) => {
@@ -1117,7 +1117,6 @@ router.post("/orders", async (req, res) => {
       await claims.guardOrders(tx, [requestId], req.user.id);
       return tx.purchaseOrder.create({ data: { number: await nextDailyNumber(tx, "purchaseOrder", "PO"), requestId, supplierId, status: "SENT_TO_SUPPLIER", tax: Number(tax), shippingCost: Number(shippingCost), discount: Number(discount), paymentTerms, deliveryAddress, estimatedArrival: estimatedArrival ? new Date(estimatedArrival) : null, createdById: req.user.id, items: { create: poItems } }, include: includePO });
     });
-    claims.background(() => claims.announce(requestId, "PO " + po.number + " dibuat oleh " + (req.user.name || "pengguna ERP") + " · jangan pesan ulang"));
     await prisma.partRepair.updateMany({ where: { id: { in: request.items.map(row => row.partRepairId).filter(Boolean) } }, data: { supplierId } });
     res.json({ ok: true, order: po });
   } catch (e) { res.status(500).json({ error: e.message || "Gagal membuat Purchase Order" }); }
@@ -1167,7 +1166,6 @@ router.post("/orders/bulk", async (req, res) => {
       await tx.partRepair.updateMany({ where: { id: { in: prepared.flatMap(entry => entry.request.items.map(item => item.partRepairId).filter(Boolean)) } }, data: { supplierId: supplier.id } });
       return order;
     });
-    for (const id of requestIds) claims.background(() => claims.announce(id, "PO " + created.number + " dibuat oleh " + (req.user.name || "pengguna ERP") + " · jangan pesan ulang"));
     res.json({ ok: true, order: created, orders: [created] });
   } catch (error) {
     res.status(400).json({ error: error.message || "Gagal membuat beberapa Purchase Order" });
@@ -1255,14 +1253,14 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
     if (isDirectServiceRequest && po.request?.maintenance?.status !== "OPEN") throw new Error("Servis tujuan sudah tidak terbuka; barang tidak dapat langsung dipakai ke mobil");
     const requestMaintenance = isDirectServiceRequest ? po.request.maintenance : null;
     const directTruckId = requestMaintenance?.truckId || (po.request?.purpose === "TRUCK" ? po.request.truckId : null);
-    const orderTruck = directTruckId ? await tx.truck.findUnique({ where: { id: directTruckId }, select: { id: true, plateNumber: true } }) : null;
+    const orderTruck = directTruckId ? await tx.truck.findUnique({ where: { id: directTruckId }, select: { id: true, plateNumber: true, maintenances: openJobs } }) : null;
     if (po.request?.purpose === "TRUCK" && !orderTruck) throw new Error("Truk tujuan pembelian tidak ditemukan");
     const truckIds = bossPurchase ? [...new Set(items.map(row => row.truckId).filter(Boolean))] : [];
     const trucks = truckIds.length ? await tx.truck.findMany({
       where: { id: { in: truckIds } },
       select: {
         id: true, plateNumber: true,
-        maintenances: { where: { status: "OPEN" }, select: { id: true, title: true }, take: 2 },
+        maintenances: openJobs,
       },
     }) : [];
     let expenseSubtotal = 0;
@@ -1277,9 +1275,7 @@ async function createGoodsReceipt(tx, payload, userId, { receivedAt, bossPurchas
       const directTruck = bossPurchase ? trucks.find(t => t.id === row.truckId) : orderTruck;
       if (bossPurchase && row.truckId && directTruck?.plateNumber !== row.plateNumber) throw new Error("Truk tujuan berubah atau tidak ditemukan");
       // One receipt can supply several trucks. Link the existing issue per line.
-      const jobs = directTruck?.maintenances || [];
-      if (jobs.length > 1) throw new Error(`Ada beberapa servis terbuka untuk ${directTruck.plateNumber}. Periksa servis sebelum menyetujui.`);
-      const directMaintenance = bossPurchase ? jobs[0] : requestMaintenance;
+      const directMaintenance = receiptMaintenance(directTruck, bossPurchase ? null : requestMaintenance);
       const directToTruck = Boolean(directTruck);
       const poi = po.items.find(i => i.id === row.purchaseOrderItemId);
       const qty = Number(row.qty);

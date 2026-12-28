@@ -486,11 +486,11 @@ router.get(
     const { id } = req.params;
 
     const q = String(req.query.q || "").trim();
-    const from = req.query.from ? new Date(String(req.query.from)) : null;
-    const to = req.query.to ? new Date(String(req.query.to)) : null;
-
-    // inclusive end date
-    if (to) to.setHours(23, 59, 59, 999);
+    const from = req.query.from ? new Date(req.query.from + "T00:00:00+07:00") : null;
+    const to = req.query.to ? new Date(req.query.to + "T23:59:59.999+07:00") : null;
+    if ((from && isNaN(from)) || (to && isNaN(to)) || (from && to && from > to)) {
+      return res.status(400).json({ error: "Rentang tanggal tidak valid" });
+    }
 
     const assignmentWhere = {
       truckId: id,
@@ -519,7 +519,13 @@ router.get(
     const movementWhere = {
       stockUnitId: null,
       item: { isSerialized: false },
-      OR: [{ fromTruckId: id }, { toTruckId: id }, { maintenance: { truckId: id } }],
+      // A supplier receipt may carry the job ID too. Only actual returns
+      // belong on the truck's IN side. Filter before paging and search.
+      OR: [
+        { fromTruckId: id },
+        { type: { not: "IN" }, OR: [{ toTruckId: id }, { maintenance: { truckId: id } }] },
+        { type: "IN", maintenance: { truckId: id }, note: { startsWith: "RETURN_OF:" } },
+      ],
       ...(from || to
         ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
         : {}),
@@ -573,40 +579,47 @@ router.get(
       })),
     ].sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt)).slice(0, 500);
 
-    // ✅ THIS MONTH TOTAL COST (based on installCost snapshot)
-    const now = new Date();
-    const monthFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthTo = new Date(now.getFullYear(), now.getMonth() + 1, 1); // exclusive
+    // Medan calendar boundaries, independent of the server timezone.
+    const offset = 7 * 3600000;
+    const now = new Date(Date.now() + offset);
+    const start = delta => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + delta, 1) - offset);
+    const monthFrom = start(0);
+    const monthTo = start(1);
 
-    const [agg, nonSerializedOut, nonSerializedReturns] = await Promise.all([
-      prisma.truckSparePartAssignment.aggregate({
-        where: { truckId: id, installedAt: { gte: monthFrom, lt: monthTo }, installCost: { not: null } },
-        _sum: { installCost: true },
-      }),
-      prisma.stockMovement.aggregate({
-        where: { stockUnitId: null, item: { isSerialized: false }, maintenance: { truckId: id }, type: "OUT", createdAt: { gte: monthFrom, lt: monthTo } },
-        _sum: { totalCost: true },
-      }),
-      prisma.stockMovement.aggregate({
-        where: { stockUnitId: null, item: { isSerialized: false }, maintenance: { truckId: id }, type: "IN", note: { startsWith: "RETURN_OF:" }, createdAt: { gte: monthFrom, lt: monthTo } },
-        _sum: { totalCost: true },
+    // Aggregate before the history limit. Text search and tabs only narrow the table.
+    async function periodCost(dates) {
+      const movement = { stockUnitId: null, createdAt: dates };
+      const linked = { maintenance: { truckId: id } };
+      const sum = where => prisma.stockMovement.aggregate({
+        where: { ...movement, ...where }, _sum: { totalCost: true },
+      });
+      const [units, usage, returns] = await Promise.all([
+        prisma.truckSparePartAssignment.aggregate({
+          where: { truckId: id, installedAt: dates }, _sum: { installCost: true },
+        }),
+        sum({ OR: [
+          { type: "OUT", OR: [linked, { maintenanceId: null, toTruckId: id }] },
+          { type: "IN", ...linked, note: { startsWith: "REPAIR_SECOND_OF:" } },
+        ] }),
+        sum({ type: "IN", ...linked, note: { startsWith: "RETURN_OF:" } }),
+      ]);
+      return Number(units._sum.installCost || 0) + Number(usage._sum.totalCost || 0)
+        - Number(returns._sum.totalCost || 0);
+    }
+
+    const [monthTotalCost, rangeTotalCost, anyCurrency] = await Promise.all([
+      periodCost({ gte: monthFrom, lt: monthTo }),
+      from || to ? periodCost(movementWhere.createdAt) : null,
+      prisma.truckSparePartAssignment.findFirst({
+        where: { truckId: id, installedAt: { gte: monthFrom, lt: monthTo }, currency: { not: null } },
+        select: { currency: true }, orderBy: { installedAt: "desc" },
       }),
     ]);
 
-    const anyCurrency = await prisma.truckSparePartAssignment.findFirst({
-      where: {
-        truckId: id,
-        installedAt: { gte: monthFrom, lt: monthTo },
-        currency: { not: null },
-      },
-      select: { currency: true },
-      orderBy: { installedAt: "desc" },
-    });
-
-
     res.json({
       rows,
-      monthTotalCost: Number(agg._sum.installCost || 0) + Number(nonSerializedOut._sum.totalCost || 0) - Number(nonSerializedReturns._sum.totalCost || 0),
+      monthTotalCost,
+      rangeTotalCost,
       monthCurrency: anyCurrency?.currency || "IDR",
       monthFrom,
       monthTo,

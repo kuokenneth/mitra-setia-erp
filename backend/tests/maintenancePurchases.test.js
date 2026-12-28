@@ -16,7 +16,12 @@ test("link only existing truck issues to an open service without posting new sto
       assert.equal(where.toTruckId, "9813");
       assert.equal(where.maintenanceId, null);
       assert.equal(where.stockUnitId, null);
-      assert.deepEqual(where.batchAllocations.some.batch.goodsReceiptItem, { priceSource: "BOSS_PURCHASE_TRUCK", returnedQty: 0 });
+      assert.deepEqual(where.batchAllocations.some.batch.goodsReceiptItem, {
+        returnedQty: 0, OR: [
+          { priceSource: "BOSS_PURCHASE_TRUCK" },
+          { priceSource: "RECEIPT_SNAPSHOT", purchaseOrderItem: { purchaseOrder: { request: { purpose: "TRUCK", truckId: "9813" } } } },
+        ],
+      });
       assert.deepEqual(where.id.in, ["a", "b", "c"]);
       assert.deepEqual(data, { maintenanceId: "service" });
       return { count };
@@ -38,4 +43,17 @@ test("link only existing truck issues to an open service without posting new sto
   status = "DONE";
   assert.equal(await submit("OWNER"), 409);
   assert.equal(updated, 2);
+});
+
+test("direct PO targets the only open job unless the request already specifies one", () => {
+  const { receiptMaintenance, openJobs } = require("../src/utils/receiptMaintenance");
+  assert.equal(openJobs.where.status, "OPEN");
+  const truck = { plateNumber: "BK 9813", maintenances: [] };
+  assert.equal(receiptMaintenance(truck), null);
+  assert.equal(receiptMaintenance(null), null);
+  truck.maintenances.push({id:"open"});
+  assert.equal(receiptMaintenance(truck).id,"open");
+  truck.maintenances.push({id:"second"});
+  assert.throws(() => receiptMaintenance(truck), /beberapa servis/);
+  assert.equal(receiptMaintenance(truck, truck.maintenances[1]).id,"second");
 });
