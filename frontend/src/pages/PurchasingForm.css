@@ -1262,3 +1262,14 @@
     overflow: visible !important;
   }
 }
+
+.purchasing .receipt-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.purchasing .receipt-edit-actions:not(:has(button)) { display: none; }
+.purchasing .receipt-price-editor { display: grid; gap: 12px; min-width: 0; }
+.purchasing .receipt-price-editor label { border-top: 1px solid #e5eaf1; padding-top: 10px; overflow-wrap: anywhere; }
+.purchasing .receipt-price-editor [role="status"] { color: #107948; font-size: 14px; }

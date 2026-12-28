@@ -114,7 +114,7 @@ router.patch("/receipts/:id/correction", requireRole("OWNER"), async (req, res) 
   const { correctReceipt, CorrectionError } = require("../services/receiptCorrection");
   try {
     const result = await prisma.$transaction(tx => correctReceipt(tx, req.params.id, req.body || {}, req.user.id),
-      { isolationLevel: "Serializable" });
+      { isolationLevel: "Serializable", timeout: 30000 });
     res.json(result);
   } catch (error) {
     if (error instanceof CorrectionError) return res.status(400).json({ error: error.message });

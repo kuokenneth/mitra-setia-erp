@@ -71,3 +71,27 @@ test("simpan dua GR dalam satu invoice tanpa menambah utang", async t => {
     { code: accounting.SYSTEM_ACCOUNTS.EXPENSE, credit: 720720 },
   ]);
 });
+
+test("inventory excludes repair services before counting and paging, including name searches", async t => {
+  const { prisma } = require("../src/prisma");
+  const router = require("../src/routes/inventory");
+  const handler = router.stack.find(layer => layer.route?.path === "/items" && layer.route.methods.get).route.stack.at(-1).handle;
+  const { count, findMany } = prisma.item;
+  const transaction = prisma.$transaction;
+  t.after(() => { prisma.item.count = count; prisma.item.findMany = findMany; prisma.$transaction = transaction; });
+  let filter;
+  prisma.$transaction = queries => Promise.all(queries);
+  prisma.item.count = ({where}) => { filter = where; return 1; };
+  prisma.item.findMany = ({where}) => {
+    assert.deepEqual(where, filter);
+    assert.deepEqual(where.NOT, {unit:"JASA", isSerialized:false, sku:{startsWith:"JASA\\_REPAIR\\_"}});
+    return [{sku:"PAHA-AYAM", unit:"PCS", stocks:[]}];
+  };
+  for (const q of ["", "paha"]) {
+    await handler({query:{q,limit:"10"}}, {json(result) {
+      assert.equal(result.pagination.total, 1);
+      assert.equal(result.items[0].sku, "PAHA-AYAM");
+      assert.equal(filter.OR?.[1].name.contains, q || undefined);
+    }});
+  }
+});

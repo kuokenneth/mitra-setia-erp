@@ -76,8 +76,7 @@ async function repriceUsage(tx, batch, oldPrice, price, gr, userId, directExpens
 
 async function correctPrice(tx, gr, change, userId) {
   const { unitPrice, previousPrice, itemId } = change;
-  const line = gr.items[0];
-  check(gr.items.length === 1 && line.id === itemId, "Koreksi harga hanya tersedia untuk GR satu baris.");
+  const line = gr.items.find(row => row.id === itemId);
   const po = gr.purchaseOrder;
   const orderLine = line.purchaseOrderItem;
   const batch = line.inventoryBatch;
@@ -129,7 +128,7 @@ async function correctPrice(tx, gr, change, userId) {
 async function correctReceipt(tx, id, input, userId) {
   const gr = await tx.goodsReceipt.findUnique({ where: { id }, include: {
     purchaseOrder: true, _count: { select: { supplierBillLines: true } },
-    items: { include: { purchaseOrderItem: true,
+    items: { include: { purchaseOrderItem: { include: { item: { select: { name: true } } } },
       inventoryBatch: { include: {
         stockUnits: { select: { id: true, itemId: true, purchasePrice: true } },
         consumptionAllocations: { include: { movement: { include: {
@@ -159,8 +158,26 @@ async function correctReceipt(tx, id, input, userId) {
     Object.assign(data, { deliveryNoteProofUrl: input.proofUrl, deliveryNoteFileName: proof.fileName,
       deliveryNoteMimeType: proof.mimeType, deliveryNoteSize: proof.size });
   }
-  check(Object.keys(data).length || input.price, "Belum ada perubahan.");
-  if (input.price) await correctPrice(tx, gr, input.price, userId);
+  check(input.prices === undefined || (!input.price && Array.isArray(input.prices)), "Format harga tidak valid.");
+  const prices = input.prices ?? (input.price ? [input.price] : []);
+  check(Object.keys(data).length || prices.length, "Belum ada perubahan.");
+  const selected = new Set();
+  for (const change of prices) {
+    const line = gr.items.find(row => row.id === change?.itemId);
+    check(line && !selected.has(line.purchaseOrderItem.itemId), "Barang tidak ditemukan atau ganda dalam koreksi.");
+    selected.add(line.purchaseOrderItem.itemId);
+  }
+  for (const change of prices) {
+    try {
+      await correctPrice(tx, gr, change, userId);
+    } catch (error) {
+      if (error instanceof CorrectionError) {
+        const index = gr.items.findIndex(row => row.id === change.itemId);
+        throw new CorrectionError("Barang " + (gr.items[index].purchaseOrderItem.item?.name || (index + 1)) + " — " + error.message);
+      }
+      throw error;
+    }
+  }
   if (Object.keys(data).length) await tx.goodsReceipt.update({ where: { id }, data });
   return { number: gr.number };
 }

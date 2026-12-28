@@ -100,3 +100,29 @@ test("serialized unit updates purchase and installation costs without changing s
   assert.deepEqual(writes.unit,{purchasePrice:275000});
   assert.deepEqual(writes.assignment,{installCost:275000});
 });
+
+test("two-item receipt updates only submitted prices and rejects foreign or duplicate lines", async t => {
+  const journal = t.mock.method(accounting, "postJournal", async () => {});
+  const { gr, line, tx } = fixture();
+  line.purchaseOrderItem.itemId = "relay";
+  const second = structuredClone(line);
+  second.id = "other";
+  second.purchaseOrderItem.id = "poi2";
+  second.purchaseOrderItem.itemId = "seal";
+  second.inventoryBatch.id = "b2";
+  gr.items.push(second);
+  const updates = [];
+  tx.goodsReceiptItem.update = async ({where, data}) => updates.push([where.id, data.originalAmount]);
+  const price2 = { itemId:"other", previousPrice:250000, unitPrice:220000 };
+  const apply = prices => correctReceipt(tx, "gr", { ...input, price:undefined, prices }, "owner");
+  await assert.rejects(apply([input.price, input.price]), /ganda/);
+  await assert.rejects(apply([input.price, {...price2, itemId:"foreign"}]), /tidak ditemukan/);
+  assert.deepEqual(updates, []);
+  await apply([price2]);
+  assert.deepEqual(updates, [["other",220000]]);
+  updates.length = 0;
+  await apply([input.price,price2]);
+  assert.deepEqual(updates, [["line",275000],["other",220000]]);
+  assert.equal(journal.mock.callCount(), 3);
+  assert.deepEqual(journal.mock.calls[2].arguments[1].lines,[{code:"2001",debit:30000},{code:"1201",credit:30000}]);
+});

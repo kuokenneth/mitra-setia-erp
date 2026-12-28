@@ -1,4 +1,9 @@
-const isRepairService = item => item?.unit === "JASA" && !item.isSerialized && item.sku?.startsWith("JASA_REPAIR_");
+const repairPrefix = "JASA_REPAIR_";
+// PostgreSQL LIKE treats underscores as wildcards unless escaped.
+const stockItemWhere = {
+  NOT: { unit: "JASA", isSerialized: false, sku: { startsWith: repairPrefix.replaceAll("_", "\\_") } },
+};
+const isRepairService = item => item?.unit === "JASA" && !item.isSerialized && item.sku?.startsWith(repairPrefix);
 
 function allocateServices(selection, lines, repairs) {
   const targets = new Map();
@@ -39,4 +44,4 @@ function allocateServices(selection, lines, repairs) {
   // Direct truck purchases are already expensed, only warehouse goods need reclassification.
   return { targets, inventoryAmount: Math.round(inventoryQty * perUnit) };
 }
-module.exports = { isRepairService, allocateServices };
+module.exports = { stockItemWhere, isRepairService, allocateServices };

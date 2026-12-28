@@ -240,12 +240,18 @@ function PurchaseDestination({ form, setForm, trucks, direct = false, repair = f
 
 function ReceiptCorrection({ entry, onClose, onSaved }) {
   const { gr, po } = entry;
-  const line = gr.items.length === 1 ? gr.items[0] : null;
-  const previousPrice = line && receiptUnitPrice(line);
-  const allowPrice = line && previousPrice > 0 && !line.returnedQty && !line.discountBps &&
-    !line.priceSource?.startsWith("BOSS_PURCHASE") && !po.tax && !po.shippingCost && !po.discount && !gr.discount;
   const [note, setNote] = useState(gr.deliveryNote || "");
-  const [price, setPrice] = useState(String(previousPrice ?? ""));
+  const [prices, setPrices] = useState({});
+  const rows = gr.items.map(line => {
+    const previousPrice = receiptUnitPrice(line);
+    const price = prices[line.id] ?? String(previousPrice ?? "");
+    const editable = previousPrice > 0 && !line.returnedQty && !line.discountBps &&
+      !line.priceSource?.startsWith("BOSS_PURCHASE") && !po.tax && !po.shippingCost && !po.discount &&
+      !gr.discount && !line.billingExclusionReason && line.condition === "GOOD" &&
+      !line.purchaseOrderItem?.tireRetreadId && !line.purchaseOrderItem?.partRepairId;
+    return { line, previousPrice, price, editable, changed: editable && Number(price) !== previousPrice };
+  });
+  const changes = rows.filter(row => row.changed);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
   const [saving, setSaving] = useState(false);
@@ -257,7 +263,7 @@ function ReceiptCorrection({ entry, onClose, onSaved }) {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  const changePrice = allowPrice && Number(price) !== previousPrice;
+  const changePrice = changes.length > 0;
   const changeNote = note.trim() !== (gr.deliveryNote || "");
   async function submit(event) {
     event.preventDefault();
@@ -267,7 +273,9 @@ function ReceiptCorrection({ entry, onClose, onSaved }) {
     try {
       const body = { previousNote: gr.deliveryNote ?? null, previousProof: gr.deliveryNoteProofUrl ?? null };
       if (changeNote) body.deliveryNote = note.trim();
-      if (changePrice) body.price = { itemId: line.id, previousPrice, unitPrice: Number(price) };
+      if (changePrice) body.prices = changes.map(({ line, previousPrice, price }) => ({
+        itemId: line.id, previousPrice, unitPrice: Number(price),
+      }));
       if (file) {
         if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Pilih foto JPG, PNG atau WebP.");
         if (!uploaded.current) uploaded.current = (await uploadFiles([file]))[0]?.url;
@@ -286,11 +294,19 @@ function ReceiptCorrection({ entry, onClose, onSaved }) {
       </div>
       <div className="po-form-body" style={{overflowY:"auto"}}>
         <label>Nomor surat jalan<input autoFocus disabled={saving} maxLength={120} required={changeNote} value={note} onChange={e=>setNote(e.target.value)} /></label>
-        {allowPrice ? <label>Harga satuan (Rp)
-          <small>{line.purchaseOrderItem?.item?.name} · {line.qty} {line.purchaseOrderItem?.item?.unit}</small>
-          <input type="number" min="1" step={changePrice ? 1 : "any"} required disabled={saving} value={price} onChange={e=>setPrice(e.target.value)} />
-          <small>Total {money(previousPrice * line.qty)}{changePrice && price && " → " + money(Number(price) * line.qty)}</small>
-        </label> : <small>Harga tidak dapat diubah untuk penerimaan ini.</small>}
+        <section className="receipt-price-editor">
+          <strong>Harga satuan (Rp) · {rows.length} barang</strong>
+          {rows.map(({ line, previousPrice, price, editable, changed }) =>
+            <label key={line.id}>
+              <span>{line.purchaseOrderItem?.item?.name} · {line.qty} {line.purchaseOrderItem?.item?.unit}</span>
+              {editable ? <input type="number" min="1" step={changed ? 1 : "any"} required disabled={saving}
+                value={price} onChange={e => setPrices({ ...prices, [line.id]: e.target.value })} />
+                : <small>{money(previousPrice)} · Harga tidak dapat diubah</small>}
+              {changed && price && <small>Total {money(previousPrice * line.qty)} → {money(Number(price) * line.qty)}</small>}
+            </label>)}
+          {changePrice && <strong role="status">{changes.length} harga diubah · Selisih {money(changes.reduce((sum, row) =>
+            sum + (Number(row.price) - row.previousPrice) * row.line.qty, 0))}</strong>}
+        </section>
         <label>Ganti foto bukti (opsional)
           <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>{uploaded.current=null; setFile(e.target.files[0] || null);}} />
           {!file && <small>Foto lama tetap tersimpan jika tidak diganti.</small>}
@@ -1265,11 +1281,13 @@ export default function Purchasing() {
           <aside className="receipt-summary"><div className="receipt-summary-row"><span><small>Status tagihan</small><strong>{allItems.length > 0 && allItems.every(({item}) => item.billingExclusionReason) ? "Tidak ditagihkan lewat supplier" : allBilled?`${invoiceCount} invoice · lengkap`:someBilled?`${invoiceCount} invoice · sebagian`:"Belum ditagihkan"}</strong></span><FiFileText/></div><div className="receipt-summary-row"><span><small>Nilai penerimaan</small><strong>{totalValue>0?money(totalValue):"Harga belum tersedia"}</strong></span></div>{first.gr.deliveryNoteProofUrl&&<div className="receipt-proof"><div className="receipt-proof-preview"><ProtectedFilePreview url={first.gr.deliveryNoteProofUrl} mimeType={first.gr.deliveryNoteMimeType} fileName={first.gr.deliveryNoteFileName||"Bukti surat penerimaan"} imageStyle={{width:"100%",height:126,objectFit:"cover"}} onError={e=>setFormError(e.message)}/></div><span><small>Bukti penerimaan</small><strong title={first.gr.deliveryNoteFileName||"Foto tersimpan"}>{first.gr.deliveryNoteFileName||"Foto tersimpan"}</strong></span></div>}</aside>
         </div>
         <footer className="receipt-card-foot" style={{flexWrap:"wrap"}}>
-          {user?.role === "OWNER" && activeEntries.map(entry => !entry.gr.supplierBillLines?.length && entry.gr.items.every(i => !i.supplierBillItems?.length) &&
-            <button key={entry.gr.id} type="button" onClick={() => { setFormError(""); setReceiptFeedback(""); setCorrection(entry); }}>
-              Koreksi {activeEntries.length > 1 ? entry.gr.number : "penerimaan"}
-            </button>)}
-          {!fullyReturned && <button type="button" onClick={() => { setFormError(""); setReturnEntries(activeEntries); }}><FiRefreshCw /> Retur Barang</button>}
+          <div className="receipt-edit-actions" role="group" aria-label="Tindakan penerimaan">
+            {user?.role === "OWNER" && activeEntries.map(entry => !entry.gr.supplierBillLines?.length && entry.gr.items.every(i => !i.supplierBillItems?.length) &&
+              <button key={entry.gr.id} type="button" onClick={() => { setFormError(""); setReceiptFeedback(""); setCorrection(entry); }}>
+                Koreksi {activeEntries.length > 1 ? entry.gr.number : "penerimaan"}
+              </button>)}
+            {!fullyReturned && <button type="button" onClick={() => { setFormError(""); setReturnEntries(activeEntries); }}><FiRefreshCw /> Retur Barang</button>}
+          </div>
           <span>{activeEntries.some(({ gr }) => gr.notes) && <em>{activeEntries.map(({ gr }) => gr.notes).filter(Boolean).join(" · ")}</em>}</span>
           <div className="receipt-print-actions" role="group" aria-label="Cetak penerimaan">
             <button type="button" onClick={() => printReceipt(activeEntries, "shown")}><FiPrinter aria-hidden="true" /> Cetak dengan PPN</button>

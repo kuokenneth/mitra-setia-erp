@@ -1,3 +1,4 @@
+const { stockItemWhere } = require("../utils/serviceAllocation");
 const { roundUnitPrice } = require("../utils/unitPrice");
 // backend/src/routes/inventory.js
 const express = require("express");
@@ -18,6 +19,7 @@ router.get("/reports/stock", authRequired, requireRole(...inventoryAccess), asyn
     const scope = req.query.scope === "daily" ? "daily" : "overall";
     const reportDate = String(req.query.date || new Date().toISOString().slice(0, 10));
     const items = await prisma.item.findMany({
+      where: stockItemWhere,
       include: { stocks: { include: { location: true } } },
       orderBy: [{ name: "asc" }],
     });
@@ -40,7 +42,7 @@ router.get("/reports/stock", authRequired, requireRole(...inventoryAccess), asyn
     if (Number.isNaN(start.getTime())) return res.status(400).json({ error: "Tanggal tidak valid" });
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
     const movementsFromStart = await prisma.stockMovement.findMany({
-      where: { createdAt: { gte: start } },
+      where: { createdAt: { gte: start }, item: stockItemWhere },
       include: { item: true, fromLocation: true, toLocation: true, createdBy: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
     });
@@ -314,15 +316,13 @@ router.get(
     const page = Math.max(1, parseInt(req.query.page || "1", 10) || 1);
     const requestedLimit = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(requestedLimit) ? Math.min(100, Math.max(1, requestedLimit)) : undefined;
-    const where =
-      q.length > 0
-        ? {
-            OR: [
-              { sku: { contains: q, mode: "insensitive" } },
-              { name: { contains: q, mode: "insensitive" } },
-            ],
-          }
-        : {};
+    const where = { ...stockItemWhere };
+    if (q) {
+      where.OR = [
+        { sku: { contains: q, mode: "insensitive" } },
+        { name: { contains: q, mode: "insensitive" } },
+      ];
+    }
 
     const [total, items] = await prisma.$transaction([
       prisma.item.count({ where }),
